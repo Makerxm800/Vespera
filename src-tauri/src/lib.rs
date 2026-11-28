@@ -1,6 +1,7 @@
 //! Vespera — Tauri v2 shell. Wires the local server, downloads, updates,
 //! extensions registry and the IPC commands the renderer bridge calls.
 
+pub mod accounts;
 pub mod default_browser;
 pub mod downloads;
 pub mod extensions;
@@ -108,11 +109,15 @@ pub fn run() {
             proxy.set_injections(injections);
             let rules_snapshot = proxy.rules_snapshot();
 
+            // Accounts + sync store (JSON file in the app data dir).
+            let accounts = std::sync::Arc::new(accounts::Accounts::open(&data_dir));
+
             let server_handle = server::start(
                 std::sync::Arc::clone(&proxy),
                 std::sync::Arc::clone(&extensions_state),
                 rules_snapshot.clone(),
                 env!("CARGO_PKG_VERSION").to_string(),
+                accounts,
             )
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 

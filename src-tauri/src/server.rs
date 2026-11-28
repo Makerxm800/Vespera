@@ -4,6 +4,7 @@
 //! endpoint that renders websites in the sandboxed preview, and the small
 //! `/api/*` surface the UI uses. Binds to 127.0.0.1 only.
 
+use crate::accounts::Accounts;
 use crate::extensions::SharedRegistry;
 use crate::proxy::{ProxyEngine, STRIP_HEADERS};
 use include_dir::{include_dir, Dir};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use tiny_http::{Header, Response, Server, StatusCode};
 
 static RENDERER: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../src/renderer");
+static SHARED: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../src/shared");
 
 /// Requests being served right now. Each request gets its own thread so one
 /// slow website can no longer freeze the browser UI (which this server also serves).
@@ -69,17 +71,30 @@ fn sanitize_path(raw: &str) -> Option<String> {
     Some(path)
 }
 
-fn serve_static(path: &str) -> Response<std::io::Cursor<Vec<u8>>> {
-    let Some(rel) = sanitize_path(path) else {
+/// Serve a file out of an embedded directory tree. `root` selects which
+/// embedded tree (`RENDERER` for the UI, `SHARED` for the modules the UI
+/// imports as `/shared/*`), `raw` is the request path relative to that root.
+fn serve_from(root: &Dir<'_>, raw: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    let Some(rel) = sanitize_path(raw) else {
         return Response::from_string("Not found.").with_status_code(StatusCode(404));
     };
-    match RENDERER.get_file(&rel) {
+    match root.get_file(&rel) {
         Some(file) => Response::from_data(file.contents().to_vec())
             .with_header(Header::from_bytes(&b"content-type"[..], content_type(&rel).as_bytes()).unwrap())
             .with_header(Header::from_bytes(&b"cache-control"[..], b"no-cache").unwrap())
             .with_status_code(StatusCode(200)),
         None => Response::from_string("Not found.").with_status_code(StatusCode(404)),
     }
+}
+
+fn serve_static(path: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    // The renderer imports `../../shared/*.mjs`, which resolves to `/shared/*`
+    // once the UI is served from `/`. Without this route every shared module
+    // 404s, the ES module graph fails to load, and no UI code runs at all.
+    if let Some(rest) = path.strip_prefix("/shared/") {
+        return serve_from(&SHARED, rest);
+    }
+    serve_from(&RENDERER, path)
 }
 
 fn percent_decode(raw: &str) -> String {
@@ -328,6 +343,7 @@ pub fn start(
     extensions: SharedRegistry,
     rules_snapshot: serde_json::Value,
     version: String,
+    accounts: Arc<Accounts>,
 ) -> Result<ServerHandle, String> {
     let mut port = BASE_PORT;
     let server = loop {
@@ -346,6 +362,7 @@ pub fn start(
     let engine = Arc::clone(&engine);
     let rules_snapshot = Arc::new(rules_snapshot);
     let version = Arc::new(version);
+    let accounts = Arc::clone(&accounts);
     let thread_origin = origin.clone();
     let thread = std::thread::spawn(move || {
         for request in server.incoming_requests() {
@@ -354,13 +371,22 @@ pub fn start(
             let origin = thread_origin.clone();
             let rules_snapshot = Arc::clone(&rules_snapshot);
             let version = Arc::clone(&version);
+            let accounts = Arc::clone(&accounts);
             let work = move || {
+            let mut request = request;
             let response = (|| -> Response<std::io::Cursor<Vec<u8>>> {
+                let path = request.url().split('?').next().unwrap_or("/").to_string();
+                // Accounts + sync speak GET/POST/PATCH/PUT; route them before
+                // the GET-only static/proxy handlers below.
+                if path.starts_with("/api/auth/") || path.starts_with("/api/sync") {
+                    if let Some(response) = accounts.handle(&mut request) {
+                        return response;
+                    }
+                }
                 let method = request.method().clone();
                 if method != tiny_http::Method::Get {
                     return Response::from_string("Method not allowed.").with_status_code(StatusCode(405));
                 }
-                let path = request.url().split('?').next().unwrap_or("/").to_string();
                 if path == "/proxy" {
                     return handle_proxy(&request, &engine, &origin);
                 }

@@ -23,6 +23,12 @@ tiny_http = "0.12"
 include_dir = "0.7"
 sysinfo = "0.33"
 url = "2"
+# Accounts + sync (mirrors the Node reference: scrypt hashing, HMAC tokens).
+hmac = "0.12"
+sha2 = "0.10"
+scrypt = "0.11"
+base64 = "0.22"
+getrandom = "0.2"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
