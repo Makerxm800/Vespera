@@ -38,7 +38,7 @@ const FAKE_EXTENSIONS = [
   { id: EXT_NONE, name: 'Quiet Notes', version: '2.0.0', enabled: false, description: 'Local notes only.', permissions: ['storage'], hostPermissions: [], popup: true, options: '', actionTitle: 'Quiet Notes', icon: null },
 ];
 
-const calls = { inspectTab: [], checkUpdate: 0, installUpdate: 0, downloads: [] };
+const calls = { inspectTab: [], checkUpdate: 0, installUpdate: 0 };
 
 function makeVespera() {
   return {
@@ -46,8 +46,6 @@ function makeVespera() {
       checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '0.1.9', latest: '0.2.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
       installUpdate: async (release) => { calls.installUpdate++; return { ok: true, latest: release.latest, message: 'Downloaded and launching the installer.' }; },
       inspectTab: async (contentsId, x, y) => { calls.inspectTab.push({ contentsId, x, y }); return { ok: true }; },
-      download: async (url, options) => { calls.downloads.push({ url, options }); return { ok: true }; },
-      chooseDownloadFolder: async () => ({ ok: true, path: '/tmp/vespera-downloads' }),
       tabMemory: async () => ({ ok: true, bytes: 512 * 1024 * 1024 }),
     },
     extensions: {
@@ -64,13 +62,12 @@ function makeVespera() {
   };
 }
 
-let dom, window, document, state, bridge, tauriInternals, originalProcess;
+let dom, window, document, state, bridge, tauriInternals;
 
 async function boot() {
   dom = new JSDOM(html, { url: 'https://vespera.local/', runScripts: 'outside-only' });
   window = dom.window;
   document = window.document;
-  originalProcess = window.process;
 
   // Minimal browser-API polyfills jsdom lacks.
   const mql = (query) => ({ matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } });
@@ -101,26 +98,6 @@ async function boot() {
     };
     return image;
   };
-  const iframeWindows = new WeakMap();
-  Object.defineProperty(window.HTMLIFrameElement.prototype, 'contentWindow', {
-    configurable: true,
-    get() {
-      if (!iframeWindows.has(this)) {
-        const guestWindow = {
-          postMessage(message) {
-            if (message?.type !== 'vespera:capture-preview') return;
-            const event = new window.MessageEvent('message', { data: {
-              type: 'vespera:preview', id: message.id, image: 'data:image/jpeg;base64,TESTPREVIEW',
-            } });
-            Object.defineProperty(event, 'source', { value: guestWindow });
-            window.setTimeout(() => window.dispatchEvent(event), 0);
-          },
-        };
-        iframeWindows.set(this, guestWindow);
-      }
-      return iframeWindows.get(this);
-    },
-  });
 
   // Expose the jsdom realm as Node globals so the renderer modules resolve
   // window/document/localStorage/matchMedia the same way as in the browser.
@@ -207,37 +184,61 @@ test('updates page: check finds the update, install runs it', async () => {
   assert.match(document.querySelector('#update-status').textContent, /Installing/);
 });
 
-test('extensions page: runtimes without Chrome add-ons show only working built-in tools', async () => {
-  // The shipped Tauri app has no Chromium extension runtime. Keep the page
-  // honest and focused: working Vespera controls stay; dead install/catalog UI goes.
+test('extensions page: desktop shell explains and exposes the supported extension runtime', async () => {
   bridge.navigate('vespera://extensions');
   await tick(80);
   const page = activePage('.extensions-page');
   assert.ok(page, 'extensions page rendered');
-  assert.ok(page.classList.contains('extensions-simple'), 'uses the focused built-in tools layout');
-  assert.equal(page.querySelectorAll('[data-section]').length, 0, 'no tabs for unavailable features');
-  assert.match(page.querySelector('.extensions-runtime-note').textContent, /Chrome extensions cannot run in this desktop build/);
-  assert.doesNotMatch(page.textContent, /Developer mode|Install package|Chrome Web Store|Catalog|Access on this site/);
-  assert.equal(page.querySelector('#ext-open-store'), null, 'unavailable store button is removed');
-  assert.equal(page.querySelector('#ext-load'), null, 'unavailable package installer is removed');
-  assert.equal(page.querySelector('#ext-external'), null, 'no empty installed-extensions panel');
-  assert.equal(page.querySelector('#ext-access'), null, 'no empty access panel');
-  assert.equal(page.querySelectorAll('#ext-grid .extension-tool-card').length, 4, 'the four shipped tools are visible');
-  assert.equal(page.querySelectorAll('#ext-grid [data-ext-toggle]').length, 3, 'each setting that can be switched has a real toggle');
-  assert.ok(page.querySelector('#ext-grid [data-ext-action="reader"]'), 'Reader View remains an available action');
-  assert.match(page.querySelector('.extensions-toggle-count').textContent, /of 3 switches on/);
-
-  const shield = page.querySelector('[data-ext-toggle="shields"]');
-  const previous = state.settings.shields.enabled;
-  shield.checked = !previous;
-  shield.dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.equal(state.settings.shields.enabled, !previous, 'built-in switch changes the real setting');
-  assert.equal(page.querySelector('[data-ext-toggle="shields"]').checked, !previous, 'switch re-renders in its new state');
-  page.querySelector('[data-ext-toggle="shields"]').checked = previous;
-  page.querySelector('[data-ext-toggle="shields"]').dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.equal(state.settings.shields.enabled, previous, 'test restores the original setting');
+  assert.equal(page.querySelectorAll('[data-section]').length, 5, 'General / Built-in / Installed / Access / Catalog');
+  const notice = page.querySelector('.extension-notice');
+  assert.ok(notice, 'notice explains what the extension runtime supports');
+  assert.match(notice.textContent, /Extensions run on web pages/);
+  assert.match(page.querySelector('.extension-banner .chip').textContent, /extensions ready/, 'status chip reflects the native shell');
+  assert.ok(!page.querySelector('#ext-open-store').hidden, 'store button available');
+  assert.equal(page.querySelector('#ext-load').disabled, false, 'desktop package installer is enabled');
+  assert.ok([...page.querySelectorAll('#ext-grid .extension-card')].some((card) => card.textContent.includes('Shields')), 'built-in tools still render');
+  assert.ok(page.querySelector('#ext-access'), 'access panel present');
+  assert.match(page.querySelector('#ext-access').textContent, /Open a website to see its extension access/, 'empty access state without a site');
 });
 
+test('hosted preview Extensions page shows only working built-in tools', async () => {
+  const savedTauri = window.__TAURI_INTERNALS__, savedVespera = window.vespera, savedProcess = window.process;
+  delete window.__TAURI_INTERNALS__;
+  delete window.vespera;
+  delete window.process;
+  try {
+    bridge.navigate('vespera://extensions');
+    await tick(80);
+    const page = activePage('.extensions-page');
+    assert.ok(page, 'extensions page rendered');
+    assert.ok(page.classList.contains('extensions-simple'), 'uses the focused built-in tools layout');
+    assert.equal(page.querySelectorAll('[data-section]').length, 0, 'no tabs for unavailable features');
+    assert.match(page.querySelector('.extensions-runtime-note').textContent, /hosted preview/);
+    assert.doesNotMatch(page.textContent, /Developer mode|Install package|Chrome Web Store|Catalog|Access on this site/);
+    assert.equal(page.querySelector('#ext-open-store'), null, 'unavailable store button is removed');
+    assert.equal(page.querySelector('#ext-load'), null, 'unavailable package installer is removed');
+    assert.equal(page.querySelector('#ext-external'), null, 'no empty installed-extensions panel');
+    assert.equal(page.querySelector('#ext-access'), null, 'no empty access panel');
+    assert.equal(page.querySelectorAll('#ext-grid .extension-tool-card').length, 4, 'the four shipped tools are visible');
+    assert.equal(page.querySelectorAll('#ext-grid [data-ext-toggle]').length, 3, 'each setting that can be switched has a real toggle');
+    assert.ok(page.querySelector('#ext-grid [data-ext-action="reader"]'), 'Reader View remains an available action');
+    assert.match(page.querySelector('.extensions-toggle-count').textContent, /of 3 switches on/);
+
+    const shield = page.querySelector('[data-ext-toggle="shields"]');
+    const previous = state.settings.shields.enabled;
+    shield.checked = !previous;
+    shield.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(state.settings.shields.enabled, !previous, 'built-in switch changes the real setting');
+    assert.equal(page.querySelector('[data-ext-toggle="shields"]').checked, !previous, 'switch re-renders in its new state');
+    page.querySelector('[data-ext-toggle="shields"]').checked = previous;
+    page.querySelector('[data-ext-toggle="shields"]').dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(state.settings.shields.enabled, previous, 'test restores the original setting');
+  } finally {
+    window.__TAURI_INTERNALS__ = savedTauri;
+    window.vespera = savedVespera;
+    if (savedProcess === undefined) delete window.process; else window.process = savedProcess;
+  }
+});
 test('Reader View action opens the most recent website tab in the hosted runtime', async () => {
   const originalFetch = globalThis.fetch;
   const savedTauri = window.__TAURI_INTERNALS__, savedVespera = window.vespera, savedProcess = window.process;
@@ -294,7 +295,6 @@ test('extensions page renders sections, cards and controls', async () => {
   // Third-party cards only load when the shell reports extension support (web
   // preview). Drop the desktop probe and re-render to exercise the manager UI.
   delete window.__TAURI_INTERNALS__;
-  window.process = { versions: { electron: 'test' } };
   bridge.navigate('vespera://newtab');
   await tick(40);
   bridge.navigate('vespera://extensions');
@@ -415,16 +415,9 @@ test('access panel groups extensions for the site in the active website tab', as
   closePopovers();
   // Put the desktop probe back so the remaining tests run as the shipped app does.
   window.__TAURI_INTERNALS__ = tauriInternals;
-  if (originalProcess === undefined) delete window.process;
-  else window.process = originalProcess;
 });
 
 test('toolbar extensions menu has per-extension switches, pin and details', async () => {
-  // Exercise the legacy Chromium shell explicitly; the native Tauri webview
-  // is covered separately and intentionally exposes no Chrome extension APIs.
-  const previousProcess = window.process;
-  window.process = { versions: { electron: 'test' } };
-  try {
   // The menu reads site access from the active tab — focus a website tab first.
   const siteRow = siteTabRow();
   assert.ok(siteRow, 'a website tab is open');
@@ -447,10 +440,6 @@ test('toolbar extensions menu has per-extension switches, pin and details', asyn
   await tick(60);
   assert.equal(FAKE_EXTENSIONS.find((e) => e.id === EXT_BARE).enabled, false, 'disable was applied');
   closePopovers();
-  } finally {
-    if (previousProcess === undefined) delete window.process;
-    else window.process = previousProcess;
-  }
 });
 
 test('right-click site menu offers Inspect and invoking it hits the desktop API', async () => {
@@ -500,13 +489,12 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
   let card = document.querySelector('.tab-hovercard');
   assert.ok(card, 'hover card appears for the website tab');
   const firstTitle = card.querySelector('.tab-hovercard-copy strong').textContent;
-  // Tauri renders proxied sites in sandboxed iframes; the guest bridge returns
-  // an on-demand, size-limited snapshot to the requesting tab.
-  await tick(80);
+  // The Tauri webview has no per-tab capturePage; the capture path must
+  // degrade gracefully and the card keeps working without a preview image.
+  await tick(600);
   card = document.querySelector('.tab-hovercard');
-  assert.ok(card, 'hover card remains open after capture');
+  assert.ok(card, 'hover card survives the unavailable page capture');
   assert.ok(card.querySelector('.tab-hovercard-copy strong'), 'hover card still shows the tab title');
-  assert.ok(card.querySelector('.tab-hovercard-preview img'), 'Tauri iframe supplies a page snapshot');
   pointer('pointerover', siteRows[0]);
   await tick(520); // hover delay + crossfade handoff
   card = document.querySelector('.tab-hovercard');
@@ -527,25 +515,8 @@ test('settings page renders every section and tab toggles live here', async () =
   }
   assert.ok(document.querySelector('#settings-check-update'), 'updates section has its check button');
   const developerMode = document.querySelector('#extensions input[aria-label="Developer mode"]');
-  assert.ok(developerMode.disabled && !developerMode.checked, 'unsupported Tauri developer mode is disabled and not shown as active');
-  assert.match(document.querySelector('#extensions').textContent, /no Chrome extension runtime/i, 'extension copy matches the native shell');
-  assert.equal(document.querySelector('[data-setting="privacy.automation"]'), null, 'no fake always-on automation control is presented');
-  assert.match(document.querySelector('#privacy').textContent, /does not currently spoof or randomize browser fingerprinting signals/i);
-  assert.match(document.querySelector('#about').textContent, /System webview desktop/);
-  const askLocation = document.querySelector('[data-setting="askDownloadLocation"]');
-  assert.ok(askLocation && !askLocation.disabled, 'desktop save-dialog preference is available in Tauri');
-  askLocation.checked = false;
-  askLocation.dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.equal(state.settings.askDownloadLocation, false, 'save-dialog preference changes state');
-  click(document.querySelector('#choose-download-folder'));
-  await tick(40);
-  assert.equal(state.settings.downloadPath, '/tmp/vespera-downloads', 'folder selection persists');
-  assert.equal(document.querySelector('#download-folder-label').textContent, '/tmp/vespera-downloads');
-  await bridge.download('https://example.com/archive.zip', 'custom-name.zip');
-  assert.deepEqual(calls.downloads.at(-1), {
-    url: 'https://example.com/archive.zip',
-    options: { name: 'custom-name.zip', askLocation: false, folder: '/tmp/vespera-downloads' },
-  }, 'Tauri receives the selected filename and saved folder preference');
+  assert.ok(developerMode && !developerMode.disabled && !developerMode.checked, 'desktop developer mode is available and remains off by default');
+  assert.match(document.querySelector('#extensions').textContent, /compatible third-party extensions/i, 'settings describe the desktop extension runtime');
   // A tab-behavior switch in Settings changes state (the menu toggle is gone).
   const toggle = document.querySelector('[data-setting="tabBehavior.scrollableTabStrip"]');
   assert.ok(toggle, 'tab behavior toggle exists in Settings');

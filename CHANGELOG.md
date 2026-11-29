@@ -1,14 +1,24 @@
 # Changelog
 
-## 0.2.5 (unreleased)
+## 0.2.6
 
 - Added: in-page Find and Print from the hosted preview's sandboxed website frames.
 - Improved: common browser keyboard shortcuts from focused website pages now return to Vespera's tabs and address bar instead of escaping to the host page.
 - Added: temporary private preview sessions that neither load nor write Vespera profile data, restore tabs, or sync; the UI explains that this does not replace the host browser's private mode.
 - Fixed: preview startup enables the system certificate store on Node versions that support it without breaking the documented Node 20 minimum.
 - Updated: hosted-preview documentation now describes its proxy, host allowlist and browser-engine limitations accurately.
-- Improved: runtimes without Chrome's extension engine show a modern, compact panel of real Vespera tools instead of empty install, catalog and access controls.
+- Improved: the hosted preview shows working built-in tools instead of unavailable Chrome-extension controls; the desktop extension runtime remains available.
 - Fixed: Shields switches refresh open website frames, and Reader View opens using the most recent website tab in hosted runtimes.
+- Fixed: native account and sync routes now run in the Rust server, and shared browser assets resolve correctly.
+
+
+## 0.2.5
+
+- Fixed: pages and the browser itself no longer freeze or stay blank while a slow site loads. The local server handled one request at a time, and it also served the browser's own interface; it now handles requests in parallel.
+- Faster: pages and searches load compressed (gzip/brotli) and connect with shorter timeouts.
+- New: extensions run in the desktop app. Install a .zip/.crx, an unpacked folder, a Chrome Web Store link or a direct package link. Vespera runs an extension's page scripts and styles with a basic `chrome.*` interface (storage, runtime, i18n). Background pages, toolbar popups and request blocking are not supported yet, and Vespera tells you when an extension only uses those.
+- Fixed: turned-off extensions stay in the list so you can turn them back on.
+- Fixed: Vespera works as the default browser. Links opened from other apps open in a new tab of the running window, or on startup if Vespera was closed. macOS now lists Vespera as a browser choice, and Windows and Linux registration is cleaner.
 
 ## 0.2.4
 

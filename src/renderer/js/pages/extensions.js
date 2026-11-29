@@ -5,7 +5,6 @@ import { bridge } from '../app-bridge.js';
 import { BUILTIN_EXTENSIONS, EXTENSION_CATALOG, hostFromUrl, extensionSiteAccess, extensionCapabilities } from '../../../shared/extensions.mjs';
 import { confirmAction } from '../dialog.js';
 import { openPopover } from '../popover.js';
-import { platform } from '../platform.js';
 
 function extIconHtml(ext) {
   const visual = typeof ext.icon === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(ext.icon)
@@ -99,10 +98,8 @@ function renderBuiltinsOnlyExtensions(container, ctx, nativeShell) {
 }
 
 export function renderExtensions(container, ctx) {
-  // Keep the preview and shells without a real Chromium extension runtime focused
-  // on tools that actually work here. Don't render disabled install/catalog UI.
   const nativeShell = Boolean(window.__TAURI_INTERNALS__);
-  const desktopReady = platform.hasWebview && Boolean(window.vespera?.extensions) && !nativeShell;
+  const desktopReady = Boolean(window.vespera?.extensions);
   if (!desktopReady) return renderBuiltinsOnlyExtensions(container, ctx, nativeShell);
 
   let query = '', filter = 'all', external = [];
@@ -113,12 +110,12 @@ export function renderExtensions(container, ctx) {
     <nav class="settings-nav" aria-label="Extensions sections"><a href="#general" data-section="general">General</a><a href="#built-in" data-section="built-in">Built-in</a><a href="#installed" data-section="installed">Installed</a><a href="#access" data-section="access">Access</a><a href="#catalog" data-section="catalog">Catalog</a></nav>
 
     <section class="section" id="general"><h2>${icon('sparkle')} General</h2>
-      <div class="extension-banner"><div class="extension-banner-icon">${icon('split')}</div><div class="grow"><b>Your essentials are already here.</b><p>${nativeShell ? 'Built-in privacy and productivity tools are ready; this desktop build cannot run Chrome extensions.' : 'Built-in privacy and productivity tools, plus a manager for compatible Chromium extensions.'}</p></div><span class="chip ${status[1]}">${icon('check')} ${status[0]}</span></div>
-      ${nativeShell ? `<div class="extension-notice" role="note">${icon('info')}<div><b>Chrome extensions can’t run in this version of Vespera.</b><p>The desktop app uses your system’s own web engine, which has no extension runtime. The built-in tools below work today: Shields, Dark Pages, Reader View and Focus Mode.</p></div></div>` : ''}<div class="card extension-install-card"><div class="row" style="gap:10px;flex-wrap:wrap"><b>Install from a source you trust</b><span class="grow"></span><span class="small faint">Nothing installs without your say-so.</span></div>
-        <p class="muted" style="margin-top:10px">${!platform.hasWebview ? (nativeShell ? 'Third-party extensions cannot run in this desktop build because its system webview has no Chrome extension runtime.' : 'Third-party extension installation is unavailable in the hosted web preview.') : 'Compatible extensions may read or change website content; only load code you trust. Vespera supports a subset of Chrome’s extension APIs, so some extensions may not work as expected.'}</p>
-        <div class="extension-dev-row"><div><label class="s-label" for="ext-developer-mode">Developer mode</label><div class="s-desc">${!platform.hasWebview ? 'Unavailable in this runtime; no Chrome extension runtime is exposed.' : state.private ? 'Unavailable in private windows.' : 'Enables compatible unpacked extension folders on this device. Vespera shows a permission review; this local setting is not synced.'}</div></div><label class="switch"><input type="checkbox" id="ext-developer-mode" aria-label="Developer mode" ${platform.hasWebview && state.settings.extensions.developerMode ? 'checked' : ''} ${!desktopReady || state.private ? 'disabled' : ''}><span class="track"></span><span class="thumb"></span></label></div>
+      <div class="extension-banner"><div class="extension-banner-icon">${icon('split')}</div><div class="grow"><b>Your essentials are already here.</b><p>Built-in privacy and productivity tools, plus a manager for compatible Chromium extensions.</p></div><span class="chip ${status[1]}">${icon('check')} ${status[0]}</span></div>
+      ${nativeShell ? `<div class="extension-notice" role="note">${icon('info')}<div><b>Extensions run on web pages.</b><p>Vespera runs an extension’s page scripts and styles (what most ad blockers, dark modes, and site tweaks use). Background pages, toolbar popups, and request blocking are not supported yet, so extensions that rely only on those will install but do nothing visible.</p></div></div>` : ''}<div class="card extension-install-card"><div class="row" style="gap:10px;flex-wrap:wrap"><b>Install from a source you trust</b><span class="grow"></span><span class="small faint">Nothing installs without your say-so.</span></div>
+        <p class="muted" style="margin-top:10px">Every extension package is reviewed before it runs. Extensions can read or change website content; only load code you trust. Vespera supports a subset of Chrome’s extension APIs, so some extensions may not work as expected.</p>
+        <div class="extension-dev-row"><div><label class="s-label" for="ext-developer-mode">Developer mode</label><div class="s-desc">Enables unpacked extension folders on this device. Vespera still shows a permission review; this security setting is not synced.</div></div><label class="switch"><input type="checkbox" id="ext-developer-mode" aria-label="Developer mode" ${state.settings.extensions.developerMode ? 'checked' : ''} ${!desktopReady || state.private ? 'disabled' : ''}><span class="track"></span><span class="thumb"></span></label></div>
         <div class="row extension-install-actions">
-          <button class="btn btn-primary" id="ext-open-store" ${nativeShell ? 'hidden' : ''}>${icon('external')} Open Chrome Web Store</button>
+          <button class="btn btn-primary" id="ext-open-store">${icon('external')} Open Chrome Web Store</button>
           <button class="btn" data-ext-open="https://github.com/topics/chrome-extension">${icon('code')} Explore GitHub</button>
           <button class="btn" id="ext-load" ${!desktopReady || state.private ? 'disabled' : ''}>${icon('download')} Install package (.zip / .crx)</button>
           <button class="btn" id="ext-load-unpacked" ${state.settings.extensions.developerMode ? '' : 'hidden'}>${icon('code')} Load unpacked</button>
@@ -153,18 +150,16 @@ export function renderExtensions(container, ctx) {
   const unpackedButton = container.querySelector('#ext-load-unpacked');
   const developerNote = container.querySelector('#extension-dev-note');
   const syncDeveloperControls = () => {
-    const on = Boolean(platform.hasWebview && state.settings.extensions.developerMode);
+    const on = Boolean(state.settings.extensions.developerMode);
     unpackedButton.hidden = !on;
     unpackedButton.disabled = !desktopReady || state.private || !on;
-    developerNote.textContent = !platform.hasWebview
-      ? (nativeShell ? 'This desktop shell does not include a Chrome extension runtime.' : 'Third-party extension loading is unavailable in the hosted web preview.')
-      : !desktopReady ? 'A compatible extension-enabled desktop runtime is not available.'
-        : state.private ? 'Extensions are unavailable in private windows.'
-          : on ? 'Unpacked folders are copied into Vespera’s extension store after you approve the permission review.'
-            : 'Turn on Developer mode to load a compatible unpacked extension.';
+    developerNote.textContent = !desktopReady
+      ? 'Install extensions in the Vespera desktop app.'
+      : state.private ? 'Extensions are unavailable in private windows.'
+        : on ? 'Unpacked folders are copied into Vespera’s extension store after you approve the permission review.'
+          : 'Turn on Developer mode to load an unpacked folder.';
   };
   developerToggle.onchange = () => {
-    if (!desktopReady || state.private) { developerToggle.checked = false; return; }
     const next = developerToggle.checked;
     if (!state.set('extensions.developerMode', next)) developerToggle.checked = !next;
     syncDeveloperControls();
@@ -186,7 +181,7 @@ export function renderExtensions(container, ctx) {
     });
     container.querySelector('[data-ext-action="reader"]')?.addEventListener('click', () => ctx.reader());
 
-    // Third-party extensions: details and controls reflect Electron's real support.
+    // Third-party extensions: details and controls reflect the desktop runtime's supported subset.
     const pinnedIds = new Set(Array.isArray(state.settings.extensions.pinnedIds) ? state.settings.extensions.pinnedIds : []);
     const activeHost = hostFromUrl(ctx.getActiveSite?.()?.url || ctx.getActiveTab?.()?.url || '');
     const externalList = container.querySelector('#ext-external');
@@ -294,7 +289,7 @@ export function renderExtensions(container, ctx) {
     let outcome = null;
     try {
       outcome = await method();
-      if (outcome?.ok) { external = outcome.extensions || await window.vespera.extensions.list(); bus.emit('extensions', external); render(); ctx.toast(`${outcome.name || 'Extension'} installed. Review its details below.`, 'ok', 5000); }
+      if (outcome?.ok) { external = outcome.extensions || await window.vespera.extensions.list(); bus.emit('extensions', external); render(); ctx.toast(outcome.note || `${outcome.name || 'Extension'} installed. Review its details below.`, outcome.note ? 'info' : 'ok', outcome.note ? 9000 : 5000); }
       else if (!outcome?.canceled) ctx.toast(outcome?.message || 'This extension could not be loaded.', 'error', 6500);
     } catch (err) { ctx.toast(err.message || 'This extension could not be loaded.', 'error', 6500); }
     finally { buttons.forEach((button) => { if (button?.isConnected) button.disabled = !desktopReady || state.private; }); syncDeveloperControls(); }

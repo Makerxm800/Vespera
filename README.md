@@ -4,19 +4,21 @@
 > Tauri v2 shell · Twilight UI · zero telemetry · local-first accounts + sync · community-voted roadmap.
 
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
+IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**Next release: v0.2.5** — the latest published installers for Windows, macOS and Linux are on the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases). This patch restores core browser controls in the hosted preview, adds temporary preview sessions, and keeps preview startup compatible with Node 20+. A new `v*` tag or a manual Actions dispatch builds all platforms.
+**Preparing v0.2.6** — the latest published desktop installers for Windows, macOS and Linux are on the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases). This update restores browser controls in the hosted preview, adds temporary preview sessions, and keeps startup compatible with Node 20+. The desktop app retains its supported extension runtime and account/sync fixes. A manual Actions build is tested before the separate publish step.
 
 ---
 
-## ✨ What's new in 0.2.5
+## ✨ What's new in 0.2.6
 
-* **More browser controls in the hosted preview** — website frames now support Vespera's in-page Find, Print and browser shortcuts instead of dropping those actions at the sandbox boundary.
+* **More browser controls in the hosted preview** — website frames now support Vespera's in-page Find, Print and browser shortcuts instead of dropping those actions at the sandbox boundary. Reader View follows your latest website tab.
 * **Temporary private preview sessions** — open a separate session from the menu, profile or `Ctrl+Shift+N`; it doesn't load or save Vespera profile data or sync. It is not a replacement for your browser's own private mode.
-* **An Extensions page with working controls** — preview and Tauri builds show switches for built-in tools, not empty Chrome add-on install, catalog or access panels. Shields changes refresh open sites; Reader View opens against your latest website tab.
+* **Extensions match the runtime** — the hosted preview shows working built-in tools instead of empty Chrome add-on controls. The desktop app retains its supported extension runtime for page scripts and styles; background pages, toolbar popups and request blocking are not supported.
 * **Safer preview TLS startup** — supported Node versions use the system certificate store, while Node 20 starts without an unsupported flag. The hosted preview uses its configured host allowlist; blocked destinations can still be opened in your regular browser.
+* **Account and sync fixes** — the native Rust server now handles account and sync APIs, and shared browser assets resolve correctly.
 
-Earlier product highlights—including the profile menu, memory saver, update installer, and Extensions-page improvements—are in [CHANGELOG.md](CHANGELOG.md) and in-app at **`vespera://updates`**.
+Earlier desktop highlights—including the v0.2.5 extension runtime, default-browser support, parallel server and memory saver—are in [CHANGELOG.md](CHANGELOG.md) and in-app at **`vespera://updates`**.
 
 ---
 
@@ -137,7 +139,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Next release target: v0.2.5**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.6**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
@@ -155,7 +157,7 @@ The preview includes a manifest and app-shell cache, so supported browsers can o
 - [x] **Built-in tracker and ad blocking** — bundled tracker/ad/annoyance blocklists enforced at the network layer, live per-site shield counters, one-click site allowlist, Privacy Hub with real statistics.
 - [x] **Community feature voting** — in-app board: post ideas, upvote/downvote, comment, track statuses (open → planned → in-progress → shipped).
 - [x] **Tab groups with colors** — drag-to-group, group rename, tinted tabs, context-menu join/leave.
-- [x] **Extensions and built-in tools** — compatible Chromium runtimes get permission review, pinning and per-site access. The hosted preview and Tauri builds show working switches for Vespera's built-in tools and omit Chrome add-on controls those runtimes cannot support.
+- [x] **Extensions and built-in tools** — the desktop app supports a subset of extension page scripts and styles, with permission review, pinning and per-site access. The hosted preview focuses on Vespera's built-in tools because it has no extension runtime.
 
 ### What's next (vote on these in `vespera://community`!)
 

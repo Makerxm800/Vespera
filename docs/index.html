@@ -187,7 +187,7 @@
             <a class="button" href="https://github.com/Makerxm800/Vespera">Explore the source</a>
           </div>
           <p class="hero-note">Choose the installer for your system on the official <a href="https://github.com/Makerxm800/Vespera/releases/latest">GitHub release page</a>.</p>
-          <p class="release-note">Prepared for Vespera v0.2.5 · hosted browser-preview features</p>
+          <p class="release-note">Prepared for Vespera v0.2.6 · hosted browser-preview improvements</p>
           <div class="proof-row" aria-label="Vespera highlights">
             <span class="proof"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7 10 17l-5-5"/><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/></svg>No usage telemetry</span>
             <span class="proof"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h16"/></svg>Windows · macOS · Linux</span>
@@ -279,13 +279,13 @@
             <ul>
               <li>It does not currently spoof or randomize browser fingerprinting signals.</li>
               <li>GPC and DNT are requests to websites, not enforcement.</li>
-              <li>The current desktop build does not run Chrome extensions.</li>
+              <li>The desktop app supports a limited extension runtime for page scripts and styles; background pages, toolbar popups, and request blocking are not supported.</li>
               <li>Private windows reduce saved local activity; websites, networks, and internet providers may still identify you.</li>
             </ul>
           </article>
         </div>
         <div class="callout"><strong>Optional sync:</strong> when you sign in, Vespera syncs settings, bookmarks, and history with the Vespera service. Sync is not end-to-end encrypted in this release. Do not sync information you do not want stored by that service.</div>
-        <div class="callout"><strong>System web engine:</strong> the desktop app uses the platform webview instead of bundling a single browser engine: Chromium-based WebView2 on Windows, WKWebView on macOS, and WebKitGTK on Linux. The system webview does not provide a Chrome extension runtime in this release.</div>
+        <div class="callout"><strong>System web engine:</strong> the desktop app uses the platform webview instead of bundling a single browser engine: Chromium-based WebView2 on Windows, WKWebView on macOS, and WebKitGTK on Linux. Vespera adds a limited extension runtime for page scripts and styles; background pages, toolbar popups, and request blocking are not supported.</div>
       </section>
 
       <section class="section download-section" id="download" aria-labelledby="download-title">

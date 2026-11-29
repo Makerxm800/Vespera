@@ -34,7 +34,7 @@ test('landing page is static, local-only and accurately describes current limits
   assert.match(page, /does not currently spoof or randomize browser fingerprinting signals/i);
   assert.match(page, /Chromium-based WebView2 on Windows/i);
   assert.match(page, /WKWebView on macOS/i);
-  assert.match(page, /does not provide a Chrome extension runtime/i);
+  assert.match(page, /limited extension runtime for page scripts and styles/i);
   assert.match(page, /sync is not end-to-end encrypted/i);
   assert.match(page, /Interface illustration · not a live browser control/);
   assert.doesNotMatch(page, /aria-pressed=/i, 'no presentation-only control is exposed as interactive');

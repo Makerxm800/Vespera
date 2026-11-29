@@ -261,6 +261,9 @@ function storeExtId(url) {
     || value.match(/chrome\.google\.com\/webstore\/detail\/[^/?#]*\/([a-p]{32})/i);
   return match ? match[1].toLowerCase() : null;
 }
+function extensionRuntimeAvailable() {
+  return Boolean(window.vespera?.extensions);
+}
 /**
  * Google's store refuses to install anything outside Chrome ("Download Chrome"
  * is its only suggestion), so on a detail page Vespera offers the install itself.
@@ -268,7 +271,7 @@ function storeExtId(url) {
 function syncStoreBanner(tab) {
   const banner = document.getElementById('store-banner');
   if (!banner) return;
-  const id = (platform.hasWebview && !state.private) ? storeExtId(tab?.url) : null;
+  const id = (extensionRuntimeAvailable() && !state.private) ? storeExtId(tab?.url) : null;
   const show = Boolean(id) && storeDismissed !== id;
   banner.classList.toggle('hidden', !show);
   if (!show) return;
@@ -278,7 +281,7 @@ function syncStoreBanner(tab) {
     : 'Google only lets Chrome install extensions — Vespera can install this one for you.';
 }
 async function installFromStorePage() {
-  if (!platform.hasWebview || state.private) return toast('Third-party extensions are unavailable in this desktop runtime.', 'info');
+  if (!extensionRuntimeAvailable() || state.private) return toast('Third-party extensions are unavailable in this runtime.', 'info');
   const tab = tabs.active;
   const id = storeExtId(tab?.url);
   const banner = document.getElementById('store-banner');
@@ -293,7 +296,7 @@ async function installFromStorePage() {
       storeDismissed = id;
       banner.classList.add('hidden');
       if (result.extensions) bus.emit('extensions', result.extensions);
-      toast(`${result.name || 'Extension'} installed. It survives restarts.`, 'ok', 5000);
+      toast(result.note || `${result.name || 'Extension'} installed. It survives restarts.`, result.note ? 'info' : 'ok', result.note ? 9000 : 5000);
     } else {
       toast(result.message || 'This extension could not be installed.', 'error', 7000);
     }
@@ -743,7 +746,7 @@ async function showExtensionsMenu(anchor) {
   const close = pop.close.bind(pop);
   pop.close = () => { trigger?.setAttribute('aria-expanded', 'false'); close(); };
   let items = [];
-  if (platform.hasWebview && !state.private) {
+  if (extensionRuntimeAvailable() && !state.private) {
     try { items = await window.vespera.extensions.list() || []; }
     catch (err) { diagnostic('Could not list extensions: ' + err.message); }
   }
@@ -762,13 +765,14 @@ async function showExtensionsMenu(anchor) {
       <button class="icon-btn" data-ext-details="${id}" title="Permissions and site access" aria-label="Details for ${name}">${icon('info')}</button></div>`;
   }).join('') : '<div class="popover-copy">No third-party extensions are installed yet. Built-in tools are available in the Extensions page.</div>';
   const devMode = Boolean(state.settings.extensions.developerMode);
-  const extensionMenuNote = platform.hasWebview
-    ? 'Only load code from sources you trust. Unpacked folders still require a permission review. Some Chrome APIs are not supported by the Chromium shell.'
+  const hasExtensionRuntime = extensionRuntimeAvailable();
+  const extensionMenuNote = hasExtensionRuntime
+    ? 'Only load code from sources you trust. Unpacked folders require a permission review. Vespera supports a subset of Chrome extension APIs; background pages, toolbar popups and request blocking are not supported.'
     : platform.isElectron
-      ? 'This desktop shell does not include a Chrome extension runtime. Vespera’s built-in tools are available in Manage extensions.'
+      ? 'This desktop build does not expose third-party extension management. Vespera’s built-in tools are available in Manage extensions.'
       : 'Third-party extensions are unavailable in this hosted preview. Manage Vespera’s built-in tools from the Extensions page.';
-  const extensionMenuAction = !platform.hasWebview ? 'Extensions unavailable' : devMode ? 'Load unpacked' : 'Developer mode';
-  pop.el.innerHTML = '<div class="menu-label">Extensions <span class="chip">' + items.length + '</span></div>' + rows + '<div class="extension-menu-actions"><button class="btn btn-primary" data-ext-manage>Manage extensions</button><button class="btn" data-ext-load ' + (!platform.hasWebview || state.private || !devMode ? 'disabled' : '') + '>' + extensionMenuAction + '</button></div><p class="small faint">' + extensionMenuNote + '</p>';
+  const extensionMenuAction = !hasExtensionRuntime ? 'Extensions unavailable' : devMode ? 'Load unpacked' : 'Developer mode';
+  pop.el.innerHTML = '<div class="menu-label">Extensions <span class="chip">' + items.length + '</span></div>' + rows + '<div class="extension-menu-actions"><button class="btn btn-primary" data-ext-manage>Manage extensions</button><button class="btn" data-ext-load ' + (!hasExtensionRuntime || state.private || !devMode ? 'disabled' : '') + '>' + extensionMenuAction + '</button></div><p class="small faint">' + extensionMenuNote + '</p>';
   const syncRows = async () => {
     items = await window.vespera.extensions.list().catch(() => items);
     updateExtensionActions(items);
@@ -776,7 +780,7 @@ async function showExtensionsMenu(anchor) {
   };
   pop.el.querySelector('[data-ext-manage]')?.addEventListener('click', () => { pop.close(); tabs.add('vespera://extensions'); });
   pop.el.querySelector('[data-ext-load]')?.addEventListener('click', async () => {
-    if (!platform.hasWebview || state.private || !devMode) return;
+    if (!extensionRuntimeAvailable() || state.private || !devMode) return;
     const result = await window.vespera.extensions.loadUnpacked();
     if (result.ok) { toast(`${result.name || 'Extension'} loaded after review.`, 'ok'); pop.close(); showExtensionsMenu(anchor); }
     else if (!result.canceled) toast(result.message || 'Could not load this extension.', 'error', 6000);
@@ -806,7 +810,7 @@ async function showExtensionsMenu(anchor) {
 }
 
 function showExtensionAction(anchor, ext) {
-  if (!platform.hasWebview) return toast('Third-party extensions are unavailable in this desktop runtime.', 'info');
+  if (!extensionRuntimeAvailable()) return toast('Third-party extensions are unavailable in this runtime.', 'info');
   if (!ext?.enabled) return toast('Enable this extension before opening it.', 'info');
   const safePath = (value) => typeof value === 'string' && value.split('/').every((part) => part && part !== '..') ? value : '';
   const extId = String(ext.id || '');
@@ -832,7 +836,7 @@ function showExtensionAction(anchor, ext) {
     if (event.errorCode === -3 || !frame.isConnected) return;
     frame.replaceWith(Object.assign(document.createElement('div'), {
       className: 'tab-hovercard-placeholder',
-      textContent: 'This extension popup could not be opened. Electron may not support one of its APIs.',
+      textContent: 'This extension popup could not be opened. Vespera may not support one of its APIs.',
     }));
   });
 }
@@ -841,7 +845,7 @@ async function updateExtensionActions(items = null) {
   const host = $('extension-actions');
   if (!host) return;
   const request = ++extensionActionRequest;
-  if (!platform.hasWebview || state.private) { host.replaceChildren(); return; }
+  if (!extensionRuntimeAvailable() || state.private) { host.replaceChildren(); return; }
   try {
     const available = Array.isArray(items) ? items : await window.vespera.extensions.list();
     if (request !== extensionActionRequest || !host.isConnected) return;
@@ -1072,7 +1076,7 @@ function boot() {
     download: downloadUrl,
     openExtensionAction: async (id, anchorEl) => {
       let entry = extensionCache.get(String(id));
-      if (!entry && platform.hasWebview && !state.private) {
+      if (!entry && extensionRuntimeAvailable() && !state.private) {
         const list = await window.vespera.extensions.list().catch(() => []);
         updateExtensionActions(list);
         entry = extensionCache.get(String(id));
@@ -1210,6 +1214,10 @@ function boot() {
   initDownloads().catch((err) => diagnostic(err.message));
   if (platform.isElectron) {
     window.vespera.on('browser:extensions-changed', (items) => bus.emit('extensions', Array.isArray(items) ? items : []));
+    // Opened from another app while Vespera is the default browser (cold start).
+    window.vespera.app.takeLaunchUrl?.().then((url) => {
+      if (typeof url === 'string' && safeTabUrl(url)) tabs.add(url, { activate: true });
+    }).catch(() => {});
     window.vespera.on('browser:new-tab', (request) => {
       const url = typeof request === 'string' ? request : request?.url;
       if (!safeTabUrl(url, { allowFile: true })) return;

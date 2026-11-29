@@ -4,7 +4,7 @@ The release workflow builds native installers for Windows, macOS, and Linux and 
 
 ## Prepare a release
 
-1. Set the same version in `package.json`, the root entries in `package-lock.json`, and `src-tauri/Cargo.toml`.
+1. Set the same version in `package.json`, the root entries in `package-lock.json`, `src-tauri/Cargo.toml`, and the `vespera` package entry in `src-tauri/Cargo.lock`.
 2. Add user-visible changes to `CHANGELOG.md`; update the root README, `docs/index.html` release pill, and in-app release notes when relevant.
 3. Run `npm ci`, `npm test`, and `git diff --check`.
 4. Commit and push the release source to the branch you intend to publish.
@@ -16,8 +16,8 @@ The project tests and release builds use Node 22. Linux native builds target Ubu
 For a normal release, merge the prepared commit to the default branch, create the matching version tag, and push the tag:
 
 ```bash
-git tag v0.2.5
-git push origin v0.2.5
+git tag v0.2.6
+git push origin v0.2.6
 ```
 
 The `v*` tag starts `.github/workflows/release.yml`. It runs the unit/service tests, builds on native platform runners, and publishes the installers. The current matrix produces:
@@ -31,7 +31,7 @@ The `v*` tag starts `.github/workflows/release.yml`. It runs the unit/service te
 The workflow also supports an explicit manual publish. This is useful when a release must be made from a working branch rather than the default branch:
 
 1. In **Actions → Build and publish Vespera**, select the source branch and run it with both inputs blank. This builds and uploads the platform installers without publishing a release.
-2. After that run succeeds, run the workflow again from the **same branch**. Set `release_tag` to the package version (for example, `v0.2.5`) and `artifact_run_id` to the successful build-only run ID.
+2. After that run succeeds, run the workflow again from the **same branch**. Set `release_tag` to the package version (for example, `v0.2.6`) and `artifact_run_id` to the successful build-only run ID.
 3. The workflow verifies the branch, commit ancestry, all four successful platform jobs, and all four unexpired artifact archives, then publishes those installers for the tested source commit.
 
 A `release_tag` must match the version in `package.json`. To rebuild an existing tag instead, dispatch the workflow with `release_tag` set and leave `artifact_run_id` blank; the workflow checks out that tag and rebuilds it.

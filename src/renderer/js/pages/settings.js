@@ -67,15 +67,16 @@ function loadCustomWallpaperLibrary(refresh = false) {
 export function renderSettings(container, ctx) {
   const s = state.settings;
   const wallpaperThumbnailUrls = [];
-  const extensionSummary = platform.hasWebview
+  const hasExtensionRuntime = Boolean(window.vespera?.extensions);
+  const extensionSummary = hasExtensionRuntime
     ? 'Manage compatible third-party extensions, pin their actions to the toolbar, and review requested access.'
     : window.__TAURI_INTERNALS__
-      ? 'Shields, Dark Pages, Reader View and Focus Mode are built in. This desktop shell has no Chrome extension runtime.'
-      : 'Built-in tools are available in this preview. Third-party extension installation requires a compatible desktop runtime.';
-  const developerModeDescription = !platform.hasWebview
+      ? 'Shields, Dark Pages, Reader View and Focus Mode are built in. This desktop build does not expose extension management.'
+      : 'Built-in tools are available in this preview. Third-party extension installation requires the desktop app.';
+  const developerModeDescription = !hasExtensionRuntime
     ? (window.__TAURI_INTERNALS__
-      ? 'Unavailable in this desktop build: its system webview does not include a Chrome extension runtime.'
-      : 'Unavailable in the hosted web preview. Third-party extension loading requires a compatible desktop runtime.')
+      ? 'Unavailable in this desktop build; extension management requires a supported desktop runtime.'
+      : 'Unavailable in the hosted web preview. Third-party extension loading requires the desktop app.')
     : state.private
       ? 'Developer mode is unavailable in private windows.'
       : 'Load compatible unpacked extensions from this device. Vespera shows a permission review; this local setting is never synced.';
@@ -155,8 +156,8 @@ export function renderSettings(container, ctx) {
       <div class="setting-row"><div><div class="s-label">Browsing history</div><div class="s-desc">Private windows never save history. Normal history can be synced to your account.</div></div><button class="btn btn-danger" id="btn-clear-history">${icon('trash')} Clear history</button></div>
     </section>
     <section class="section" id="extensions"><h2>${icon('split')} Extensions</h2><p class="settings-section-sub">${extensionSummary}</p><div class="setting-row"><div><div class="s-label">Your included tools</div><div class="s-desc">No account or store needed for the built-ins.</div></div><button class="btn" id="settings-extensions">Manage extensions ${icon('external')}</button></div>
-      ${toggleRow('extensions.developerMode', 'Developer mode', developerModeDescription, platform.hasWebview && s.extensions.developerMode, !platform.hasWebview || state.private)}
-      ${platform.hasWebview ? `<div class="setting-row"><div><div class="s-label">Pinned extensions</div><div class="s-desc" id="pinned-count-label">${(s.extensions.pinnedIds || []).length} pinned to the toolbar.</div></div><button class="btn" id="settings-pinned">Manage pinned</button></div>` : ''}</section>
+      ${toggleRow('extensions.developerMode', 'Developer mode', developerModeDescription, hasExtensionRuntime && s.extensions.developerMode, !hasExtensionRuntime || state.private)}
+      ${hasExtensionRuntime ? `<div class="setting-row"><div><div class="s-label">Pinned extensions</div><div class="s-desc" id="pinned-count-label">${(s.extensions.pinnedIds || []).length} pinned to the toolbar.</div></div><button class="btn" id="settings-pinned">Manage pinned</button></div>` : ''}</section>
     <section class="section" id="downloads"><h2>${icon('download')} Downloads</h2>
       ${toggleRow('askDownloadLocation', 'Ask where to save each file', window.vespera ? 'Open a save dialog for each desktop download. When off, use the selected folder or your system Downloads folder.' : 'The live preview uses your browser’s own download settings; change them in your browser.', s.askDownloadLocation !== false, !window.vespera)}
       <div class="setting-row"><div><div class="s-label">Download folder</div><div class="s-desc" id="download-folder-label">${escapeHtml(s.downloadPath || 'System Downloads folder')}</div></div><button class="btn" id="choose-download-folder" ${!window.vespera ? 'disabled title="Available in the desktop app"' : ''}>Choose folder</button></div>
