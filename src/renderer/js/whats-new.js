@@ -5,11 +5,10 @@ import { escapeHtml } from './toasts.js';
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
 export const SLIDES = [
-  { icon: 'search', title: 'Browser controls work inside preview pages', body: 'Find, Print, and common browser shortcuts now cross the website sandbox correctly. Reader View can also open the most recently visited website tab.' },
-  { icon: 'shield', title: 'Extensions match the runtime', body: 'The hosted preview focuses on working built-in tools. The desktop app keeps its supported extension runtime for page scripts and styles; background pages, toolbar popups, and request blocking are not supported.' },
-  { icon: 'eyeOff', title: 'Open a temporary preview session', body: 'The session does not restore tabs, read or save Vespera profile data, or sync. Your browser may still record the preview tab, so use its own private mode when you need that protection.' },
-  { icon: 'bolt', title: 'Safer, compatible preview startup', body: 'Supported Node versions use the system certificate store. The preview stays compatible with the documented Node 20 minimum and honors its configured host allowlist.' },
-  { icon: 'user', title: 'Account and sync routes fixed', body: 'The native Rust server now handles account and sync APIs, and shared browser assets resolve correctly.' },
+  { icon: 'search', title: 'Search handles rough edges better', body: 'Queries are safely encoded and bounded. Malformed preview responses and GitHub search limits now show a clear message inside the page.' },
+  { icon: 'split', title: 'Hover previews stay with you', body: 'Move from a tab onto its preview without losing it. Cards flip to fit the window and scroll when there is not enough room.' },
+  { icon: 'bolt', title: 'See Vespera process memory', body: 'Tauri tabs now use the native memory command. The value is an approximate app-process measurement, not a separate number for each tab.' },
+  { icon: 'sparkle', title: 'A refreshed AI-ready workspace', body: 'Vespera has new browser branding and a calmer home for AI tools and research, plus a shortcut to public AI projects. No AI provider or paid service is bundled.' },
 ];
 
 export function showWhatsNew({ version = '', slides = SLIDES } = {}) {

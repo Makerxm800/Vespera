@@ -6,9 +6,16 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**Preparing v0.2.6** — the latest published desktop installers for Windows, macOS and Linux are on the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases). This update restores browser controls in the hosted preview, adds temporary preview sessions, and keeps startup compatible with Node 20+. The desktop app retains its supported extension runtime and account/sync fixes. A manual Actions build is tested before the separate publish step.
+**v0.2.7** — hardened search, kept tab previews visible and in-bounds, restored Tauri app-process memory reporting, and refreshed the Vespera workspace with an AI/research-focused home page. No AI provider or paid service is bundled. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
 
 ---
+
+## ✨ What's new in 0.2.7
+
+* **Search is more resilient** — queries are safely encoded and bounded; malformed preview responses and GitHub rate limits now produce an in-page explanation instead of an unhandled failure.
+* **Tab previews stay put** — hover cards remain visible during pointer handoff and stay within the window, with scrolling when the card is taller than the available space.
+* **Memory reporting works in Tauri** — hover details use the native process-memory command and clearly report an app-process estimate, not per-tab memory.
+* **A refreshed Vespera workspace** — new title-bar branding, a redesigned browser/home look, and a public AI-projects starting point. The browser remains Tauri-based; no model, external AI service, or paid provider is added.
 
 ## ✨ What's new in 0.2.6
 
@@ -139,7 +146,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.6**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.7**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app

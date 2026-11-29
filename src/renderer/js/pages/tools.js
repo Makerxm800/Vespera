@@ -2,7 +2,20 @@ import { icon } from '../icons.js';
 import { state } from '../state.js';
 import { escapeHtml } from '../toasts.js';
 import { downloadText } from '../downloads.js';
-import { buildSearchUrl } from '../../../shared/privacy-utils.mjs';
+import { buildSearchUrl, encodeSearchQuery } from '../../../shared/privacy-utils.mjs';
+
+const MAX_PREVIEW_SEARCH_LENGTH = 256;
+
+function safePreviewQuery(value) {
+  const text = String(value ?? '').trim();
+  let result = '';
+  for (const character of text) {
+    if (result.length + character.length > MAX_PREVIEW_SEARCH_LENGTH) break;
+    const point = character.codePointAt(0);
+    result += point >= 0xd800 && point <= 0xdfff ? '\uFFFD' : character;
+  }
+  return result;
+}
 
 export function renderReader(container, ctx) {
   const article = ctx.getActiveTab().reader;
@@ -20,21 +33,55 @@ export function renderReader(container, ctx) {
 }
 
 export function renderSearch(container, ctx) {
-  const query = new URL(ctx.getActiveTab().url, 'http://vespera.internal').searchParams.get('q') || '';
+  const rawQuery = new URL(ctx.getActiveTab().url, 'http://vespera.internal').searchParams.get('q') || '';
+  const query = safePreviewQuery(rawQuery);
   const fullWeb = buildSearchUrl(query, state.settings.searchEngine);
   container.innerHTML = `<div class="page search-page"><span class="eyebrow">HOSTED WEB PREVIEW</span><h1 class="page-title">Explore something new.</h1><p class="page-sub">This live preview searches public GitHub repositories. For general web results, use the full-web link below.</p>
-    <form class="row" id="preview-search-form"><input class="input grow" id="preview-search-input" value="${escapeHtml(query)}" placeholder="Search projects, tools, and ideas…" aria-label="Search GitHub repositories"><button class="btn btn-primary" type="submit">${icon('search')} Search</button></form>
+    <form class="row" id="preview-search-form"><input class="input grow" id="preview-search-input" maxlength="${MAX_PREVIEW_SEARCH_LENGTH}" value="${escapeHtml(query)}" placeholder="Search projects, tools, and ideas…" aria-label="Search GitHub repositories"><button class="btn btn-primary" type="submit">${icon('search')} Search</button></form>
     <div class="row" style="margin:16px 0;flex-wrap:wrap"><span class="chip chip-accent">GitHub repositories</span><span class="grow"></span><a class="text-btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Search the full web ↗</a></div><div id="preview-results"><div class="empty">Enter a topic to start exploring.</div></div></div>`;
-  container.querySelector('#preview-search-form').onsubmit = (e) => { e.preventDefault(); const q = container.querySelector('#preview-search-input').value.trim(); if (q) ctx.navigate('vespera://search?q=' + encodeURIComponent(q)); };
+  container.querySelector('#preview-search-form').onsubmit = (e) => {
+    e.preventDefault();
+    const nextQuery = safePreviewQuery(container.querySelector('#preview-search-input').value);
+    if (nextQuery) ctx.navigate('vespera://search?q=' + encodeSearchQuery(nextQuery));
+  };
   const controller = new AbortController();
   if (query) {
-    const results = container.querySelector('#preview-results'); results.innerHTML = '<div class="empty"><div class="spinner"></div>Searching GitHub…</div>';
-    fetch('/proxy?vp=0&url=' + encodeURIComponent('https://api.github.com/search/repositories?q=' + encodeURIComponent(query) + '&per_page=10'), { signal: controller.signal }).then(async (r) => {
-      const data = await r.json(); if (!r.ok) throw new Error(r.status === 403 ? 'GitHub’s preview search limit was reached. Try again shortly or use the full-web link.' : data.message || 'Search is temporarily unavailable.'); return data;
+    const results = container.querySelector('#preview-results');
+    results.innerHTML = '<div class="empty"><div class="spinner"></div>Searching GitHub…</div>';
+    const apiUrl = new URL('https://api.github.com/search/repositories');
+    apiUrl.searchParams.set('q', query);
+    apiUrl.searchParams.set('per_page', '10');
+    const requestUrl = '/proxy?vp=0&url=' + encodeURIComponent(apiUrl.href);
+    fetch(requestUrl, { signal: controller.signal }).then(async (response) => {
+      let data = {};
+      try { data = await response.json(); } catch { /* handled as a readable API error below */ }
+      if (!response.ok) {
+        const message = typeof data.message === 'string' ? data.message : 'Search is temporarily unavailable.';
+        throw new Error(response.status === 403
+          ? 'GitHub’s preview search limit was reached. Try again shortly or use the full-web link.'
+          : message);
+      }
+      if (!data || typeof data !== 'object' || !Array.isArray(data.items)) {
+        throw new Error('GitHub returned an unreadable search response. Please try again.');
+      }
+      return data;
     }).then((data) => {
-      results.innerHTML = `<p class="small muted" style="margin-bottom:16px">${Number(data.total_count || 0).toLocaleString()} repositories found · showing ${data.items?.length || 0}</p>` + (data.items?.length ? data.items.map((repo) => `<article class="search-result"><div class="small muted">${escapeHtml(repo.full_name)}</div><button class="search-result-title" data-result-url="${escapeHtml(repo.html_url)}">${escapeHtml(repo.name)} ${icon('external')}</button><p>${escapeHtml(repo.description || 'Explore this project on GitHub.')}</p><div class="row"><span class="chip">★ ${Number(repo.stargazers_count || 0).toLocaleString()}</span>${repo.language ? `<span class="chip">${escapeHtml(repo.language)}</span>` : ''}<span class="small faint">Updated ${new Date(repo.updated_at).toLocaleDateString()}</span></div></article>`).join('') : '<div class="empty">No repositories found. Try a broader topic.</div>');
-      results.querySelectorAll('[data-result-url]').forEach((btn) => btn.onclick = () => ctx.navigate(btn.dataset.resultUrl));
-    }).catch((err) => { if (err.name !== 'AbortError') results.innerHTML = `<div class="empty">${icon('warning')}<p>${escapeHtml(err.message)}</p><a class="btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Open full-web search</a></div>`; });
+      if (!results.isConnected) return;
+      const items = data.items.filter((repo) => repo && typeof repo === 'object');
+      const count = Number(data.total_count);
+      const total = Number.isFinite(count) ? Math.max(0, count) : items.length;
+      const cards = items.map((repo = {}) => {
+        const updatedAt = Date.parse(repo.updated_at || '');
+        const updated = Number.isFinite(updatedAt) ? new Date(updatedAt).toLocaleDateString() : 'Unknown date';
+        const stars = Number(repo.stargazers_count);
+        const starCount = Number.isFinite(stars) ? Math.max(0, stars) : 0;
+        return `<article class="search-result"><div class="small muted">${escapeHtml(repo.full_name)}</div><button class="search-result-title" data-result-url="${escapeHtml(repo.html_url)}">${escapeHtml(repo.name)} ${icon('external')}</button><p>${escapeHtml(repo.description || 'Explore this project on GitHub.')}</p><div class="row"><span class="chip">★ ${starCount.toLocaleString()}</span>${repo.language ? `<span class="chip">${escapeHtml(repo.language)}</span>` : ''}<span class="small faint">Updated ${updated}</span></div></article>`;
+      }).join('');
+      results.innerHTML = `<p class="small muted" style="margin-bottom:16px">${total.toLocaleString()} repositories found · showing ${items.length}</p>` + (cards || '<div class="empty">No repositories found. Try a broader topic.</div>');
+      results.querySelectorAll('[data-result-url]').forEach((button) => button.onclick = () => ctx.navigate(button.dataset.resultUrl));
+    }).catch((err) => {
+      if (err.name !== 'AbortError' && results.isConnected) results.innerHTML = `<div class="empty">${icon('warning')}<p>${escapeHtml(err.message || 'Search is temporarily unavailable.')}</p><a class="btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Open full-web search</a></div>`;
+    });
   }
   return () => controller.abort();
 }

@@ -8,7 +8,7 @@ const START_LINKS = [
   { title: 'Welcome to Vespera', sub: 'Meet your new browser', url: 'vespera://welcome', ic: 'sparkle', color: 'gold' },
   { title: 'Make it yours', sub: 'Wallpapers & colors', url: 'vespera://settings#appearance', ic: 'palette', color: 'violet' },
   { title: 'Extensions', sub: 'Small tools, big difference', url: 'vespera://extensions', ic: 'split', color: 'teal' },
-  { title: 'Explore GitHub', sub: 'Build something great', url: 'https://github.com/explore', ic: 'code', color: 'blue' },
+  { title: 'AI projects', sub: 'Public projects on GitHub', url: 'https://github.com/topics/artificial-intelligence', ic: 'sparkle', color: 'blue' },
 ];
 export function renderNewtab(container, ctx) {
   const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage;
@@ -16,7 +16,7 @@ export function renderNewtab(container, ctx) {
   container.innerHTML = `<div class="newtab-page">
     <div class="nt-wallpaper"></div><div class="nt-shade"></div>
     <div class="nt-topline"><span class="nt-brand">${icon('sparkle')} Vespera</span><button class="nt-customize" id="nt-customize">${icon('palette')} Customize</button></div>
-    <div class="nt-hero"><div class="nt-welcome">A little space. A better web.</div><h1>Welcome to <span>Vespera</span></h1>
+    <div class="nt-hero"><div class="nt-welcome">A calm workspace for AI tools, research, and the open web</div><h1>Welcome to <span>Vespera</span></h1>
       <div class="nt-clock"><time class="time" id="nt-time">--:--</time><div class="date" id="nt-date"></div></div>
       <form class="nt-search" id="nt-search"><div class="omnibox"><div class="site-info">${icon('search')}</div><input id="nt-input" type="text" placeholder="${ctx.previewRestricted() ? 'Search GitHub or enter a website…' : 'Search the web privately with ' + escapeHtml(engine.name) + '…'}" spellcheck="false" autocomplete="off" aria-label="Search from home"><button class="nt-go" id="nt-go" type="submit" aria-label="Search">${icon('search')}</button></div><div class="nt-search-note">${icon('lock')} ${ctx.previewRestricted() ? 'Preview search · public GitHub repositories' : escapeHtml(engine.name) + ' · Your search, your business'}</div></form>
     </div>

@@ -183,10 +183,11 @@ body.tabs-inactive-minimal .vtab:not(.active):hover { opacity: 1; background: va
 
 /* Lightweight hover cards, anchored to the tab row and safe in both layouts. */
 .tab-hovercard {
-  position: fixed; z-index: 140; width: 248px; max-width: calc(100vw - 20px); max-height: calc(100dvh - 20px);
-  overflow: hidden; padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px;
+  position: fixed; z-index: 140; width: 248px; max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px);
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px;
   color: var(--text); background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: var(--shadow); backdrop-filter: blur(22px) saturate(1.16); pointer-events: none;
+  box-shadow: var(--shadow); backdrop-filter: blur(22px) saturate(1.16); pointer-events: auto;
   animation: tab-hover-in .15s var(--ease) both;
 }
 .tab-hovercard.is-tooltip { width: 248px; padding: 9px 11px; border-radius: 11px; box-shadow: var(--shadow-soft); }

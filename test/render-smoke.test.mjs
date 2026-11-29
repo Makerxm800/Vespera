@@ -150,7 +150,9 @@ test.before(async () => {
 
 test('Vespera renderer boots in jsdom and renders its chrome', async () => {
   assert.ok(document.querySelector('#tabstrip'), 'tab strip exists');
+  assert.match(document.querySelector('.titlebar-brand').textContent, /Vespera/, 'the refreshed browser frame carries Vespera branding');
   assert.equal(document.querySelectorAll('#tabstrip .tab').length, 1, 'starts with one new-tab page');
+  assert.equal([...document.querySelectorAll('.nt-shortcut')].find((button) => button.textContent.includes('AI projects'))?.dataset.url, 'https://github.com/topics/artificial-intelligence', 'home offers a free, open-source AI projects starting point');
   assert.equal(state.settings.extensions.pinnedIds.length, 0);
 });
 
@@ -182,6 +184,47 @@ test('updates page: check finds the update, install runs it', async () => {
   await tick(80);
   assert.equal(calls.installUpdate, 1, 'install calls the desktop updater');
   assert.match(document.querySelector('#update-status').textContent, /Installing/);
+});
+
+test('search route renders GitHub results and reports API failures without breaking the page', async () => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url: String(url), options });
+    return {
+      ok: true, status: 200,
+      json: async () => ({ total_count: 1, items: [{
+        full_name: 'vespera/browser', name: 'browser', html_url: 'https://github.com/vespera/browser',
+        description: 'A browser project', stargazers_count: 12, language: 'Rust', updated_at: '2026-11-07T00:00:00Z',
+      }] }),
+    };
+  };
+  try {
+    bridge.navigate('vespera://search?q=privacy%20browser');
+    await tick(80);
+    let page = activePage('.search-page');
+    assert.ok(page, 'the internal search page rendered');
+    assert.match(page.textContent, /vespera\/browser/);
+    assert.equal(requests.length, 1, 'one GitHub request was made');
+    const target = new URL(new URL(requests[0].url, window.location.href).searchParams.get('url'));
+    assert.equal(target.searchParams.get('q'), 'privacy browser', 'query is safely encoded through the preview proxy');
+
+    const input = page.querySelector('#preview-search-input');
+    assert.equal(input.maxLength, 256, 'long queries are capped before building a proxy URL');
+    input.value = 'icons';
+    page.querySelector('#preview-search-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(80);
+    page = activePage('.search-page');
+    assert.ok(page && page.querySelector('#preview-results'), 'submitting another search keeps the route healthy');
+
+    globalThis.fetch = async () => ({ ok: false, status: 403, json: async () => ({ message: 'rate limited' }) });
+    bridge.navigate('vespera://search?q=limited');
+    await tick(80);
+    page = activePage('.search-page');
+    assert.match(page.querySelector('#preview-results').textContent, /search limit was reached/i, 'API rate limits become an inline message, not an unhandled failure');
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 test('extensions page: desktop shell explains and exposes the supported extension runtime', async () => {
@@ -488,6 +531,19 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
   await tick(360);
   let card = document.querySelector('.tab-hovercard');
   assert.ok(card, 'hover card appears for the website tab');
+  await tick(30);
+  assert.match(card.querySelector('[data-hover-memory]').textContent, /512 MB app process/, 'desktop memory is shown as an app-wide process estimate');
+  const hoveredRow = siteRows[siteRows.length - 1];
+  const originalRowRect = hoveredRow.getBoundingClientRect.bind(hoveredRow);
+  const originalCardRect = card.getBoundingClientRect.bind(card);
+  hoveredRow.getBoundingClientRect = () => ({ left: 960, right: 1024, top: 730, bottom: 760, width: 64, height: 30 });
+  card.getBoundingClientRect = () => ({ left: 0, right: 280, top: 0, bottom: 300, width: 280, height: 300 });
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(card.style.left, '734px', 'card flips left to stay inside the right viewport edge');
+  assert.equal(card.style.top, '421px', 'card flips above the tab and stays inside the bottom viewport edge');
+  hoveredRow.getBoundingClientRect = originalRowRect;
+  card.getBoundingClientRect = originalCardRect;
+  window.dispatchEvent(new window.Event('resize'));
   const firstTitle = card.querySelector('.tab-hovercard-copy strong').textContent;
   // The Tauri webview has no per-tab capturePage; the capture path must
   // degrade gracefully and the card keeps working without a preview image.
@@ -501,9 +557,15 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
   assert.ok(card, 'the same card is reused for the next tab');
   const secondTitle = card.querySelector('.tab-hovercard-copy strong').textContent;
   assert.notEqual(secondTitle, firstTitle, 'card content follows the hovered tab');
-  pointer('pointerout', siteRows[0]);
-  await tick(180);
-  assert.ok(!document.querySelector('.tab-hovercard'), 'card closes when leaving the strip');
+  siteRows[0].dispatchEvent(new window.MouseEvent('pointerout', {
+    bubbles: true, cancelable: true, relatedTarget: card,
+  }));
+  card.dispatchEvent(new window.MouseEvent('pointerenter', { relatedTarget: siteRows[0] }));
+  await tick(360);
+  assert.ok(document.querySelector('.tab-hovercard'), 'preview stays visible while the pointer moves onto the card');
+  card.dispatchEvent(new window.MouseEvent('pointerleave', { relatedTarget: document.body }));
+  await tick(360);
+  assert.ok(!document.querySelector('.tab-hovercard'), 'card closes after the pointer leaves both the tabs and card');
 });
 
 test('settings page renders every section and tab toggles live here', async () => {
@@ -517,6 +579,8 @@ test('settings page renders every section and tab toggles live here', async () =
   const developerMode = document.querySelector('#extensions input[aria-label="Developer mode"]');
   assert.ok(developerMode && !developerMode.disabled && !developerMode.checked, 'desktop developer mode is available and remains off by default');
   assert.match(document.querySelector('#extensions').textContent, /compatible third-party extensions/i, 'settings describe the desktop extension runtime');
+  const memoryToggle = document.querySelector('[data-setting="tabBehavior.memoryUsageOnHover"]');
+  assert.match(memoryToggle.closest('.setting-row').textContent, /native process.*not a per-tab measurement/i, 'memory wording is explicit about process scope');
   // A tab-behavior switch in Settings changes state (the menu toggle is gone).
   const toggle = document.querySelector('[data-setting="tabBehavior.scrollableTabStrip"]');
   assert.ok(toggle, 'tab behavior toggle exists in Settings');

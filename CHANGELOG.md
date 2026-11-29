@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7
+
+- Fixed: search queries use safe URL encoding, preview queries are bounded, and malformed GitHub responses or rate limits stay inside the search page instead of escaping as failures.
+- Fixed: tab hover previews remain visible while the pointer moves from a tab onto the card; cards can scroll and are clamped to the viewport.
+- Fixed: Tauri iframe and internal tabs now use the existing native memory command. Hover details report approximate Vespera process memory, not per-tab memory.
+- Refreshed: new Vespera title-bar branding, a more polished browser workspace and AI/research-focused home page with a public AI-projects shortcut. No AI provider or paid service is bundled.
+
 ## 0.2.6
 
 - Added: in-page Find and Print from the hosted preview's sandboxed website frames.

@@ -59,6 +59,22 @@ test('Tauri proxy iframe rejects non-image preview payloads', async () => {
   assert.equal(await platform.capturePreview(view), null);
 });
 
+test('Tauri reports app-process memory for iframe tabs instead of requiring a webview id', async () => {
+  const hadVespera = Object.hasOwn(window, 'vespera');
+  const previousVespera = window.vespera;
+  const calls = [];
+  window.vespera = { app: { tabMemory: async (...args) => { calls.push(args); return { ok: true, bytes: 384 * 1024 * 1024 }; } } };
+  try {
+    const { view } = makeIframe();
+    assert.equal(await platform.memoryBytes(view), 384 * 1024 * 1024);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], undefined, 'Tauri memory is app-wide and does not take a per-tab id');
+  } finally {
+    if (hadVespera) window.vespera = previousVespera;
+    else delete window.vespera;
+  }
+});
+
 test('Tauri proxy iframe capture times out when a page does not reply', async () => {
   const { view } = makeIframe(() => {});
   const started = Date.now();

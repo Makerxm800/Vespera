@@ -8,7 +8,7 @@ import { toggleShields, updateShieldBadge, hostOf } from './shields.js';
 import { openPalette, closePalette, paletteOpen } from './palette.js';
 import { toast, escapeHtml } from './toasts.js';
 import { icon } from './icons.js';
-import { classifyInput, buildSearchUrl, isInternal, internalPageKey, INTERNAL_PAGES, cleanTrackingParams, safeTabUrl, SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
+import { classifyInput, buildSearchUrl, encodeSearchQuery, isInternal, internalPageKey, INTERNAL_PAGES, cleanTrackingParams, safeTabUrl, SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
 import { closePopover, openPopover } from './popover.js';
 import { confirmAction } from './dialog.js';
 import { initDownloads, downloadUrl, downloads, downloadAction, formatBytes } from './downloads.js';
@@ -65,7 +65,7 @@ function navigate(input, opts = {}) {
   const target = opts.kind === 'search' ? { kind: 'search', value } : opts.kind === 'url' ? classifyInput(value) : classifyInput(value);
   let url = target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine) : target.value;
   if (target.kind === 'search' && previewRestricted && !platform.isElectron) {
-    url = 'vespera://search?q=' + encodeURIComponent(target.value);
+    url = 'vespera://search?q=' + encodeSearchQuery(target.value);
   }
   if (!safeTabUrl(url)) return toast('That address is not a safe web page. Use an http:// or https:// address.', 'error');
   const sh = state.settings.shields;
@@ -1114,7 +1114,7 @@ function boot() {
     const query = String(value || '').trim();
     if (!query) return;
     const url = previewRestricted && !platform.isElectron
-      ? 'vespera://search?q=' + encodeURIComponent(query)
+      ? 'vespera://search?q=' + encodeSearchQuery(query)
       : buildSearchUrl(query, state.settings.searchEngine);
     tabs.add(url);
   };

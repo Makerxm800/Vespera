@@ -105,10 +105,29 @@ export const SEARCH_ENGINES = {
   },
 };
 
+/** Encode text safely for a URL even if an input source contains a lone UTF-16 surrogate. */
+export function encodeSearchQuery(query) {
+  const value = String(query ?? '');
+  let wellFormed = '';
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) wellFormed += value[i] + value[++i];
+      else wellFormed += '\uFFFD';
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      wellFormed += '\uFFFD';
+    } else {
+      wellFormed += value[i];
+    }
+  }
+  return encodeURIComponent(wellFormed);
+}
+
 /** Build a search URL for `query` with the given engine id (default: startpage). */
 export function buildSearchUrl(query, engineId = 'startpage') {
   const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.startpage;
-  return engine.search.replace('{query}', encodeURIComponent(query));
+  return engine.search.replace('{query}', encodeSearchQuery(query));
 }
 
 /**

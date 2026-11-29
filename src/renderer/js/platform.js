@@ -44,11 +44,17 @@ export const platform = {
     return false;
   },
   async memoryBytes(view) {
+    if (!this.isElectron || typeof window.vespera?.app?.tabMemory !== 'function') return null;
     const frame = this.inner(view);
-    if (!this.isElectron || frame?.tagName !== 'WEBVIEW' || typeof frame.getWebContentsId !== 'function') return null;
     try {
-      const result = await window.vespera.app.tabMemory(frame.getWebContentsId());
-      return result?.ok && Number.isFinite(result.bytes) ? result.bytes : null;
+      // Legacy Electron can report a webContents renderer by id. Tauri exposes
+      // the memory of Vespera's native process instead, which also works for
+      // its sandboxed iframe tabs and internal pages.
+      const contentsId = frame?.tagName === 'WEBVIEW' && typeof frame.getWebContentsId === 'function'
+        ? frame.getWebContentsId()
+        : undefined;
+      const result = await window.vespera.app.tabMemory(contentsId);
+      return result?.ok && Number.isFinite(result.bytes) && result.bytes >= 0 ? result.bytes : null;
     } catch { return null; }
   },
   async capturePreview(view) {

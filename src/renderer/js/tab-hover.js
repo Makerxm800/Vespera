@@ -42,13 +42,16 @@ export function initTabHover(tabs, getSettings) {
     const anchor = row.getBoundingClientRect();
     const bounds = card.getBoundingClientRect();
     const width = bounds.width || 276, height = bounds.height || 100, gap = 9, edge = 10;
+    const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
     const vertical = row.classList.contains('vtab');
     let left = vertical ? anchor.right + gap : anchor.left;
     let top = vertical ? anchor.top + (anchor.height - height) / 2 : anchor.bottom + gap;
-    if (top + height > innerHeight - edge) top = anchor.top - height - gap;
-    if (top < edge) top = edge;
-    if (left + width > innerWidth - edge) left = vertical ? anchor.left - width - gap : innerWidth - width - edge;
-    left = Math.max(edge, Math.min(left, innerWidth - width - edge));
+    if (top + height > viewportHeight - edge) top = anchor.top - height - gap;
+    if (left + width > viewportWidth - edge) left = vertical ? anchor.left - width - gap : viewportWidth - width - edge;
+    // Clamp both axes after flipping. This also handles very small windows and
+    // keeps the entire scrollable card inside the viewport.
+    left = Math.max(edge, Math.min(left, Math.max(edge, viewportWidth - width - edge)));
+    top = Math.max(edge, Math.min(top, Math.max(edge, viewportHeight - height - edge)));
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
     card.style.visibility = 'visible';
@@ -127,14 +130,15 @@ export function initTabHover(tabs, getSettings) {
     if (!current || current.token !== token) return;
     const target = card.querySelector('[data-hover-memory]');
     if (target) target.textContent = bytes === null
-      ? (platform.isElectron ? 'Memory estimate unavailable' : 'Memory estimate unavailable in web preview')
-      : `~${formatMemory(bytes)} renderer`;
+      ? (platform.isElectron ? 'App memory unavailable' : 'App memory unavailable in web preview')
+      : `~${formatMemory(bytes)} app process`;
     reposition();
   }
 
   async function show(row, { reuse = false } = {}) {
     const tab = tabs.tabs.find((item) => item.id === row.dataset.id);
     if (!tab) return;
+    cancelLeave();
     const behavior = getSettings()?.tabBehavior || {};
     const mode = behavior.tabHoverMode || 'card';
     const showMemory = behavior.memoryUsageOnHover !== false;
@@ -165,6 +169,8 @@ export function initTabHover(tabs, getSettings) {
     card.setAttribute('aria-label', `${tab.title}, ${siteLabel(tab.url)}`);
     card.style.visibility = 'hidden';
     card.style.transition = 'left .2s var(--ease), top .2s var(--ease), opacity .15s var(--ease), transform .15s var(--ease)';
+    card.addEventListener('pointerenter', onCardPointerEnter);
+    card.addEventListener('pointerleave', onCardPointerLeave);
     fillCard(card, tab, mode, showMemory);
     document.body.appendChild(card);
     current = { tab, row, card, token };
@@ -189,6 +195,29 @@ export function initTabHover(tabs, getSettings) {
     return Boolean(node && node.closest?.('#tabstrip,#vtabs-list'));
   }
 
+  function inHoverSurface(node) {
+    return inStrip(node) || Boolean(node && current?.card && (node === current.card || current.card.contains(node)));
+  }
+
+  function cancelLeave() {
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+  }
+
+  function scheduleLeave(delay = 320) {
+    cancelLeave();
+    leaveTimer = setTimeout(() => {
+      leaveTimer = null;
+      close();
+    }, delay);
+  }
+
+  function onCardPointerEnter() { cancelLeave(); }
+  function onCardPointerLeave(event) {
+    if (inHoverSurface(event.relatedTarget)) cancelLeave();
+    else scheduleLeave();
+  }
+
   function onPointerOver(event) {
     if (event.pointerType === 'touch') return;
     const row = event.target.closest('[data-id]');
@@ -206,14 +235,8 @@ export function initTabHover(tabs, getSettings) {
   function onPointerOut(event) {
     const row = event.target.closest('[data-id]');
     if (!row || row.contains(event.relatedTarget)) return;
-    if (inStrip(event.relatedTarget)) {
-      // The pointer is still over the strip (moving to another tab): keep the
-      // card briefly so the handoff crossfades instead of flickering away.
-      clearTimeout(leaveTimer);
-      leaveTimer = setTimeout(() => { if (current?.row !== row) close(); }, 150);
-    } else {
-      close();
-    }
+    if (inHoverSurface(event.relatedTarget)) cancelLeave();
+    else scheduleLeave();
   }
   function onFocusIn(event) {
     const row = event.target.closest('[data-id]');
@@ -222,10 +245,8 @@ export function initTabHover(tabs, getSettings) {
   function onFocusOut(event) {
     const row = event.target.closest('[data-id]');
     if (row && !row.contains(event.relatedTarget)) {
-      if (inStrip(event.relatedTarget)) {
-        clearTimeout(leaveTimer);
-        leaveTimer = setTimeout(() => { if (current?.row !== row) close(); }, 150);
-      } else close();
+      if (inHoverSurface(event.relatedTarget)) cancelLeave();
+      else close();
     }
   }
 
