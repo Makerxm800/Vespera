@@ -63,6 +63,7 @@ function makeVespera() {
 }
 
 let dom, window, document, state, bridge, tauriInternals;
+let reduceMotion = false;
 
 async function boot() {
   dom = new JSDOM(html, { url: 'https://vespera.local/', runScripts: 'outside-only' });
@@ -70,7 +71,7 @@ async function boot() {
   document = window.document;
 
   // Minimal browser-API polyfills jsdom lacks.
-  const mql = (query) => ({ matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } });
+  const mql = (query) => ({ matches: reduceMotion && query === '(prefers-reduced-motion: reduce)', media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } });
   window.matchMedia = (query) => mql(query);
   window.Element.prototype.scrollIntoView = function scrollIntoView() {};
   // Lightweight rAF that doesn't keep the event loop alive like pretendToBeVisual.
@@ -150,10 +151,44 @@ test.before(async () => {
 
 test('Vespera renderer boots in jsdom and renders its chrome', async () => {
   assert.ok(document.querySelector('#tabstrip'), 'tab strip exists');
-  assert.match(document.querySelector('.titlebar-brand').textContent, /Vespera/, 'the refreshed browser frame carries Vespera branding');
+  assert.equal(document.querySelector('.titlebar-brand'), null, 'the horizontal tab bar has no adjacent brand mark');
+  assert.equal(document.querySelector('.titlebar').firstElementChild, document.querySelector('#tabstrip'), 'the tab strip starts at the left edge of the title bar');
+  assert.ok(document.querySelector('link[rel="icon"]'), 'the browser favicon remains');
+  assert.ok(document.querySelector('.nt-brand'), 'Vespera branding remains on the new-tab page');
   assert.equal(document.querySelectorAll('#tabstrip .tab').length, 1, 'starts with one new-tab page');
   assert.equal([...document.querySelectorAll('.nt-shortcut')].find((button) => button.textContent.includes('AI projects'))?.dataset.url, 'https://github.com/topics/artificial-intelligence', 'home offers a free, open-source AI projects starting point');
   assert.equal(state.settings.extensions.pinnedIds.length, 0);
+});
+
+test('app view entrances honor reduced-motion and lite-effects preferences', async () => {
+  const { animateViewEntry } = await import('../src/renderer/js/tabs.js');
+  const previousEffects = document.documentElement.dataset.effects;
+  const previousReduceMotion = reduceMotion;
+  const view = document.createElement('div');
+  view.className = 'page-scroll';
+  view.innerHTML = '<div class="page"></div>';
+  document.body.appendChild(view);
+  document.documentElement.dataset.effects = 'full';
+  reduceMotion = false;
+
+  animateViewEntry(view);
+  assert.ok(view.classList.contains('view-entering'), 'normal mode animates the incoming view');
+  const end = new window.Event('animationend', { bubbles: true });
+  Object.defineProperty(end, 'animationName', { value: 'app-view-enter' });
+  view.firstElementChild.dispatchEvent(end);
+  assert.equal(view.classList.contains('view-entering'), false, 'finished entrance clears its temporary class');
+
+  reduceMotion = true;
+  animateViewEntry(view);
+  assert.equal(view.classList.contains('view-entering'), false, 'reduced-motion skips the entrance');
+  reduceMotion = false;
+  document.documentElement.dataset.effects = 'lite';
+  animateViewEntry(view);
+  assert.equal(view.classList.contains('view-entering'), false, 'lite-effects mode skips the entrance');
+
+  view.remove();
+  document.documentElement.dataset.effects = previousEffects;
+  reduceMotion = previousReduceMotion;
 });
 
 test('a fast hosted-proxy rejection shows an actionable error instead of a permanent loading state', async () => {

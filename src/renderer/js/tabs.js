@@ -8,6 +8,36 @@ let nextId = 1;
 export const TAB_GROUP_COLORS = Object.freeze(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan']);
 const validGroupColor = (color) => TAB_GROUP_COLORS.includes(color) ? color : 'blue';
 const cleanGroupTitle = (title) => String(title || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) || 'New group';
+
+/** Run a brief entrance on the newly visible tab view, but honor both motion and effects preferences. */
+export function animateViewEntry(view) {
+  if (!view) return;
+  view._vesperaEntryCleanup?.();
+  view.classList.remove('view-entering');
+  if (!view.isConnected
+    || matchMedia('(prefers-reduced-motion: reduce)').matches
+    || document.documentElement.dataset.effects === 'lite') return;
+
+  const target = view.classList.contains('page-scroll') ? view.firstElementChild : view;
+  if (!target) return;
+  void view.offsetWidth; // restart cleanly if a user switches back before the prior entrance finishes
+  view.classList.add('view-entering');
+
+  let cleanupHandle;
+  const cleanup = (event) => {
+    if (event && (event.target !== target || event.animationName !== 'app-view-enter')) return;
+    target.removeEventListener('animationend', onAnimationEnd);
+    target.removeEventListener('animationcancel', onAnimationEnd);
+    view.classList.remove('view-entering');
+    if (view._vesperaEntryCleanup === cleanupHandle) delete view._vesperaEntryCleanup;
+  };
+  const onAnimationEnd = (event) => cleanup(event);
+  cleanupHandle = () => cleanup();
+  view._vesperaEntryCleanup = cleanupHandle;
+  target.addEventListener('animationend', onAnimationEnd);
+  target.addEventListener('animationcancel', onAnimationEnd);
+}
+
 /** Pinned tabs are ~60px wide: they trade title + close for this ⋮ menu button. */
 const tabMoreHtml = (id) => `<button class="tab-more" data-more="${id}" title="Tab actions" aria-label="Tab actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>`;
 export function createTabModel(url = 'vespera://newtab', opts = {}) {
@@ -538,11 +568,13 @@ export class TabManager {
   activate(id) {
     const tab = this.tabs.find((item) => item.id === id);
     if (!tab) return;
+    const changed = this.activeId !== id;
     const group = this.getGroup(tab.groupId);
     if (group?.collapsed) group.collapsed = false;
     this.activeId = id;
     for (const t of this.tabs) t.view?.classList.toggle('hidden', t.id !== id);
     this.render();
+    if (changed) animateViewEntry(tab.view);
     this.onActiveChange(this.active);
     this.onChange();
     this.focusActiveStrip();

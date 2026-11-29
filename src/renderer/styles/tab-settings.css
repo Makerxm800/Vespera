@@ -188,7 +188,8 @@ body.tabs-inactive-minimal .vtab:not(.active):hover { opacity: 1; background: va
   padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px;
   color: var(--text); background: color-mix(in srgb, var(--surface) 94%, transparent);
   box-shadow: var(--shadow); backdrop-filter: blur(22px) saturate(1.16); pointer-events: auto;
-  animation: tab-hover-in .15s var(--ease) both;
+  transition: left .24s var(--ease-out), top .24s var(--ease-out), opacity .11s var(--ease), transform .18s var(--ease-out);
+  animation: tab-hover-in .22s var(--ease-out) both;
 }
 .tab-hovercard.is-tooltip { width: 248px; padding: 9px 11px; border-radius: 11px; box-shadow: var(--shadow-soft); }
 .tab-hovercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -200,7 +201,7 @@ body.tabs-inactive-minimal .vtab:not(.active):hover { opacity: 1; background: va
 .tab-hovercard-copy strong { font-size: 12px; font-weight: 680; }
 .tab-hovercard-copy span { color: var(--text-dim); font-size: 10.5px; }
 .tab-hovercard-preview { height: 112px; margin-top: 8px; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-2); }
-.tab-hovercard-preview > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tab-hovercard-preview > img { display: block; width: 100%; height: 100%; object-fit: cover; animation: tab-preview-image-in .18s var(--ease-out) both; }
 .tab-hovercard-placeholder { display: grid; place-items: center; align-content: center; gap: 7px; width: 100%; height: 100%; padding: 12px; color: var(--text-faint); text-align: center; font-size: 10px; line-height: 1.45; }
 .tab-hovercard-placeholder svg { width: 19px; height: 19px; color: var(--accent); }
 .tab-hovercard-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; margin-top: 8px; color: var(--text-dim); font-size: 10px; }
@@ -210,13 +211,23 @@ body.tabs-inactive-minimal .vtab:not(.active):hover { opacity: 1; background: va
 .tab-hovercard.is-tooltip .tab-hovercard-favicon { width: 24px; height: 24px; }
 .tab-hovercard.is-tooltip .tab-hovercard-meta { margin-top: 6px; }
 .tab-hovercard.is-tooltip .tab-hovercard-url { margin-top: 4px; }
-@keyframes tab-hover-in { from { opacity: 0; transform: translateY(-3px) scale(.985); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .tab-hovercard { animation: none; } }
+@keyframes tab-hover-in {
+  from { opacity: 0; transform: translate3d(0, 7px, 0) scale(.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes tab-preview-image-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* Smooth handoffs when the pointer moves between tabs: the card crossfades and slides. */
-.tab-hovercard.is-leaving { opacity: 0; transform: translateY(-3px) scale(.985); }
-.tab-hovercard.is-switching { animation: tab-hover-in .18s var(--ease) both; }
+.tab-hovercard.is-leaving { opacity: 0; transform: translate3d(0, 3px, 0) scale(.99); }
+.tab-hovercard.is-switching { animation: tab-hover-in .22s var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
+  .tab-hovercard, .tab-hovercard.is-switching, .tab-hovercard-preview > img {
+    animation: none !important; transition: none !important;
+  }
   .tab-hovercard.is-leaving { opacity: 0; transform: none; }
-  .tab-hovercard.is-switching { animation: none; }
+}
+html[data-effects="lite"] .tab-hovercard,
+html[data-effects="lite"] .tab-hovercard.is-switching,
+html[data-effects="lite"] .tab-hovercard-preview > img {
+  animation: none !important; transition: none !important;
 }

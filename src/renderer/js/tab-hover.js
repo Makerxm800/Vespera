@@ -33,7 +33,8 @@ export function initTabHover(tabs, getSettings) {
   let generation = 0;
   const previewCache = new Map(); // tabId -> dataURL
   const lists = [tabs.strip, tabs.vlist].filter(Boolean);
-  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+    || document.documentElement.dataset.effects === 'lite';
 
   function reposition() {
     if (!current) return;
@@ -150,7 +151,7 @@ export function initTabHover(tabs, getSettings) {
       // and slide it to the new tab instead of tearing it down.
       const card = current.card;
       card.classList.add('is-leaving');
-      await wait(reduce() ? 0 : 80);
+      await wait(reduce() ? 0 : 100);
       card.classList.remove('is-leaving');
       fillCard(card, tab, mode, showMemory);
       applyCardClass(card, mode);
@@ -168,7 +169,6 @@ export function initTabHover(tabs, getSettings) {
     card.setAttribute('role', 'tooltip');
     card.setAttribute('aria-label', `${tab.title}, ${siteLabel(tab.url)}`);
     card.style.visibility = 'hidden';
-    card.style.transition = 'left .2s var(--ease), top .2s var(--ease), opacity .15s var(--ease), transform .15s var(--ease)';
     card.addEventListener('pointerenter', onCardPointerEnter);
     card.addEventListener('pointerleave', onCardPointerLeave);
     fillCard(card, tab, mode, showMemory);

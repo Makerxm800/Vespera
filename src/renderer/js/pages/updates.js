@@ -5,11 +5,9 @@ import { showWhatsNew } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
-  ['Browser controls cross the website sandbox', 'Find, Print and common browser shortcuts now reach Vespera’s controls from hosted website pages. Reader View opens the most recently visited website tab.'],
-  ['Extensions match the runtime', 'The hosted preview focuses on working built-in tools. The desktop app keeps its supported extension runtime for page scripts and styles; background pages, toolbar popups and request blocking are not supported.'],
-  ['Temporary private preview sessions', 'Open a separate session that does not restore tabs, read or save Vespera profile data, or sync. Your browser may still record the preview tab; use its own private mode when you need that protection.'],
-  ['Safer preview startup', 'Supported Node versions use the system certificate store, while Node 20 remains supported without the newer flag. The hosted preview still enforces its configured website allowlist.'],
-  ['Account and sync routes fixed', 'The desktop Rust server now handles account and sync APIs, and the shared browser assets resolve correctly.'],
+  ['More room for horizontal tabs', 'Removed only the Vespera mark beside the horizontal tab strip. Website favicons, the app icon and branding elsewhere remain unchanged.'],
+  ['Smoother tab and page changes', 'Switching tabs and opening a new app or website view uses a short fade and subtle lift. Reduced-motion and low-effects preferences disable the new motion.'],
+  ['More fluid hover previews', 'Preview cards ease between tabs and captured page images fade in. Snapshot capture timing and privacy behavior are unchanged.'],
 ];
 
 function formatDate(value) {
@@ -17,7 +15,7 @@ function formatDate(value) {
 }
 
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '0.1.8';
+  const version = ctx.version?.() || '0.2.8';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">
@@ -40,7 +38,7 @@ export function renderUpdates(container, ctx) {
       </section>
       <section class="card account-card">
         <div class="account-card-head"><h2>Earlier releases</h2></div>
-        <div class="release-links"><a href="${RELEASES}/tag/v0.2.5" target="_blank" rel="noopener noreferrer">v0.2.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.4" target="_blank" rel="noopener noreferrer">v0.2.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.3" target="_blank" rel="noopener noreferrer">v0.2.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.2" target="_blank" rel="noopener noreferrer">v0.2.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.10" target="_blank" rel="noopener noreferrer">v0.1.10 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.9" target="_blank" rel="noopener noreferrer">v0.1.9 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.8" target="_blank" rel="noopener noreferrer">v0.1.8 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
+        <div class="release-links"><a href="${RELEASES}/tag/v0.2.7" target="_blank" rel="noopener noreferrer">v0.2.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.6" target="_blank" rel="noopener noreferrer">v0.2.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.5" target="_blank" rel="noopener noreferrer">v0.2.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.4" target="_blank" rel="noopener noreferrer">v0.2.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.3" target="_blank" rel="noopener noreferrer">v0.2.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.2" target="_blank" rel="noopener noreferrer">v0.2.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.10" target="_blank" rel="noopener noreferrer">v0.1.10 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.9" target="_blank" rel="noopener noreferrer">v0.1.9 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.8" target="_blank" rel="noopener noreferrer">v0.1.8 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
       </section>
     </div>`;
   const status = container.querySelector('#update-status');

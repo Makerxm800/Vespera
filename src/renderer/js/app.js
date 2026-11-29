@@ -1,7 +1,7 @@
 /** Vespera browser controller. Every page action is bound to its owning tab. */
 import { state, applyAppearance, bus } from './state.js';
 import { platform } from './platform.js';
-import { TabManager, TAB_GROUP_COLORS } from './tabs.js';
+import { TabManager, TAB_GROUP_COLORS, animateViewEntry } from './tabs.js';
 import { initTabHover } from './tab-hover.js';
 import { initOmnibox } from './omnibox.js';
 import { toggleShields, updateShieldBadge, hostOf } from './shields.js';
@@ -198,6 +198,7 @@ function openInTab(tab, url, { push = true } = {}) {
     tab.loadTimer = setTimeout(() => { if (tab.loading && tab.view) showLoadError(tab, 'This page is taking longer than expected. You can retry or open the original site.'); }, 25000);
   }
   tab.view.classList.toggle('hidden', tabs.activeId !== tab.id);
+  if (tabs.activeId === tab.id) animateViewEntry(tab.view);
   tabs.update(tab);
   applyPageExtensions(tab);
 }

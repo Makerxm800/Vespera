@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8
+
+- Refined: removed the Vespera brand mark beside the horizontal tabs, giving the tab strip more room without changing the website favicons, app icon, or branding elsewhere.
+- Smoother: tab switches and app-page navigation ease in with a subtle fade and lift; hover preview cards glide between tabs and captured screenshots fade in.
+- Accessibility and performance: view motion uses short opacity/transform animations and is disabled for reduced-motion and lite-effects preferences. Preview capture behavior is unchanged.
+
 ## 0.2.7
 
 - Fixed: search queries use safe URL encoding, preview queries are bounded, and malformed GitHub responses or rate limits stay inside the search page instead of escaping as failures.

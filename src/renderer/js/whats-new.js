@@ -5,10 +5,9 @@ import { escapeHtml } from './toasts.js';
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
 export const SLIDES = [
-  { icon: 'search', title: 'Search handles rough edges better', body: 'Queries are safely encoded and bounded. Malformed preview responses and GitHub search limits now show a clear message inside the page.' },
-  { icon: 'split', title: 'Hover previews stay with you', body: 'Move from a tab onto its preview without losing it. Cards flip to fit the window and scroll when there is not enough room.' },
-  { icon: 'bolt', title: 'See Vespera process memory', body: 'Tauri tabs now use the native memory command. The value is an approximate app-process measurement, not a separate number for each tab.' },
-  { icon: 'sparkle', title: 'A refreshed AI-ready workspace', body: 'Vespera has new browser branding and a calmer home for AI tools and research, plus a shortcut to public AI projects. No AI provider or paid service is bundled.' },
+  { icon: 'split', title: 'More room for your tabs', body: 'The Vespera mark beside the horizontal tabs is gone. Website favicons, the app icon and branding elsewhere in Vespera stay unchanged.' },
+  { icon: 'sparkle', title: 'App pages change more smoothly', body: 'Switching tabs and opening a new app or website view now uses a brief, subtle fade and lift. Reduced-motion and low-effects preferences turn it off.' },
+  { icon: 'image', title: 'Preview cards feel more fluid', body: 'Hover cards glide between tabs and captured page images fade in. Preview capture timing and privacy behavior are unchanged.' },
 ];
 
 export function showWhatsNew({ version = '', slides = SLIDES } = {}) {

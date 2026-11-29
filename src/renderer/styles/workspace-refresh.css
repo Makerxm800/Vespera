@@ -46,25 +46,6 @@
   background: var(--titlebar-tint), var(--bg-2);
   border-bottom-color: var(--border);
 }
-.titlebar-brand {
-  height: 27px;
-  gap: 7px;
-  margin-right: 2px;
-  padding: 0 13px 0 4px;
-  border-right: 1px solid var(--border);
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 760;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-}
-.titlebar-brand-symbol {
-  color: var(--accent);
-  font-size: 19px;
-  line-height: 1;
-  filter: drop-shadow(0 0 8px var(--accent-soft));
-}
-
 .tabstrip { gap: 5px; padding-inline: 5px; }
 .tab { border-radius: 12px; }
 .tab.active {
@@ -187,8 +168,6 @@
 [data-wallpaper="off"] .newtab-page .nt-shortcut:hover { background: var(--surface-2); border-color: var(--border-strong); }
 
 @media (max-width: 720px) {
-  .titlebar-brand { padding-right: 8px; margin-right: 0; }
-  .titlebar-brand > span:last-child { display: none; }
   .newtab-page .nt-welcome { max-width: 100%; font-size: 9px; letter-spacing: .06em; }
   .newtab-page .nt-shortcuts { margin-top: 22px; }
   .newtab-page .nt-bottom { border-radius: 16px; }

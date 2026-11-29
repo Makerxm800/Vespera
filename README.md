@@ -6,9 +6,16 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v0.2.7** — hardened search, kept tab previews visible and in-bounds, restored Tauri app-process memory reporting, and refreshed the Vespera workspace with an AI/research-focused home page. No AI provider or paid service is bundled. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
+**v0.2.8** — removed the Vespera mark beside the horizontal tabs and refined hover-preview, tab-switching, and app-page transitions. Reduced-motion and low-effects preferences are honored; website favicons, the app icon, and branding elsewhere are unchanged. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
 
 ---
+
+## ✨ What's new in 0.2.8
+
+* **More room for tabs** — removed only the Vespera brand mark beside the horizontal tab strip; website favicons, the app icon and branding elsewhere stay as they are.
+* **Smoother page changes** — switching tabs and opening a new app or website view gets a short, subtle fade and lift.
+* **More fluid previews** — hover cards glide between tabs and captured page snapshots fade in; the preview-capture behavior is unchanged.
+* **Motion stays yours** — reduced-motion and low-effects preferences disable the new transitions.
 
 ## ✨ What's new in 0.2.7
 
@@ -146,7 +153,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.7**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.8**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
