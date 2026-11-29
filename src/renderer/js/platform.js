@@ -103,12 +103,12 @@ export const platform = {
     let frame;
     if (this.hasWebview) {
       frame = document.createElement('webview');
-      frame.setAttribute('src', tab.url);
       frame.setAttribute('partition', this.isPrivate ? 'incognito' : 'persist:vespera');
       frame.setAttribute('allowpopups', '');
     } else {
       frame = document.createElement('iframe');
-      frame.src = proxyUrl(tab.url, tab.url);
+      // The app binds load and message handlers before navigateView assigns src.
+      // A fast proxy error can otherwise post its only error message too early.
       // Never combine allow-scripts with allow-same-origin for proxied websites.
       frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads allow-modals');
       frame.setAttribute('referrerpolicy', 'no-referrer');

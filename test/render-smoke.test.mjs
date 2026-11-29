@@ -156,6 +156,25 @@ test('Vespera renderer boots in jsdom and renders its chrome', async () => {
   assert.equal(state.settings.extensions.pinnedIds.length, 0);
 });
 
+test('a fast hosted-proxy rejection shows an actionable error instead of a permanent loading state', async () => {
+  const url = 'https://www.startpage.com/sp/search?query=roblox';
+  bridge.navigate(url, { kind: 'url' });
+  await tick();
+  const view = [...document.querySelectorAll('.web-frame')].at(-1);
+  const frame = view.querySelector('.content-frame');
+  window.dispatchEvent(new window.MessageEvent('message', {
+    source: frame.contentWindow,
+    data: { type: 'vespera:page', title: 'Site unavailable', url, error: 'www.startpage.com is not reachable from this hosted preview.' },
+  }));
+  const error = view.querySelector('.load-error');
+  assert.ok(error, 'the browser displays the proxy error in the tab');
+  assert.match(error.textContent, /not reachable from this hosted preview/i);
+  assert.equal(document.querySelector('#page-status').textContent, 'Page unavailable');
+  assert.equal(error.querySelector('a[href]').href, url, 'Open original keeps the requested site address');
+  bridge.navigate('vespera://newtab');
+  await tick();
+});
+
 test('browser menu: tab toggles are gone, check-for-updates is present', async () => {
   click(document.querySelector('#btn-menu'));
   const menu = menuOpen();

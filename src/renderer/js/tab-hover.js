@@ -272,7 +272,7 @@ export function initTabHover(tabs, getSettings) {
             clearTimeout(tab._previewRetryTimer);
             tab._previewRetryTimer = setTimeout(() => {
               delete tab._previewRetryTimer;
-              captureForTab(tab);
+              this.captureForTab(tab);
             }, 700);
           } else {
             tab._previewAutoRetried = false;

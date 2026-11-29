@@ -41,7 +41,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader, 'vespera://search': renderSearch,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, previewRestricted = false, serviceVersion = '';
+let tabs, omnibox, saveTimer, previewRestricted = !platform.isElectron, previewAllowedHosts = [], serviceVersion = '';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -54,6 +54,17 @@ const contentEl = document.getElementById('content');
 const $ = (id) => document.getElementById(id);
 const diagnostics = [];
 function diagnostic(message) { diagnostics.unshift({ at: Date.now(), message: String(message) }); if (diagnostics.length > 100) diagnostics.pop(); }
+function isPreviewSearchRestricted() {
+  if (!previewRestricted || platform.isElectron) return false;
+  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage;
+  let searchHost = '';
+  try { searchHost = new URL(engine.search.replace('{query}', 'vespera')).hostname.toLowerCase(); } catch {}
+  if (!searchHost) return true;
+  return !previewAllowedHosts.some((value) => {
+    const allowed = String(value || '').trim().toLowerCase().replace(/\.$/, '');
+    return allowed && (searchHost === allowed || searchHost.endsWith('.' + allowed));
+  });
+}
 window.addEventListener('error', (e) => diagnostic(e.message));
 window.addEventListener('unhandledrejection', (e) => diagnostic(e.reason?.message || e.reason));
 
@@ -64,7 +75,7 @@ function navigate(input, opts = {}) {
   if (!tab) return;
   const target = opts.kind === 'search' ? { kind: 'search', value } : opts.kind === 'url' ? classifyInput(value) : classifyInput(value);
   let url = target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine) : target.value;
-  if (target.kind === 'search' && previewRestricted && !platform.isElectron) {
+  if (target.kind === 'search' && isPreviewSearchRestricted()) {
     url = 'vespera://search?q=' + encodeSearchQuery(target.value);
   }
   if (!safeTabUrl(url)) return toast('That address is not a safe web page. Use an http:// or https:// address.', 'error');
@@ -148,7 +159,7 @@ function openInTab(tab, url, { push = true } = {}) {
     renderInternalPage(tab.view, url, tab);
   } else {
     tab.title = hostOf(url) || url; tab.loading = true;
-    tab.view = platform.createView(tab); contentEl.appendChild(tab.view);
+    tab.view = platform.createView(tab);
     tab.disposeView = platform.bindView(tab.view, tab, {
       onLoading: (loading) => {
         tab.loading = loading;
@@ -177,6 +188,12 @@ function openInTab(tab, url, { push = true } = {}) {
       onShortcut: (action) => handlePageShortcut(tab, action),
       onContext: (info, x, y) => showContextMenu(tab, x, y, info),
     });
+    // Bind first, then start the request. Iframes can be navigated while
+    // detached; Electron webviews must be attached before loadURL is called.
+    const nativeWebview = platform.hasWebview;
+    if (nativeWebview) contentEl.appendChild(tab.view);
+    platform.navigateView(tab.view, url);
+    if (!nativeWebview) contentEl.appendChild(tab.view);
     state.addHistory({ title: tab.title, url });
     tab.loadTimer = setTimeout(() => { if (tab.loading && tab.view) showLoadError(tab, 'This page is taking longer than expected. You can retry or open the original site.'); }, 25000);
   }
@@ -218,7 +235,7 @@ function renderInternalPage(page, url, tab) {
       if (website && website.id !== tabs.activeId) tabs.activate(website.id);
       return openReader(website || tab);
     },
-    previewRestricted: () => previewRestricted,
+    previewRestricted: isPreviewSearchRestricted,
     version: () => serviceVersion, diagnostics: () => diagnostics,
     download: downloadUrl,
     back: () => goBack(tab),
@@ -1067,7 +1084,7 @@ function scheduleUpdateCheck() {
 
 function boot() {
   Object.assign(bridge, {
-    previewRestricted: () => previewRestricted,
+    previewRestricted: isPreviewSearchRestricted,
     version: () => serviceVersion,
     navigate: (value, opts) => navigate(value, opts),
     openTab: (value) => tabs.add(value),
@@ -1109,11 +1126,11 @@ function boot() {
   });
   tabHover = initTabHover(tabs, () => state.settings);
   buildRail(); positionTabUI(); renderBookmarksBar();
-  omnibox = initOmnibox({ onNavigate: (target) => { navigate(target.value, { kind: target.kind }); focusPageSoon(); }, isPreviewSearch: () => previewRestricted && !platform.isElectron });
+  omnibox = initOmnibox({ onNavigate: (target) => { navigate(target.value, { kind: target.kind }); focusPageSoon(); }, isPreviewSearch: isPreviewSearchRestricted });
   window.__vesperaPaletteSearch = (value) => {
     const query = String(value || '').trim();
     if (!query) return;
-    const url = previewRestricted && !platform.isElectron
+    const url = isPreviewSearchRestricted()
       ? 'vespera://search?q=' + encodeSearchQuery(query)
       : buildSearchUrl(query, state.settings.searchEngine);
     tabs.add(url);
@@ -1272,9 +1289,16 @@ function boot() {
   updateExtensionActions();
   scheduleUpdateCheck();
   fetch('/api/health').then((r) => r.json()).then((health) => {
-    previewRestricted = Boolean(health.previewRestricted); serviceVersion = health.version || '';
+    previewRestricted = Boolean(health.previewRestricted);
+    previewAllowedHosts = Array.isArray(health.allowedHosts) ? health.allowedHosts.filter((host) => typeof host === 'string') : [];
+    serviceVersion = health.version || '';
     omnibox?.refreshEngine();
-    if (previewRestricted) $('preview-label').textContent = 'Live browser · GitHub search & browsing ready · Some sites may be limited';
+    if (previewRestricted) {
+      const engineName = SEARCH_ENGINES[state.settings.searchEngine]?.name || 'Web';
+      $('preview-label').textContent = isPreviewSearchRestricted()
+        ? 'Live browser · GitHub search & browsing ready · Some sites may be limited'
+        : `Live browser · ${engineName} search & browsing ready · Some sites may be limited`;
+    }
     for (const tab of tabs.tabs) if (tab._internal && internalPageKey(tab.url) === 'vespera://newtab') renderInternalPage(tab.view, tab.url, tab);
   }).catch(() => { $('preview-label').textContent = 'Live browser · Local service unavailable'; });
   window.addEventListener('beforeunload', persistSession);

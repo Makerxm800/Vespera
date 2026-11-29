@@ -61,6 +61,20 @@ test('preview proxy fetches and rewrites website navigation through its sandboxe
   }
 });
 
+test('host allowlist reports a readable restriction without contacting a blocked destination', async () => {
+  const previousAllowed = process.env.VESPERA_PROXY_ALLOWED_HOSTS;
+  process.env.VESPERA_PROXY_ALLOWED_HOSTS = 'github.com';
+  try {
+    await assert.rejects(
+      validateTarget('https://www.startpage.com/sp/search?query=roblox'),
+      (error) => error.code === 'PREVIEW_HOST_LIMIT' && /not reachable from this hosted preview/i.test(error.message),
+    );
+  } finally {
+    if (previousAllowed === undefined) delete process.env.VESPERA_PROXY_ALLOWED_HOSTS;
+    else process.env.VESPERA_PROXY_ALLOWED_HOSTS = previousAllowed;
+  }
+});
+
 test('preview proxy still rejects private-network targets without the test-only override', async () => {
   const previousPrivate = process.env.VESPERA_PROXY_ALLOW_PRIVATE;
   const previousAllowed = process.env.VESPERA_PROXY_ALLOWED_HOSTS;

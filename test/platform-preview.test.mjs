@@ -59,6 +59,29 @@ test('Tauri proxy iframe rejects non-image preview payloads', async () => {
   assert.equal(await platform.capturePreview(view), null);
 });
 
+test('preview views defer initial navigation until load and error listeners are attached', () => {
+  const tab = { id: 'tab-startpage', title: 'Startpage', url: 'https://www.startpage.com/sp/search?query=roblox' };
+  const view = platform.createView(tab);
+  const frame = platform.inner(view);
+  assert.equal(frame.getAttribute('src'), null, 'creating the view does not start a request before the host can listen');
+
+  const errors = [];
+  const dispose = platform.bindView(view, tab, {
+    onLoading() {}, onTitle() {}, onUrl() {}, onError: (message) => errors.push(message),
+  });
+  document.body.appendChild(view);
+  platform.navigateView(view, tab.url);
+  assert.equal(new URL(frame.src).pathname, '/proxy', 'navigation starts through Vespera after handlers are installed');
+
+  window.dispatchEvent(new window.MessageEvent('message', {
+    source: frame.contentWindow,
+    data: { type: 'vespera:page', title: 'Site unavailable', url: tab.url, error: 'The destination is not reachable from this hosted preview.' },
+  }));
+  assert.deepEqual(errors, ['The destination is not reachable from this hosted preview.'], 'a fast proxy error reaches the browser chrome');
+  dispose();
+  view.remove();
+});
+
 test('Tauri reports app-process memory for iframe tabs instead of requiring a webview id', async () => {
   const hadVespera = Object.hasOwn(window, 'vespera');
   const previousVespera = window.vespera;
