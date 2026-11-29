@@ -5,14 +5,16 @@
 
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 
-**Latest release: v0.2.4** — installers for Windows, macOS and Linux are on the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases). This patch fixes the blank live web-preview screen and improves repeat Linux build times. A new `v*` tag or a manual Actions dispatch builds all platforms.
+**Next release: v0.2.5** — the latest published installers for Windows, macOS and Linux are on the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases). This patch restores core browser controls in the hosted preview, adds temporary preview sessions, and keeps preview startup compatible with Node 20+. A new `v*` tag or a manual Actions dispatch builds all platforms.
 
 ---
 
-## ✨ What's new in 0.2.4
+## ✨ What's new in 0.2.5
 
-* **The live preview opens properly again** — imported `.jsx` modules are served with a browser-valid JavaScript MIME type, fixing the blank Vespera preview panel.
-* **Faster repeat Linux builds** — Ubuntu 24.04 package downloads are cached in CI and release workflows; a cold cache still installs the dependencies normally.
+* **More browser controls in the hosted preview** — website frames now support Vespera's in-page Find, Print and browser shortcuts instead of dropping those actions at the sandbox boundary.
+* **Temporary private preview sessions** — open a separate session from the menu, profile or `Ctrl+Shift+N`; it doesn't load or save Vespera profile data or sync. It is not a replacement for your browser's own private mode.
+* **An Extensions page with working controls** — preview and Tauri builds show switches for built-in tools, not empty Chrome add-on install, catalog or access panels. Shields changes refresh open sites; Reader View opens against your latest website tab.
+* **Safer preview TLS startup** — supported Node versions use the system certificate store, while Node 20 starts without an unsupported flag. The hosted preview uses its configured host allowlist; blocked destinations can still be opened in your regular browser.
 
 Earlier product highlights—including the profile menu, memory saver, update installer, and Extensions-page improvements—are in [CHANGELOG.md](CHANGELOG.md) and in-app at **`vespera://updates`**.
 
@@ -135,14 +137,14 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Latest release: v0.2.4**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Next release target: v0.2.5**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
 
-`npm run preview` serves the same browser UI at `http://localhost:4600`. In a hosted preview, Vespera runs directly in the browser: tabs, Home, right-click menus, the full Settings page, downloads, extensions and customization work without installing the desktop shell. The web app includes a manifest and app-shell cache, so supported browsers can offer **Install Vespera as an app** from the Vespera menu. Open **What's new** (`vespera://updates`) for build notes and the published Releases link.
+`npm run preview` serves the Vespera UI at `http://localhost:4600`. The hosted web view includes the browser chrome and core app features: tabs, back/forward, bookmarks, history, downloads, Reader View, in-page Find, printing, built-in privacy tools, settings and customization. Its website pages run in a sandboxed compatibility proxy, **not** a full Chromium tab. Pages that require sign-in, cookies, persistent site storage, complex JavaScript, streaming media, POST forms or third-party extensions may not work; unsupported destinations show an **Open original** link to visit them in your regular browser. When the host sets `VESPERA_PROXY_ALLOWED_HOSTS`, web search switches to public GitHub repositories and browsing is limited to those allowed hosts.
 
-The preview proxy is intentionally limited: some sites block embedding or are unreachable from the host environment. Use **Open original** for those sites. The desktop app uses the same proxy engine for every tab, so sites behave consistently whether you run the installed app or the web preview.
+The preview includes a manifest and app-shell cache, so supported browsers can offer **Install Vespera as an app** from the Vespera menu. A temporary private preview session does not restore Vespera tabs, load or save its profile data, or sync; it is not a substitute for your browser's own private mode. Open **What's new** (`vespera://updates`) for build notes and the published Releases link. On Node releases that support `--use-system-ca`, the preview launcher opts into the system certificate store automatically.
 
 ---
 
@@ -153,13 +155,12 @@ The preview proxy is intentionally limited: some sites block embedding or are un
 - [x] **Built-in tracker and ad blocking** — bundled tracker/ad/annoyance blocklists enforced at the network layer, live per-site shield counters, one-click site allowlist, Privacy Hub with real statistics.
 - [x] **Community feature voting** — in-app board: post ideas, upvote/downvote, comment, track statuses (open → planned → in-progress → shipped).
 - [x] **Tab groups with colors** — drag-to-group, group rename, tinted tabs, context-menu join/leave.
-- [x] **Extension manager** — permission review before anything loads, pinning, per-site access and built-in tools. Since 0.2.2 the desktop shell (no Chromium extension runtime) says so plainly and keeps installs off; the web preview keeps the full manager.
+- [x] **Extensions and built-in tools** — compatible Chromium runtimes get permission review, pinning and per-site access. The hosted preview and Tauri builds show working switches for Vespera's built-in tools and omit Chrome add-on controls those runtimes cannot support.
 
 ### What's next (vote on these in `vespera://community`!)
 
 - [ ] End-to-end encrypted sync (passphrase-derived keys)
 - [ ] Split view (two pages, one tab)
-- [ ] Reader mode with typography controls
 - [ ] Per-group tab suspension to save memory
 
 ---

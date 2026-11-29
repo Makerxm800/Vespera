@@ -1,11 +1,11 @@
 {
   "name": "vespera-browser",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Vespera — a next-gen, community-first privacy browser engineered for absolute privacy and superior performance. Tauri v2 shell.",
   "type": "commonjs",
   "scripts": {
     "start": "npm run tauri dev",
-    "preview": "node server/server.js",
+    "preview": "node scripts/preview.js",
     "dev": "npm run tauri dev",
     "tauri": "tauri",
     "test:site": "node --test test/site.test.mjs",

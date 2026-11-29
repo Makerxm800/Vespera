@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5 (unreleased)
+
+- Added: in-page Find and Print from the hosted preview's sandboxed website frames.
+- Improved: common browser keyboard shortcuts from focused website pages now return to Vespera's tabs and address bar instead of escaping to the host page.
+- Added: temporary private preview sessions that neither load nor write Vespera profile data, restore tabs, or sync; the UI explains that this does not replace the host browser's private mode.
+- Fixed: preview startup enables the system certificate store on Node versions that support it without breaking the documented Node 20 minimum.
+- Updated: hosted-preview documentation now describes its proxy, host allowlist and browser-engine limitations accurately.
+- Improved: runtimes without Chrome's extension engine show a modern, compact panel of real Vespera tools instead of empty install, catalog and access controls.
+- Fixed: Shields switches refresh open website frames, and Reader View opens using the most recent website tab in hosted runtimes.
+
 ## 0.2.4
 
 - Fixed: the live web preview no longer opens to a blank panel; imported `.jsx` modules are served with a browser-valid JavaScript MIME type.

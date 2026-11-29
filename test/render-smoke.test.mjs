@@ -207,25 +207,87 @@ test('updates page: check finds the update, install runs it', async () => {
   assert.match(document.querySelector('#update-status').textContent, /Installing/);
 });
 
-test('extensions page: the desktop shell shows the notice and keeps installs off', async () => {
-  // The shipped Tauri app has no Chromium extension runtime — the page must
-  // say so up front and offer no way to install third-party extensions.
+test('extensions page: runtimes without Chrome add-ons show only working built-in tools', async () => {
+  // The shipped Tauri app has no Chromium extension runtime. Keep the page
+  // honest and focused: working Vespera controls stay; dead install/catalog UI goes.
   bridge.navigate('vespera://extensions');
   await tick(80);
   const page = activePage('.extensions-page');
   assert.ok(page, 'extensions page rendered');
-  assert.equal(page.querySelectorAll('[data-section]').length, 5, 'General / Built-in / Installed / Access / Catalog');
-  const notice = page.querySelector('.extension-notice');
-  assert.ok(notice, 'notice explains the missing extension runtime');
-  assert.match(notice.textContent, /Chrome extensions can.t run in this version of Vespera/);
-  assert.match(page.querySelector('.extension-banner .chip').textContent, /built-in tools ready/, 'status chip reflects the native shell');
-  assert.equal(page.querySelectorAll('#ext-external .extension-manager-card').length, 0, 'no third-party cards in the native shell');
-  assert.match(page.querySelector('#ext-external').textContent, /No third-party extensions yet/, 'installed section explains the empty list');
-  assert.ok(page.querySelector('#ext-open-store').hidden, 'store button hidden');
-  assert.ok(page.querySelector('#ext-load').disabled, 'package install disabled');
-  assert.ok([...page.querySelectorAll('#ext-grid .extension-card')].some((card) => card.textContent.includes('Shields')), 'built-in tools still render');
-  assert.ok(page.querySelector('#ext-access'), 'access panel present');
-  assert.match(page.querySelector('#ext-access').textContent, /Open a website to see its extension access/, 'empty access state without a site');
+  assert.ok(page.classList.contains('extensions-simple'), 'uses the focused built-in tools layout');
+  assert.equal(page.querySelectorAll('[data-section]').length, 0, 'no tabs for unavailable features');
+  assert.match(page.querySelector('.extensions-runtime-note').textContent, /Chrome extensions cannot run in this desktop build/);
+  assert.doesNotMatch(page.textContent, /Developer mode|Install package|Chrome Web Store|Catalog|Access on this site/);
+  assert.equal(page.querySelector('#ext-open-store'), null, 'unavailable store button is removed');
+  assert.equal(page.querySelector('#ext-load'), null, 'unavailable package installer is removed');
+  assert.equal(page.querySelector('#ext-external'), null, 'no empty installed-extensions panel');
+  assert.equal(page.querySelector('#ext-access'), null, 'no empty access panel');
+  assert.equal(page.querySelectorAll('#ext-grid .extension-tool-card').length, 4, 'the four shipped tools are visible');
+  assert.equal(page.querySelectorAll('#ext-grid [data-ext-toggle]').length, 3, 'each setting that can be switched has a real toggle');
+  assert.ok(page.querySelector('#ext-grid [data-ext-action="reader"]'), 'Reader View remains an available action');
+  assert.match(page.querySelector('.extensions-toggle-count').textContent, /of 3 switches on/);
+
+  const shield = page.querySelector('[data-ext-toggle="shields"]');
+  const previous = state.settings.shields.enabled;
+  shield.checked = !previous;
+  shield.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(state.settings.shields.enabled, !previous, 'built-in switch changes the real setting');
+  assert.equal(page.querySelector('[data-ext-toggle="shields"]').checked, !previous, 'switch re-renders in its new state');
+  page.querySelector('[data-ext-toggle="shields"]').checked = previous;
+  page.querySelector('[data-ext-toggle="shields"]').dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(state.settings.shields.enabled, previous, 'test restores the original setting');
+});
+
+test('Reader View action opens the most recent website tab in the hosted runtime', async () => {
+  const originalFetch = globalThis.fetch;
+  const savedTauri = window.__TAURI_INTERNALS__, savedVespera = window.vespera, savedProcess = window.process;
+  let requestedUrl = '';
+  const articleText = 'A useful article with enough body text to make Reader View available. '.repeat(3);
+  delete window.__TAURI_INTERNALS__;
+  delete window.vespera;
+  delete window.process;
+  globalThis.fetch = window.fetch = async (url) => {
+    requestedUrl = String(url);
+    return { ok: true, status: 200, json: async () => ({ title: 'Preview article', text: articleText, url: 'https://example.com/article' }) };
+  };
+  try {
+    bridge.navigate('vespera://newtab');
+    await tick(35);
+    bridge.navigate('vespera://extensions');
+    await tick(55);
+    assert.match(activePage('.extensions-page').querySelector('.extensions-runtime-note').textContent, /hosted preview/);
+    bridge.openTab('https://example.com/article');
+    await tick(35);
+    bridge.openTab('vespera://extensions');
+    await tick(55);
+    const page = activePage('.extensions-page');
+    const siteFrame = () => {
+      const siteId = siteTabRow()?.getAttribute('data-id');
+      return [...document.querySelectorAll('.web-frame')].find((view) => view.dataset.tabId === siteId)?.querySelector('.content-frame');
+    };
+    const initialFrame = siteFrame();
+    assert.ok(initialFrame, 'website tab has a preview frame');
+    const initialMask = new URL(initialFrame.getAttribute('src'), window.location.href).searchParams.get('vp');
+    const shieldsWasOn = state.settings.shields.enabled;
+    const shieldSwitch = page.querySelector('[data-ext-toggle="shields"]');
+    shieldSwitch.checked = !shieldsWasOn;
+    shieldSwitch.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const refreshedMask = new URL(siteFrame().getAttribute('src'), window.location.href).searchParams.get('vp');
+    assert.notEqual(refreshedMask, initialMask, 'changing Shields refreshes website frames with the new proxy settings');
+    page.querySelector('[data-ext-toggle="shields"]').checked = shieldsWasOn;
+    page.querySelector('[data-ext-toggle="shields"]').dispatchEvent(new window.Event('change', { bubbles: true }));
+
+    click(page.querySelector('[data-ext-action="reader"]'));
+    await tick(100);
+    assert.match(requestedUrl, /\/api\/reader\?url=https?%3A%2F%2Fexample\.com%2Farticle/);
+    assert.ok(activePage('.reader-page'), 'Reader View appears in the website tab');
+    assert.match(activePage('.reader-page').textContent, /Preview article/);
+  } finally {
+    globalThis.fetch = window.fetch = originalFetch;
+    window.__TAURI_INTERNALS__ = savedTauri;
+    window.vespera = savedVespera;
+    if (savedProcess === undefined) delete window.process; else window.process = savedProcess;
+  }
 });
 
 test('extensions page renders sections, cards and controls', async () => {

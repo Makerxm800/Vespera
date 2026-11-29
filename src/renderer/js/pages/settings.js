@@ -7,6 +7,9 @@ import { WALLPAPERS, saveWallpaper, removeCustomWallpaper, listCustomWallpapers,
 import { confirmAction } from '../dialog.js';
 import { downloadText } from '../downloads.js';
 import { platform } from '../platform.js';
+import { isPreviewPrivate } from '../private-window.js';
+
+const previewPrivate = isPreviewPrivate();
 
 /** The built-in presets and personal wallpaper library are kept distinct. */
 function wallpaperGridHtml(s) {
@@ -33,10 +36,15 @@ function customWallpaperTilesHtml(wallpapers, current, thumbnailUrls) {
   }).join('');
 }
 let customWallpaperLibrary = [];
-let customWallpaperLibraryLoaded = false;
+let customWallpaperLibraryLoaded = previewPrivate;
 let customWallpaperLibraryPromise = null;
 let customWallpaperLibraryError = '';
 function loadCustomWallpaperLibrary(refresh = false) {
+  if (previewPrivate) {
+    customWallpaperLibrary = [];
+    customWallpaperLibraryLoaded = true;
+    return Promise.resolve([]);
+  }
   if (refresh) { customWallpaperLibraryLoaded = false; customWallpaperLibraryPromise = null; }
   if (customWallpaperLibraryLoaded) return Promise.resolve(customWallpaperLibrary);
   if (!customWallpaperLibraryPromise) {
@@ -78,7 +86,7 @@ export function renderSettings(container, ctx) {
     ['downloads', 'download', 'Downloads'], ['updates', 'update', 'Updates'], ['account', 'user', 'Account'], ['about', 'info', 'About Vespera'],
   ];
   container.innerHTML = `<div class="page settings-page settings-layout">
-    <header class="settings-heading"><div><span class="eyebrow">YOUR BROWSER, YOUR WAY</span><h1 class="page-title">Settings</h1><p class="page-sub">Make Vespera feel right for you. Changes apply immediately and stay on this device.</p></div><span class="chip chip-ok">${icon('check')} Saved on this device</span></header>
+    <header class="settings-heading"><div><span class="eyebrow">YOUR BROWSER, YOUR WAY</span><h1 class="page-title">Settings</h1><p class="page-sub">${previewPrivate ? 'Changes apply only to this temporary preview session and disappear when it closes.' : 'Make Vespera feel right for you. Changes apply immediately and stay on this device.'}</p></div><span class="chip chip-ok">${previewPrivate ? icon('eyeOff') + ' Temporary session' : icon('check') + ' Saved on this device'}</span></header>
     <div class="settings-workspace">
       <nav class="settings-nav" aria-label="Settings sections">
         <div class="settings-nav-label">Settings</div>
@@ -96,8 +104,8 @@ export function renderSettings(container, ctx) {
         ${toggleRow('wallpaperDrift', 'Gentle wallpaper motion', 'The home wallpaper breathes very slowly. Turn off for a perfectly still image.', s.wallpaperDrift !== false)}
       </div>
       <section class="custom-wallpaper-library" aria-labelledby="custom-wallpaper-title">
-        <div class="custom-wallpaper-library-head"><div><div class="s-label" id="custom-wallpaper-title">Your wallpapers</div><div class="s-desc">Build a personal collection. Select several files to add them together.</div></div><button class="btn btn-primary" id="upload-wallpaper" type="button">${icon('plus')}<span data-upload-label>Add wallpapers</span></button><input type="file" id="wallpaper-file" accept="image/jpeg,image/png,image/webp" multiple hidden></div>
-        <div class="wallpaper-grid custom-wallpaper-grid" id="custom-wallpaper-grid">${customWallpaperLibraryLoaded ? customWallpaperTilesHtml(customWallpaperLibrary, s.wallpaper, wallpaperThumbnailUrls) : '<div class="wallpaper-empty is-loading">Loading your wallpapers…</div>'}</div>
+        <div class="custom-wallpaper-library-head"><div><div class="s-label" id="custom-wallpaper-title">Your wallpapers</div><div class="s-desc">${previewPrivate ? 'Your saved wallpaper library is hidden in this temporary session.' : 'Build a personal collection. Select several files to add them together.'}</div></div><button class="btn btn-primary" id="upload-wallpaper" type="button" ${previewPrivate ? 'disabled title="Unavailable in a private preview session"' : ''}>${icon('plus')}<span data-upload-label>Add wallpapers</span></button><input type="file" id="wallpaper-file" accept="image/jpeg,image/png,image/webp" multiple hidden></div>
+        <div class="wallpaper-grid custom-wallpaper-grid" id="custom-wallpaper-grid">${previewPrivate ? '<div class="wallpaper-empty">Custom wallpapers are not loaded or saved in this temporary session.</div>' : customWallpaperLibraryLoaded ? customWallpaperTilesHtml(customWallpaperLibrary, s.wallpaper, wallpaperThumbnailUrls) : '<div class="wallpaper-empty is-loading">Loading your wallpapers…</div>'}</div>
         ${customWallpaperLibraryError ? `<p class="wallpaper-library-error">${escapeHtml(customWallpaperLibraryError)}</p>` : ''}
       </section>
       <div class="wallpaper-actions"><button class="btn btn-ghost" id="edit-wallpaper" disabled>${icon('palette')} Edit selected wallpaper</button><button class="btn btn-ghost" id="reset-wallpaper">Use Twilight</button><span class="small faint">JPG, PNG or WebP · up to 12 MB each · stored locally</span></div>
@@ -280,6 +288,7 @@ export function renderSettings(container, ctx) {
 
   container.querySelector('#upload-wallpaper').onclick = () => container.querySelector('#wallpaper-file').click();
   container.querySelector('#wallpaper-file').onchange = async (event) => {
+    if (previewPrivate) return ctx.toast('Custom wallpapers are not saved in a private preview session.', 'info');
     const input = event.target, files = [...(input.files || [])];
     if (!files.length) return;
     const button = container.querySelector('#upload-wallpaper');

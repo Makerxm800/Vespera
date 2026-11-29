@@ -43,16 +43,72 @@ export function extensionPermissionsPopover(anchor, ext, host = '') {
   return pop;
 }
 
+function renderBuiltinsOnlyExtensions(container, ctx, nativeShell) {
+  const toggleable = BUILTIN_EXTENSIONS.filter((ext) => ext.setting);
+  const runtimeMessage = nativeShell
+    ? 'Chrome extensions cannot run in this desktop build. This page lists Vespera’s built-in tools.'
+    : 'Chrome extensions are not available in the hosted preview. Reader View can depend on the website you open.';
+
+  container.innerHTML = `<div class="page extensions-page extensions-simple">
+    <header class="extensions-simple-hero">
+      <div class="extensions-simple-copy"><span class="eyebrow">BUILT INTO VESPERA</span><h1 class="page-title">Tools that work, right now.</h1><p class="page-sub">Turn on the browser features you want. Changes apply immediately—no add-ons or setup required.</p></div>
+      <div class="extensions-ready-badge" aria-label="${BUILTIN_EXTENSIONS.length} built-in tools ready"><span class="extensions-ready-mark">${icon('check')}</span><strong>${BUILTIN_EXTENSIONS.length}</strong><span>built-in tools<br><b>ready to use</b></span></div>
+    </header>
+    <div class="extensions-runtime-note" role="note"><span class="extensions-runtime-icon">${icon('sparkle')}</span><p>${escapeHtml(runtimeMessage)}</p></div>
+    <section class="section extensions-simple-section" aria-labelledby="extensions-simple-title">
+      <div class="extensions-simple-section-head"><div><h2 id="extensions-simple-title">Your tools</h2><p>Flip a switch to enable or pause a feature.</p></div><span class="extensions-toggle-count"><b data-toggle-count>0</b><span>of ${toggleable.length} switches on</span></span></div>
+      <div class="extension-grid extensions-simple-grid" id="ext-grid"></div>
+    </section>
+  </div>`;
+
+  const grid = container.querySelector('#ext-grid');
+  function renderTools() {
+    const enabledCount = toggleable.filter((ext) => Boolean(valueAt(state.settings, ext.setting))).length;
+    container.querySelector('[data-toggle-count]').textContent = String(enabledCount);
+    grid.innerHTML = BUILTIN_EXTENSIONS.map((ext) => {
+      const enabled = ext.setting ? Boolean(valueAt(state.settings, ext.setting)) : false;
+      const status = enabled ? 'On' : 'Off';
+      const visualState = !ext.setting ? 'is-ready' : enabled ? 'is-on' : 'is-off';
+      const control = ext.setting
+        ? `<label class="switch extension-tool-switch" title="${enabled ? 'Turn off' : 'Turn on'} ${escapeHtml(ext.name)}"><input type="checkbox" role="switch" data-ext-toggle="${escapeHtml(ext.id)}" aria-label="Enable ${escapeHtml(ext.name)}" aria-checked="${enabled}" ${enabled ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></label>`
+        : `<span class="extension-action-ready">${icon('check')} Ready</span>`;
+      const footer = ext.setting
+        ? `<span class="extension-tool-status ${enabled ? 'is-on' : 'is-off'}" data-ext-status="${escapeHtml(ext.id)}"><i aria-hidden="true"></i>${status}</span><span class="extension-tool-meta">${enabled ? 'Active now' : 'Paused'}</span>`
+        : `<span class="extension-tool-meta">Use it on an open website</span><button class="btn btn-sm btn-ghost extension-reader-action" data-ext-action="reader">${icon('eye')} Open Reader View</button>`;
+      return `<article class="extension-tool-card ${visualState}" data-builtin-card="${escapeHtml(ext.id)}">
+        <div class="extension-tool-head"><span class="extension-tool-icon ${escapeHtml(ext.id)}">${icon(ext.icon)}</span><div class="extension-tool-title"><span class="extension-tool-category">${escapeHtml(ext.category)}</span><h3>${escapeHtml(ext.name)}</h3></div>${control}</div>
+        <p class="extension-tool-description">${escapeHtml(ext.description)}</p>
+        <div class="extension-tool-footer">${footer}</div>
+      </article>`;
+    }).join('');
+
+    grid.querySelectorAll('[data-ext-toggle]').forEach((input) => {
+      input.onchange = () => {
+        const ext = BUILTIN_EXTENSIONS.find((item) => item.id === input.dataset.extToggle);
+        if (!ext?.setting) return;
+        const next = input.checked;
+        if (!state.set(ext.setting, next)) { input.checked = !next; return; }
+        renderTools();
+        ctx.toast(`${ext.name} ${next ? 'enabled' : 'paused'}`, 'ok');
+      };
+    });
+    grid.querySelector('[data-ext-action="reader"]')?.addEventListener('click', () => ctx.reader?.());
+  }
+
+  renderTools();
+}
+
 export function renderExtensions(container, ctx) {
-  let query = '', filter = 'all', external = [];
-  // The Tauri desktop shell has no Chromium extension runtime, so third-party extensions can't run there.
+  // Keep the preview and shells without a real Chromium extension runtime focused
+  // on tools that actually work here. Don't render disabled install/catalog UI.
   const nativeShell = Boolean(window.__TAURI_INTERNALS__);
   const desktopReady = platform.hasWebview && Boolean(window.vespera?.extensions) && !nativeShell;
-  const status = nativeShell
-    ? ['Desktop app · built-in tools ready', 'chip-ok']
-    : state.private
-      ? ['Extensions are paused in private windows', 'chip']
-      : (desktopReady ? ['Desktop app · extensions ready', 'chip-ok'] : ['Web preview · desktop extensions unavailable', 'chip']);
+  if (!desktopReady) return renderBuiltinsOnlyExtensions(container, ctx, nativeShell);
+
+  let query = '', filter = 'all', external = [];
+  const status = state.private
+    ? ['Extensions are paused in private windows', 'chip']
+    : ['Desktop app · extensions ready', 'chip-ok'];
   container.innerHTML = `<div class="page extensions-page"><span class="eyebrow">A LITTLE MORE SUPERPOWER</span><h1 class="page-title">Extensions</h1><p class="page-sub">Small tools that add exactly what you need. Turn on what you use and leave the rest alone.</p>
     <nav class="settings-nav" aria-label="Extensions sections"><a href="#general" data-section="general">General</a><a href="#built-in" data-section="built-in">Built-in</a><a href="#installed" data-section="installed">Installed</a><a href="#access" data-section="access">Access</a><a href="#catalog" data-section="catalog">Catalog</a></nav>
 

@@ -15,6 +15,7 @@ setGlobal('navigator', window.navigator);
 setGlobal('localStorage', window.localStorage);
 setGlobal('matchMedia', window.matchMedia?.bind(window) || (() => ({ matches: false })));
 setGlobal('fetch', window.fetch?.bind(window) || globalThis.fetch);
+setGlobal('AbortController', window.AbortController);
 
 const { platform } = await import('../src/renderer/js/platform.js');
 
@@ -24,7 +25,7 @@ function makeIframe(reply) {
       if (reply) reply(message, this);
     },
   };
-  const frame = { tagName: 'IFRAME', contentWindow };
+  const frame = { tagName: 'IFRAME', contentWindow, addEventListener() {} };
   const view = { querySelector: (selector) => selector === '.content-frame' ? frame : null };
   return { view, frame, contentWindow };
 }
@@ -63,6 +64,41 @@ test('Tauri proxy iframe capture times out when a page does not reply', async ()
   const started = Date.now();
   assert.equal(await platform.capturePreview(view), null);
   assert.ok(Date.now() - started >= 2700, 'host stops waiting after its bounded preview timeout');
+});
+
+test('preview iframe accepts find results and shortcuts only from its own frame', () => {
+  const { view, contentWindow } = makeIframe();
+  const found = [], shortcuts = [];
+  const dispose = platform.bindView(view, { zoom: 1 }, {
+    onLoading() {}, onTitle() {}, onUrl() {}, onError() {},
+    onFound: (result) => found.push(result),
+    onShortcut: (action) => shortcuts.push(action),
+  });
+  const send = (source, data) => window.dispatchEvent(new window.MessageEvent('message', { source, data }));
+
+  send(contentWindow, { type: 'vespera:found', result: { matches: 4, activeMatchOrdinal: 2, query: 'needle' } });
+  send(contentWindow, { type: 'vespera:shortcut', action: 'find' });
+  send({}, { type: 'vespera:shortcut', action: 'closetab' });
+  send(contentWindow, { type: 'vespera:shortcut', action: 'unsafe;window.close()' });
+
+  assert.deepEqual(found, [{ matches: 4, activeMatchOrdinal: 2, query: 'needle' }]);
+  assert.deepEqual(shortcuts, ['find']);
+  dispose();
+});
+
+test('sandboxed preview iframe receives find, clear-find and print commands', () => {
+  const sent = [];
+  const { view } = makeIframe((message) => sent.push(message));
+
+  platform.find(view, 'vespera', { forward: false, findNext: true });
+  platform.stopFind(view);
+  platform.print(view);
+
+  assert.deepEqual(sent, [
+    { type: 'vespera:find', text: 'vespera', forward: false, findNext: true },
+    { type: 'vespera:find-clear' },
+    { type: 'vespera:print' },
+  ]);
 });
 
 test.after(() => dom.window.close());

@@ -2,7 +2,9 @@
 import * as api from './api.jsx';
 import { applyWallpaper } from './wallpaper.js';
 import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
+import { isPreviewPrivate, isPrivateSession } from './private-window.js';
 
+const previewPrivate = isPreviewPrivate();
 const SETTINGS_KEY = 'vespera.settings';
 const BOOKMARKS_KEY = 'vespera.bookmarks';
 const HISTORY_KEY = 'vespera.history';
@@ -58,6 +60,7 @@ export const DEFAULT_SETTINGS = {
 };
 
 function load(key, fallback) {
+  if (previewPrivate) return structuredClone(fallback);
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return structuredClone(fallback);
@@ -79,6 +82,7 @@ function normalizedTabBehavior(value = {}) {
 }
 
 function save(key, value) {
+  if (previewPrivate) return true;
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { queueMicrotask(() => bus.emit('storage-error', 'Device storage is full or unavailable. This change could not be saved.')); return false; }
 }
@@ -106,7 +110,7 @@ delete initialSettings.shields.antiFingerprint; // Older builds stored a protect
 initialSettings.tabBehavior = normalizedTabBehavior(initialSettings.tabBehavior);
 
 export const state = {
-  private: Boolean(window.vespera?.window?.isPrivate),
+  private: isPrivateSession(),
   settings: initialSettings,
   bookmarks: load(BOOKMARKS_KEY, { items: [] }).items || [],
   history: load(HISTORY_KEY, { items: [] }).items || [],

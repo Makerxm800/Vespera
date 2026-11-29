@@ -5,8 +5,10 @@ import { escapeHtml } from './toasts.js';
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
 export const SLIDES = [
-  { icon: 'sparkle', title: 'The live web preview is fixed', body: 'Vespera’s hosted browser preview now loads its JavaScript modules correctly instead of showing a blank panel. This fix is for the web preview; the desktop browsing experience is unchanged.' },
-  { icon: 'bolt', title: 'Faster repeat Linux builds', body: 'The CI and release workflows now cache Ubuntu build-package archives, so repeat Linux builds spend less time installing dependencies.' },
+  { icon: 'search', title: 'Browser controls work inside preview pages', body: 'Find, Print, and common browser shortcuts now cross the website sandbox correctly. Reader View can also open the most recently visited website tab.' },
+  { icon: 'shield', title: 'A simpler Extensions page', body: 'Hosted preview and Tauri builds now show real switches for Vespera’s built-in tools. Chrome add-on buttons and empty panels are hidden when the current runtime cannot use them.' },
+  { icon: 'eyeOff', title: 'Open a temporary preview session', body: 'The session does not restore tabs, read or save Vespera profile data, or sync. Your browser may still record the preview tab, so use its own private mode when you need that protection.' },
+  { icon: 'bolt', title: 'Safer, compatible preview startup', body: 'Supported Node versions use the system certificate store. The preview stays compatible with the documented Node 20 minimum and honors its configured host allowlist.' },
 ];
 
 export function showWhatsNew({ version = '', slides = SLIDES } = {}) {

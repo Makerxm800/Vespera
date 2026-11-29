@@ -175,6 +175,12 @@ export const platform = {
           handlers.onShield?.(data.kind, Math.max(0, Math.min(1000, Number(data.count) || 0)));
         } else if (data.type === 'vespera:download') {
           handlers.onDownload?.(data.url, data.name);
+        } else if (data.type === 'vespera:found' && data.result && typeof data.result === 'object') {
+          const matches = Math.max(0, Math.min(100000, Number(data.result.matches) || 0));
+          const activeMatchOrdinal = Math.max(0, Math.min(matches, Number(data.result.activeMatchOrdinal) || 0));
+          handlers.onFound?.({ matches, activeMatchOrdinal, query: typeof data.result.query === 'string' ? data.result.query.slice(0, 250) : undefined });
+        } else if (data.type === 'vespera:shortcut' && typeof data.action === 'string' && /^[a-z0-9-]{1,32}$/.test(data.action)) {
+          handlers.onShortcut?.(data.action);
         }
       };
       window.addEventListener('message', onMessage, options);
@@ -215,9 +221,25 @@ export const platform = {
       else { view.style.zoom = factor; }
     }
   },
-  find(view, text, opts = {}) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') { if (text) f.findInPage?.(text, opts); else f.stopFindInPage?.('clearSelection'); } },
-  stopFind(view) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') f.stopFindInPage?.('clearSelection'); },
-  print(view) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') f.print?.(); },
+  find(view, text, opts = {}) {
+    const f = this.inner(view);
+    if (f?.tagName === 'WEBVIEW') {
+      if (text) f.findInPage?.(text, opts);
+      else f.stopFindInPage?.('clearSelection');
+    } else if (f?.tagName === 'IFRAME' && f.contentWindow) {
+      try { f.contentWindow.postMessage({ type: 'vespera:find', text: String(text || '').slice(0, 250), forward: opts.forward !== false, findNext: Boolean(opts.findNext) }, '*'); } catch {}
+    }
+  },
+  stopFind(view) {
+    const f = this.inner(view);
+    if (f?.tagName === 'WEBVIEW') f.stopFindInPage?.('clearSelection');
+    else if (f?.tagName === 'IFRAME' && f.contentWindow) { try { f.contentWindow.postMessage({ type: 'vespera:find-clear' }, '*'); } catch {} }
+  },
+  print(view) {
+    const f = this.inner(view);
+    if (f?.tagName === 'WEBVIEW') f.print?.();
+    else if (f?.tagName === 'IFRAME' && f.contentWindow) { try { f.contentWindow.postMessage({ type: 'vespera:print' }, '*'); } catch {} }
+  },
   download(url) { const f = this.inner(viewOrCurrent()); if (f?.tagName === 'WEBVIEW') f.downloadURL?.(url); },
 };
 function viewOrCurrent() { return document.querySelector('.web-frame:not(.hidden)'); }

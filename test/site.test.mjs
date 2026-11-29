@@ -12,7 +12,7 @@ test('standalone site points to the canonical Vespera releases and source', () =
   assert.doesNotMatch(page, /Makerxm800\/Vespera-beta/i);
 });
 
-test('landing page highlights the current package release', () => {
+test('landing page highlights the upcoming package version', () => {
   assert.ok(page.includes(`Vespera v${appVersion}`), `expected site to announce v${appVersion}`);
 });
 
