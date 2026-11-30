@@ -55,7 +55,10 @@ impl ProxyEngine {
             .pool_max_idle_per_host(8)
             .redirect(reqwest::redirect::Policy::limited(5))
             .user_agent(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+                // Match the platform the app actually runs on: a Linux UA sent
+                // from a Windows desktop is an obvious bot signal, and search
+                // engines key their challenge pages off exactly that mismatch.
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
             )
             .build()
             .expect("failed to build HTTP client");
@@ -153,7 +156,7 @@ impl ProxyEngine {
         let allowed = Self::allowed_hosts();
         if !allowed.is_empty() && !allowed.iter().any(|h| host == h.as_str() || host.ends_with(&format!(".{h}"))) {
             return Err(format!(
-                "{host} is not reachable from this hosted preview. Open the original site in your browser, or use the desktop app for unrestricted browsing."
+                "{host} can't be reached through Vespera's privacy sandbox. Open the original site in your default browser instead."
             ));
         }
         if std::env::var("VESPERA_PROXY_ALLOW_PRIVATE").as_deref() != Ok("1") {
@@ -178,7 +181,7 @@ impl ProxyEngine {
         headers.insert(
             USER_AGENT,
             HeaderValue::from_static(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
             ),
         );
         headers.insert(

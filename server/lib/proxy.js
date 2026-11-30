@@ -75,7 +75,7 @@ async function fetchRemote(targetUrl, method = 'GET', headers = {}, body = null,
     const req = lib.request(url, {
       method: 'GET', lookup: safeLookup,
       headers: {
-        'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
         accept: headers.accept || 'text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8',
         'accept-language': 'en-US,en;q=0.9', 'accept-encoding': 'identity',
         'sec-gpc': headers['sec-gpc'] ?? '1', dnt: headers.dnt ?? '1',

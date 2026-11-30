@@ -56,7 +56,7 @@ const diagnostics = [];
 function diagnostic(message) { diagnostics.unshift({ at: Date.now(), message: String(message) }); if (diagnostics.length > 100) diagnostics.pop(); }
 function isPreviewSearchRestricted() {
   if (!previewRestricted || platform.isElectron) return false;
-  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage;
+  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.duckduckgo;
   let searchHost = '';
   try { searchHost = new URL(engine.search.replace('{query}', 'vespera')).hostname.toLowerCase(); } catch {}
   if (!searchHost) return true;
@@ -1165,7 +1165,7 @@ function boot() {
     if (!e.ctrlKey || !tabs.active || e.deltaY === 0) return;
     e.preventDefault(); setZoom(e.deltaY < 0 ? .1 : -.1);
   }, { passive: false });
-  $('preview-details').onclick = (e) => openPopover(e.currentTarget, `<div class="menu-label">Vespera is running in a hosted preview</div><p class="popover-copy">Tabs, back and forward, bookmarks, history, downloads, Reader View, Find, print and built-in privacy tools are available here. Website pages use a sandboxed proxy view, not a full Chromium tab; sign-ins, cookies, complex sites, streaming and third-party extensions may not work.</p><p class="popover-copy">Some destinations are unreachable from the preview host. “Open original” opens them in your regular browser. Use your browser’s own private mode if you need to hide the preview tab from its history.</p><p class="popover-copy">Right-click pages, links and images for browser actions. Use the menu to install Vespera as an app when your browser offers it.</p><button class="btn" data-dismiss>Got it</button>`, { className: 'popover info-popover', label: 'About this live browser' });
+  $('preview-details').onclick = (e) => openPopover(e.currentTarget, `<div class="menu-label">How Vespera loads websites</div><p class="popover-copy">Tabs, back and forward, bookmarks, history, downloads, Reader View, Find, print and built-in privacy tools are available here. Website pages are fetched and rendered inside Vespera’s built-in privacy sandbox rather than a full browser tab, so sign-ins, cookies, complex sites, streaming and third-party extensions may not work.</p><p class="popover-copy">Some destinations can’t be reached through the sandbox. “Open original” opens them in your default browser. Use your browser’s own private mode if you need to keep a site out of this app’s history.</p><p class="popover-copy">Right-click pages, links and images for browser actions. Use the menu to install Vespera as an app when your browser offers it.</p><button class="btn" data-dismiss>Got it</button>`, { className: 'popover info-popover', label: 'About this browser' });
   $('dismiss-preview').onclick = () => $('preview-banner').classList.add('hidden');
   $('store-install').onclick = () => installFromStorePage();
   $('store-dismiss').onclick = () => { storeDismissed = storeExtId(tabs.active?.url); $('store-banner').classList.add('hidden'); };
@@ -1301,7 +1301,7 @@ function boot() {
         : `Live browser · ${engineName} search & browsing ready · Some sites may be limited`;
     }
     for (const tab of tabs.tabs) if (tab._internal && internalPageKey(tab.url) === 'vespera://newtab') renderInternalPage(tab.view, tab.url, tab);
-  }).catch(() => { $('preview-label').textContent = 'Live browser · Local service unavailable'; });
+  }).catch(() => { $('preview-label').textContent = 'Vespera · local service unavailable'; });
   window.addEventListener('beforeunload', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) persistSession(); });
   if (api.getToken() && !state.private) api.auth.me().then((r) => {
