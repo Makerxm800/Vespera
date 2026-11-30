@@ -33,9 +33,10 @@ test('isThirdParty compares registrable domains', () => {
   assert.equal(isThirdParty('https://tracker.io/x.js', 'https://www.example.com/'), true);
 });
 
-test('search url builder defaults to Startpage and safely encodes malformed Unicode', () => {
+test('search url builder defaults to DuckDuckGo and safely encodes malformed Unicode', () => {
   const u = buildSearchUrl('privacy browser');
-  assert.ok(u.includes('startpage.com'));
+  assert.ok(u.includes('duckduckgo.com'));
+  assert.ok(u.includes('q=privacy%20browser'));
   assert.ok(u.includes('privacy%20browser'));
   assert.equal(encodeSearchQuery('\ud800'), '%EF%BF%BD', 'lone UTF-16 surrogates cannot throw during search navigation');
   assert.ok(buildSearchUrl('bad\udfffquery').includes('bad%EF%BF%BDquery'));

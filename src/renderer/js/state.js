@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'dark',                 // dark | light | system
   accent: 'gold',                // gold | violet | teal | rose
   density: 'comfortable',        // comfortable | compact
-  searchEngine: 'startpage',
+  searchEngine: 'duckduckgo',
   tabLayout: 'horizontal',       // horizontal | vertical
   tabBehavior: {
     middleClickOpensTab: true,
@@ -119,7 +119,10 @@ export const state = {
 
   saveSettings() {
     // Deep-merge shields so partial objects don't drop keys.
-    if (!SEARCH_ENGINES[this.settings.searchEngine]) this.settings.searchEngine = 'startpage';
+    // The unknown-id branch also migrates profiles stored on `startpage`: it is
+    // no longer offered, because its results page needs JavaScript that the
+    // sandboxed proxy never runs, so those users land on DuckDuckGo.
+    if (!SEARCH_ENGINES[this.settings.searchEngine]) this.settings.searchEngine = 'duckduckgo';
     const extensions = { ...DEFAULT_SETTINGS.extensions, ...(this.settings.extensions || {}) };
     extensions.pinnedIds = [...new Set((Array.isArray(extensions.pinnedIds) ? extensions.pinnedIds : []).filter((id) => typeof id === 'string' && id.length <= 128))];
     const shields = { ...DEFAULT_SETTINGS.shields, ...(this.settings.shields || {}) };

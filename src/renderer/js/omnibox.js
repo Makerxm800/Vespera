@@ -20,7 +20,7 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', 'suggestions'); input.setAttribute('aria-expanded', 'false');
   dropdown.setAttribute('role', 'listbox');
-  const engineName = () => isPreviewSearch() ? 'GitHub preview' : ({ startpage: 'Startpage', duckduckgo: 'DuckDuckGo', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || 'Startpage');
+  const engineName = () => isPreviewSearch() ? 'GitHub preview' : ({ duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || 'DuckDuckGo');
   function refreshEngine() {
     engineTag.textContent = engineName();
     input.placeholder = isPreviewSearch() ? 'Search GitHub or enter an allowed website' : 'Search the web or type a URL';

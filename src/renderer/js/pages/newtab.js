@@ -11,7 +11,7 @@ const START_LINKS = [
   { title: 'AI projects', sub: 'Public projects on GitHub', url: 'https://github.com/topics/artificial-intelligence', ic: 'sparkle', color: 'blue' },
 ];
 export function renderNewtab(container, ctx) {
-  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage;
+  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.duckduckgo;
   const recent = state.history.slice(0, 4);
   container.innerHTML = `<div class="newtab-page">
     <div class="nt-wallpaper"></div><div class="nt-shade"></div>
