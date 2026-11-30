@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.9
+
+- Fixed: the app no longer crashes a few seconds after launch when the first proxied page loads. The HTML/CSS rewriter used JavaScript-style regex backreferences that the Rust regex engine cannot compile; the resulting panic terminated the browser on every launch.
+- Fixed: preview rewriting again handles `integrity`, `srcset`, `style`, `url()` and `@import` attributes case-insensitively, matching the reference implementation.
+- Fixed: `srcset` and inline `style` attributes are emitted with normal quoting instead of doubled quotes, so responsive images and inline styles survive the rewrite.
+- Fixed: startup log timestamps no longer compute incorrect dates.
+
 ## 0.2.8
 
 - Refined: removed the Vespera brand mark beside the horizontal tabs, giving the tab strip more room without changing the website favicons, app icon, or branding elsewhere.

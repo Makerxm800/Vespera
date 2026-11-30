@@ -1,6 +1,6 @@
 [package]
 name = "vespera"
-version = "0.2.8"
+version = "0.2.9"
 description = "Vespera — a privacy browser (Tauri v2 shell)"
 authors = ["Vespera Community"]
 license = "MIT"

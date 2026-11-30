@@ -6,9 +6,15 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v0.2.8** — removed the Vespera mark beside the horizontal tabs and refined hover-preview, tab-switching, and app-page transitions. Reduced-motion and low-effects preferences are honored; website favicons, the app icon, and branding elsewhere are unchanged. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
+**v0.2.9** — fixed the crash that ended the session a few seconds after launch when a page loaded; preview rewriting now strips SRI `integrity` attributes and rewrites `srcset` and inline styles correctly. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
 
 ---
+
+## ✨ What's new in 0.2.9
+
+* **The launch crash is gone** — loading the first proxied page no longer terminates the app; the page rewriter's patterns are now valid for the Rust engine.
+* **Previews rewrite correctly** — SRI `integrity` attributes are stripped (so rewritten scripts and styles load), `srcset` and inline `style` attributes keep proper quoting, and attribute matching is case-insensitive again.
+* **Accurate log timestamps** — startup log dates are computed correctly instead of overflowing.
 
 ## ✨ What's new in 0.2.8
 
@@ -153,7 +159,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.8**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.9**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
