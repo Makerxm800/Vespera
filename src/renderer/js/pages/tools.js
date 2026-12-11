@@ -85,6 +85,58 @@ export function renderSearch(container, ctx) {
   }
   return () => controller.abort();
 }
+/** Native web results for proxy-rendered browsing.
+ *
+ *  Pages fetched through the sandbox lose their origin, so a search engine's
+ *  JavaScript cannot build a results list and the tab shows an empty shell.
+ *  Bing's public RSS feed is plain XML, so Vespera renders the same results
+ *  itself: readable cards, real links, and a full-web escape hatch. */
+export function renderWebSearch(container, ctx) {
+  const rawQuery = new URL(ctx.getActiveTab().url, 'http://vespera.internal').searchParams.get('q') || '';
+  const query = safePreviewQuery(rawQuery);
+  const fullWeb = buildSearchUrl(query, state.settings.searchEngine);
+  container.innerHTML = `<div class="page search-page web-search-page"><span class="eyebrow">WEB RESULTS</span><h1 class="page-title">${query ? `Results for “${escapeHtml(query)}”` : 'Search the web.'}</h1><p class="page-sub">Vespera fetches these results for you, without running the search page's scripts or trackers.</p>
+    <form class="row" id="web-search-form"><input class="input grow" id="web-search-input" maxlength="${MAX_PREVIEW_SEARCH_LENGTH}" value="${escapeHtml(query)}" placeholder="Search the web…" aria-label="Search the web"><button class="btn btn-primary" type="submit">${icon('search')} Search</button></form>
+    <div class="row" style="margin:16px 0;flex-wrap:wrap"><span class="chip chip-accent">Web results</span><span class="grow"></span><a class="text-btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Open this search in your browser ↗</a></div><div id="web-results"><div class="empty">Enter a topic to start searching.</div></div></div>`;
+  container.querySelector('#web-search-form').onsubmit = (e) => {
+    e.preventDefault();
+    const nextQuery = safePreviewQuery(container.querySelector('#web-search-input').value);
+    if (nextQuery) ctx.navigate('vespera://websearch?q=' + encodeSearchQuery(nextQuery));
+  };
+  const controller = new AbortController();
+  if (query) {
+    const results = container.querySelector('#web-results');
+    results.innerHTML = '<div class="empty"><div class="spinner"></div>Searching the web…</div>';
+    const feed = 'https://www.bing.com/search?q=' + encodeSearchQuery(query) + '&format=rss';
+    fetch('/proxy?url=' + encodeURIComponent(feed), { signal: controller.signal }).then(async (response) => {
+      const body = await response.text();
+      if (!response.ok) throw new Error(response.status === 403
+        ? 'Web search is unavailable right now. Try again shortly.'
+        : 'Web search is temporarily unavailable.');
+      const doc = new DOMParser().parseFromString(body, 'text/xml');
+      if (doc.querySelector('parsererror')) throw new Error('The search service returned an unreadable response. Please try again.');
+      return [...doc.querySelectorAll('item')].map((item) => ({
+        title: item.querySelector('title')?.textContent?.trim() || '',
+        link: item.querySelector('link')?.textContent?.trim() || '',
+        description: item.querySelector('description')?.textContent?.trim() || '',
+      })).filter((entry) => entry.title && /^https?:\/\//i.test(entry.link));
+    }).then((items) => {
+      if (!results.isConnected) return;
+      const cards = items.map((entry) => {
+        let host = '';
+        try { host = new URL(entry.link).hostname.replace(/^www\./, ''); } catch { /* keep the link hostless */ }
+        return `<article class="search-result"><div class="small muted">${escapeHtml(host)}</div><button class="search-result-title" data-result-url="${escapeHtml(entry.link)}">${escapeHtml(entry.title)} ${icon('external')}</button><p>${escapeHtml(entry.description || 'Open this result to read more.')}</p></article>`;
+      }).join('');
+      results.innerHTML = (cards ? `<p class="small muted" style="margin-bottom:16px">${items.length} result${items.length === 1 ? '' : 's'}</p>` : '<div class="empty">No results found. Try different words, or open the search in your browser.</div>');
+      if (cards) results.insertAdjacentHTML('beforeend', cards);
+      results.querySelectorAll('[data-result-url]').forEach((button) => button.onclick = () => ctx.navigate(button.dataset.resultUrl));
+    }).catch((err) => {
+      if (err.name !== 'AbortError' && results.isConnected) results.innerHTML = `<div class="empty">${icon('warning')}<p>${escapeHtml(err.message || 'Web search is temporarily unavailable.')}</p><a class="btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Search in your browser</a></div>`;
+    });
+  }
+  return () => controller.abort();
+}
+
 export function renderNotFound(container, ctx) {
   container.innerHTML = `<div class="page"><div class="empty">${icon('globe')}<h1>That Vespera page doesn’t exist.</h1><p>Try Home, Settings, History, Downloads, or Extensions.</p><button class="btn btn-primary" id="notfound-home">Take me home</button></div></div>`;
   container.querySelector('#notfound-home').onclick = () => ctx.navigate('vespera://newtab');

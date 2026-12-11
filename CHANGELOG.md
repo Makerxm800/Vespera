@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.10
+
+- New: web search has its own results page. Search engines cannot run their scripts inside Vespera's sandboxed preview, which left address-bar searches on a blank page; Vespera now fetches the results itself and renders readable cards with working links and a "search in your browser" escape hatch.
+- Fixed: searches started from the command palette took a different path from the address bar and could open a blank page. Both now share one route.
+- Fixed: tab hover cards no longer paint above the tab strip or swallow clicks; they dismiss as soon as you click or right-click elsewhere.
+- Changed: DuckDuckGo is the default search engine, Bing was added, and Startpage was removed because its challenge page cannot complete inside the preview. The command palette now shows the engine you actually use.
+- Fixed: the title bar and tab strip are draggable again on Windows, and proxied requests send a desktop browser user agent so sites stop serving mobile layouts.
+- Refreshed: startup copy and the hosted preview's wording are clearer about what the preview can and cannot do.
+
 ## 0.2.9
 
 - Fixed: the app no longer crashes a few seconds after launch when the first proxied page loads. The HTML/CSS rewriter used JavaScript-style regex backreferences that the Rust regex engine cannot compile; the resulting panic terminated the browser on every launch.

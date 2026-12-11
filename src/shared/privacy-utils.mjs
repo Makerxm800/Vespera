@@ -205,6 +205,7 @@ export const INTERNAL_PAGES = {
   'vespera://logs': { title: 'Logs', icon: 'flask' },
   'vespera://reader': { title: 'Reader View', icon: 'eye' },
   'vespera://search': { title: 'Preview Search', icon: 'search' },
+  'vespera://websearch': { title: 'Search', icon: 'search' },
   'vespera://updates': { title: 'What’s New', icon: 'sparkle' },
 };
 

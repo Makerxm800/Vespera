@@ -24,7 +24,7 @@ import { renderHistory, renderBookmarks, renderDownloads } from './pages/library
 import { renderLogs } from './pages/logs.js';
 import { renderExtensions, extensionPermissionsPopover } from './pages/extensions.js';
 import { extensionSiteAccess } from '../../shared/extensions.mjs';
-import { renderReader, renderSearch, renderNotFound } from './pages/tools.js';
+import { renderReader, renderSearch, renderWebSearch, renderNotFound } from './pages/tools.js';
 import { renderUpdates } from './pages/updates.js';
 import { bridge } from './app-bridge.js';
 import { initProfileMenu } from './profile-menu.js';
@@ -38,7 +38,7 @@ const PAGE_RENDERERS = {
   'vespera://history': renderHistory, 'vespera://bookmarks': renderBookmarks,
   'vespera://downloads': renderDownloads, 'vespera://shields': renderPrivacy,
   'vespera://logs': renderLogs, 'vespera://extensions': renderExtensions,
-  'vespera://reader': renderReader, 'vespera://search': renderSearch,
+  'vespera://reader': renderReader, 'vespera://search': renderSearch, 'vespera://websearch': renderWebSearch,
   'vespera://updates': renderUpdates,
 };
 let tabs, omnibox, saveTimer, previewRestricted = !platform.isElectron, previewAllowedHosts = [], serviceVersion = '';
@@ -75,8 +75,13 @@ function navigate(input, opts = {}) {
   if (!tab) return;
   const target = opts.kind === 'search' ? { kind: 'search', value } : opts.kind === 'url' ? classifyInput(value) : classifyInput(value);
   let url = target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine) : target.value;
-  if (target.kind === 'search' && isPreviewSearchRestricted()) {
-    url = 'vespera://search?q=' + encodeSearchQuery(target.value);
+  if (target.kind === 'search' && !platform.isElectron) {
+    // Proxy-rendered pages run in an opaque-origin sandbox, so search engines
+    // that build their results with JavaScript come back blank. Render results
+    // natively from a plain feed instead of sending people to an empty page.
+    url = isPreviewSearchRestricted()
+      ? 'vespera://search?q=' + encodeSearchQuery(target.value)
+      : 'vespera://websearch?q=' + encodeSearchQuery(target.value);
   }
   if (!safeTabUrl(url)) return toast('That address is not a safe web page. Use an http:// or https:// address.', 'error');
   const sh = state.settings.shields;
@@ -1131,9 +1136,11 @@ function boot() {
   window.__vesperaPaletteSearch = (value) => {
     const query = String(value || '').trim();
     if (!query) return;
-    const url = isPreviewSearchRestricted()
-      ? 'vespera://search?q=' + encodeSearchQuery(query)
-      : buildSearchUrl(query, state.settings.searchEngine);
+    const url = platform.isElectron
+      ? buildSearchUrl(query, state.settings.searchEngine)
+      : isPreviewSearchRestricted()
+        ? 'vespera://search?q=' + encodeSearchQuery(query)
+        : 'vespera://websearch?q=' + encodeSearchQuery(query);
     tabs.add(url);
   };
   $('btn-back').onclick = () => { goBack(); focusPageSoon(); }; $('btn-forward').onclick = () => { goForward(); focusPageSoon(); };

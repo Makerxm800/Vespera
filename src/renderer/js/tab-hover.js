@@ -238,6 +238,19 @@ export function initTabHover(tabs, getSettings) {
     if (inHoverSurface(event.relatedTarget)) cancelLeave();
     else scheduleLeave();
   }
+  // A hover card floats above the tab strip. Menus, popovers and the command
+  // palette are siblings with a lower stacking context, so the card must step
+  // aside the moment one of them opens — otherwise it silently swallows clicks
+  // aimed at menu items underneath it.
+  function onDocumentPointerDown(event) {
+    if (current && !current.card.contains(event.target)) close();
+  }
+  function onDocumentContextMenu(event) {
+    if (current && !current.card.contains(event.target)) close();
+  }
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  document.addEventListener('contextmenu', onDocumentContextMenu, true);
+
   function onFocusIn(event) {
     const row = event.target.closest('[data-id]');
     if (row) schedule(row);
@@ -293,6 +306,8 @@ export function initTabHover(tabs, getSettings) {
     hasPreview(tabId) { return previewCache.has(tabId); },
     destroy() {
       close();
+      document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+      document.removeEventListener('contextmenu', onDocumentContextMenu, true);
       for (const list of lists) {
         list.removeEventListener('pointerover', onPointerOver);
         list.removeEventListener('pointerout', onPointerOut);

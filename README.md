@@ -6,9 +6,17 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v0.2.9** — fixed the crash that ended the session a few seconds after launch when a page loaded; preview rewriting now strips SRI `integrity` attributes and rewrites `srcset` and inline styles correctly. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
+**v0.2.10** — web search now has its own results page, so address-bar and command-palette searches return real results instead of a blank tab; tab hover cards no longer block the tab strip, DuckDuckGo is the default engine, and Windows window dragging works again. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
 
 ---
+
+## ✨ What's new in 0.2.10
+
+* **Search that actually shows results** — search engines can't run their scripts inside the sandboxed preview, which left the tab blank. Vespera now fetches the results itself and draws readable cards with working links, plus a link to run the same search in your regular browser.
+* **One search path** — queries from the command palette now route exactly like the address bar, so they no longer open an empty page.
+* **Hover cards stay out of the way** — tab previews no longer paint over the tab strip or swallow clicks, and they close when you click elsewhere.
+* **Search engines updated** — DuckDuckGo is the default, Bing was added, and Startpage was dropped because its challenge page can't finish inside the preview.
+* **Windows dragging fixed** — the title bar and tab strip move the window again, and proxied requests identify as a desktop browser so sites stop serving mobile layouts.
 
 ## ✨ What's new in 0.2.9
 
@@ -159,7 +167,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.9**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.10**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
