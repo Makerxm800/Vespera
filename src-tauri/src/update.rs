@@ -127,7 +127,7 @@ pub fn check(_app: &AppHandle) -> Value {
     })
 }
 
-pub fn install(_app: &AppHandle, release_info: &Value) -> Value {
+pub fn install(app: &AppHandle, release_info: &Value) -> Value {
     let current = current_version();
     let latest = release_info
         .get("latest")
@@ -189,6 +189,8 @@ pub fn install(_app: &AppHandle, release_info: &Value) -> Value {
     }
     #[cfg(not(target_os = "windows"))]
     {
+        // Only the Windows path hands the app handle to a background thread.
+        let _ = app;
         let path = file_path.to_string_lossy().to_string();
         let opener = if std::env::consts::OS == "macos" { "open" } else { "xdg-open" };
         let _ = std::process::Command::new(opener).arg(&path).status();
