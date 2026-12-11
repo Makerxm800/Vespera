@@ -1,6 +1,7 @@
 /** Vespera command palette — Ctrl+K power-user launcher. */
 import { icon } from './icons.js';
 import { state } from './state.js';
+import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
 
 /** Icon → tint so every command gets a colored badge (colors live in tokens.css
  *  and are deliberately different for the dark and light themes). */
@@ -37,7 +38,7 @@ export function openPalette({ actions }) {
     const f = query.trim().toLowerCase();
     const all = [
       ...actions,
-      { id: 'search', title: `Search the web for "${query.trim() || '…'}"`, sub: 'Startpage', icon: 'search', kbd: 'Enter', run: (ctx) => ctx.search(query.trim()) , hiddenWhenEmpty: true },
+      { id: 'search', title: `Search the web for "${query.trim() || '…'}"`, sub: (SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage).name, icon: 'search', kbd: 'Enter', run: (ctx) => ctx.search(query.trim()) , hiddenWhenEmpty: true },
     ];
     return all
       .filter((a) => (!f || (a.title + ' ' + (a.sub || '')).toLowerCase().includes(f)) && !(a.hiddenWhenEmpty && !f))

@@ -21,6 +21,8 @@ pub struct AppState {
     pub server_origin: Mutex<String>,
     /// Rules snapshot served at /api/filters so shield counts match the proxy.
     pub rules_snapshot: Value,
+    /// Link the app was launched with (default-browser cold start), taken once by the UI.
+    pub launch_url: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -66,8 +68,29 @@ fn civil_from_unix(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe as i64 + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mo0 = (doy + 306) / 153;
-    let d = (doy - mo0 * 153 + 2) % 30 + 1;
-    let mo = if mo0 < 10 { mo0 + 3 } else { mo0 - 9 };
+    // Howard Hinnant's civil_from_days (same as accounts::iso_now): `doy` is
+    // days since 1 March of the era year, mp = month index with March = 0.
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     (if mo <= 2 { y + 1 } else { y }, mo as u32, d as u32, h as u32, mi as u32, s as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression: the previous port computed `d = (doy - mo0 * 153 + 2) % 30 + 1`,
+    /// which underflowed on every date (panicking debug builds) and produced
+    /// garbage timestamps in release builds.
+    #[test]
+    fn civil_from_unix_converts_known_dates() {
+        assert_eq!(civil_from_unix(0), (1970, 1, 1, 0, 0, 0));
+        // 2024-02-29 (leap day) 00:00 UTC.
+        assert_eq!(civil_from_unix(1_709_164_800), (2024, 2, 29, 0, 0, 0));
+        // 2026-01-01 00:00 UTC (January must roll the year forward).
+        assert_eq!(civil_from_unix(1_767_225_600), (2026, 1, 1, 0, 0, 0));
+        // 2026-11-29 00:00 UTC + 1h 1m 1s.
+        assert_eq!(civil_from_unix(1_795_910_400 + 3661), (2026, 11, 29, 1, 1, 1));
+    }
 }

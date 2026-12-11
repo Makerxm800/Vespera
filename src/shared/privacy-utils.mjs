@@ -65,7 +65,11 @@ export function strictReferrer(fromUrl, toUrl) {
 
 /**
  * Vespera search engines. `{query}` is replaced with the URL-encoded query.
- * Startpage is the default — Google-quality results with zero tracking.
+ *
+ * Proxied engine pages cannot run their scripts, so the hosted preview renders
+ * results itself from a plain feed (see `vespera://websearch`). The engine you
+ * pick still decides the address the desktop app opens and the "search in your
+ * browser" link, and Startpage stays the default for the desktop build.
  */
 export const SEARCH_ENGINES = {
   startpage: {
@@ -77,6 +81,11 @@ export const SEARCH_ENGINES = {
     id: 'duckduckgo', name: 'DuckDuckGo',
     search: 'https://duckduckgo.com/?q={query}',
     suggest: 'https://duckduckgo.com/ac/?q={query}',
+  },
+  bing: {
+    id: 'bing', name: 'Bing',
+    search: 'https://www.bing.com/search?q={query}',
+    suggest: null,
   },
   brave: {
     id: 'brave', name: 'Brave Search',
@@ -105,10 +114,29 @@ export const SEARCH_ENGINES = {
   },
 };
 
-/** Build a search URL for `query` with the given engine id (default: startpage). */
+/** Encode text safely for a URL even if an input source contains a lone UTF-16 surrogate. */
+export function encodeSearchQuery(query) {
+  const value = String(query ?? '');
+  let wellFormed = '';
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) wellFormed += value[i] + value[++i];
+      else wellFormed += '\uFFFD';
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      wellFormed += '\uFFFD';
+    } else {
+      wellFormed += value[i];
+    }
+  }
+  return encodeURIComponent(wellFormed);
+}
+
+/** Build a search URL for `query` with the given engine id (default: Startpage). */
 export function buildSearchUrl(query, engineId = 'startpage') {
   const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.startpage;
-  return engine.search.replace('{query}', encodeURIComponent(query));
+  return engine.search.replace('{query}', encodeSearchQuery(query));
 }
 
 /**
@@ -180,6 +208,7 @@ export const INTERNAL_PAGES = {
   'vespera://logs': { title: 'Logs', icon: 'flask' },
   'vespera://reader': { title: 'Reader View', icon: 'eye' },
   'vespera://search': { title: 'Preview Search', icon: 'search' },
+  'vespera://websearch': { title: 'Search', icon: 'search' },
   'vespera://updates': { title: 'What’s New', icon: 'sparkle' },
 };
 

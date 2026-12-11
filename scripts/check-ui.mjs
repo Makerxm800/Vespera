@@ -37,13 +37,32 @@ async function go(url) { await page.locator('#omni-input').fill(url); await page
 async function menu(act) { await page.locator('#btn-menu').click(); await page.locator(`[data-act="${act}"]`).click(); }
 try {
   await page.goto(base);
+  // Start from a clean first-run state for the tour check, then suppress it for
+  // the rest of the suite (it is a once-per-device dialog by design).
+  await page.evaluate(() => { try { localStorage.removeItem('vespera.tourSeen'); } catch {} });
+  await page.reload();
+  await step('the product tour opens once, shows the search setup and never returns', async () => {
+    const tour = page.locator('dialog.vespera-tour');
+    await tour.waitFor({ state: 'visible' });
+    assert.match(await tour.textContent(), /Vespera tour/);
+    await tour.locator('[data-tour="next"]').click();
+    assert.match(await tour.textContent(), /Search is ready to go/);
+    assert.match(await tour.textContent(), /Search engine\s*Startpage/);
+    await tour.locator('[data-tour="skip"]').click();
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator('dialog.vespera-tour').count(), 0, 'the tour closes on Skip');
+    await page.reload();
+    await page.waitForTimeout(1500);
+    assert.equal(await page.locator('dialog.vespera-tour').count(), 0, 'the tour does not come back after it was seen');
+  });
   await step('startup renders one real tab, live clock, visible window controls and wallpaper', async () => {
     assert.equal(await page.locator('#tabstrip .tab').count(), 1);
     assert.equal(await page.locator('#rail [data-nav="vespera://settings"]').count(), 0, 'Settings is removed from the left rail');
     assert.equal(await page.locator('#vtabs-foot [data-nav="vespera://settings"]').count(), 0, 'Settings is removed from the vertical sidebar');
     assert.match(await page.locator('.nt-hero h1').textContent(), /Welcome to Vespera/);
     const before = await page.locator('#nt-time').textContent(); await page.waitForTimeout(1200); assert.notEqual(await page.locator('#nt-time').textContent(), before);
-    for (const id of ['wc-min', 'wc-max', 'wc-close']) assert.equal(await page.locator('#' + id).isVisible(), true);
+    for (const id of ['wc-min', 'wc-close']) assert.equal(await page.locator('#' + id).isVisible(), true);
+    assert.equal(await page.locator('#wc-max').count(), 0, 'the hosted preview has no window to maximize, so the control is not offered');
     const image = await page.locator('.nt-wallpaper').evaluate((el) => getComputedStyle(el).backgroundImage.match(/url\("?([^"\)]+)/)?.[1]);
     assert.ok(image); assert.equal((await page.request.get(image)).status(), 200);
   });
@@ -93,7 +112,7 @@ try {
     await page.locator('.menu [data-tab-act="group"]').click();
     await page.waitForSelector('.group-editor-menu');
     await page.locator('[data-group-name]').fill('Starter group');
-    await page.locator('[data-group-save]').click();
+    await page.locator('[data-group-name]').press('Enter');
     assert.equal(await page.locator('#tabstrip .tab.grouped').count(), 1);
     await page.keyboard.press('Control+t');
     assert.equal(await page.locator('#tabstrip .tab').count(), 2);
@@ -120,7 +139,7 @@ try {
     await page.waitForSelector('.group-editor-menu');
     await page.locator('[data-group-name]').fill('Weekend plans');
     await page.locator('[data-group-color-choice="pink"]').click();
-    await page.locator('[data-group-save]').click();
+    await page.locator('[data-group-name]').press('Enter');
     const header = page.locator('.tab-group-header').first();
     await page.waitForFunction(() => document.querySelector('.tab-group-header')?.textContent.includes('Weekend plans'));
     const groupId = await header.getAttribute('data-group-header');
@@ -141,7 +160,7 @@ try {
     await page.locator('.tab-actions-menu [data-action="new-group"]').click();
     await page.waitForSelector('.group-editor-menu');
     await page.locator('[data-group-name]').fill('Reading list');
-    await page.locator('[data-group-save]').click();
+    await page.locator('[data-group-name]').press('Enter');
     const secondHeader = page.locator('.tab-group-header').nth(1);
     const secondGroupId = await secondHeader.getAttribute('data-group-header');
     const targetBox = await secondHeader.boundingBox();
@@ -183,10 +202,40 @@ try {
     assert.equal(await page.locator('.tab-group-header').count(), 0);
     await page.keyboard.press('Control+w'); assert.equal(await page.locator('#tabstrip .tab').count(), 1);
   });
+  await step('closing a tab group saves it, and reopening restores the whole group', async () => {
+    await page.keyboard.press('Control+t');
+    await page.locator('#tabstrip .tab.active').click({ button: 'right' });
+    await page.locator('.tab-actions-menu [data-action="new-group"]').click();
+    await page.waitForSelector('.group-editor-menu');
+    await page.locator('[data-group-name]').fill('YT Stuff');
+    await page.locator('[data-group-name]').press('Enter');
+    await page.waitForFunction(() => document.querySelector('.tab-group-header')?.textContent.includes('YT Stuff'));
+    const header = page.locator('.tab-group-header').first();
+    const groupId = await header.getAttribute('data-group-header');
+    await header.click({ button: 'right' });
+    await page.locator('[data-group-action="newtab"]').click();
+    await page.waitForFunction((id) => document.querySelectorAll(`#tabstrip [data-id][data-group-id="${id}"]`).length === 2, groupId);
+    const tabsBefore = await page.locator('#tabstrip .tab').count();
+    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).click({ button: 'right' });
+    await page.locator('[data-group-action="close"]').click();
+    assert.equal(await page.locator('.tab-group-header').count(), 0);
+    assert.equal(await page.locator('#tabstrip .tab').count(), tabsBefore - 2);
+    assert.match(await page.locator('.toast').last().textContent(), /Ctrl\+Shift\+T/);
+    await page.keyboard.press('Control+Shift+t');
+    await page.waitForFunction(() => document.querySelector('.tab-group-header')?.textContent.includes('YT Stuff'));
+    const restored = page.locator('.tab-group-header').first();
+    assert.equal((await restored.textContent()).includes('YT Stuff'), true);
+    assert.equal(await page.locator(`#tabstrip [data-id][data-group-id="${await restored.getAttribute('data-group-header')}"]`).count(), 2, 'the whole group reopens, not one tab at a time');
+    await page.locator('.tab-group-header').first().click({ button: 'right' });
+    await page.locator('[data-group-action="close"]').click();
+    assert.equal(await page.locator('#tabstrip .tab').count(), 1, 'closing the reopened group leaves the starting tab');
+  });
   await step('private browsing landing page explains what is and is not hidden', async () => {
     await go('vespera://private'); await page.waitForSelector('.private-page');
-    assert.match(await page.locator('.private-page').textContent(), /browsing privately/);
-    assert.match(await page.locator('.private-page').textContent(), /internet service provider/);
+    const privateCopy = await page.locator('.private-page').textContent();
+    assert.match(privateCopy, /browsing privately|temporary session/, 'the landing page explains the privacy mode in use');
+    assert.match(privateCopy, /Vespera won't save/);
+    assert.match(privateCopy, /internet service provider/);
     await page.locator('#private-new-tab').click();
     assert.equal(await page.locator('#tabstrip .tab').count(), 2);
     await page.keyboard.press('Control+w');
@@ -205,10 +254,12 @@ try {
     assert.ok(navBox.height < 450, 'section navigation hugs its links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser');
-    assert.equal(await page.locator('#set-default-browser').isDisabled(), true);
-    assert.equal(await page.locator('#open-default-browser-settings').isDisabled(), true);
-    assert.match(await page.locator('#default-browser-status').textContent(), /desktop app/i);
-    assert.doesNotMatch(await page.locator('#default-browser-status').textContent(), /now your default/i);
+    assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
+    assert.equal(await page.locator('#open-default-browser-settings').count(), 0);
+    assert.match(await page.locator('#download-desktop').getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases\/latest/);
+    assert.match(await page.locator('.default-browser-row').textContent(), /installed desktop app/i);
+    assert.doesNotMatch(await page.locator('.default-browser-row').textContent(), /now your default/i);
+    assert.equal(await page.locator('#replay-tour').count(), 1, 'the tour can be replayed from Settings');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
@@ -309,19 +360,15 @@ try {
     await page.waitForSelector('.wallpaper-empty');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vespera.settings')).wallpaper.id), 'twilight', 'removing the legacy image falls back safely');
   });
-  await step('vertical tabs retain a working omnibox; all four built-in extensions render', async () => {
+  await step('vertical tabs retain a working omnibox; all four built-in tools render', async () => {
     await go('vespera://settings'); await page.locator('[data-segment="tabLayout"] [data-v="vertical"]').click();
     assert.equal(await page.locator('#omni-input').count(), 1); assert.equal(await page.locator('#toolbar').isVisible(), true);
     // Settings is a normal page; leave it through browser navigation before the next route.
     await go('vespera://newtab');
     await go('vespera://extensions');
-    assert.equal(await page.locator('#ext-grid .extension-card').count(), 4);
-    assert.ok(await page.locator('#catalog-grid .extension-card').count() > 0);
-    assert.ok(await page.locator('.settings-nav [data-section="catalog"]').count() === 1);
-    assert.ok(await page.locator('.extension-dev-row').count() === 1, 'Developer mode controls are present');
-    assert.equal(await page.locator('#ext-developer-mode').isDisabled(), true, 'web previews do not pretend to load extensions');
-    assert.equal(await page.locator('#ext-load').isDisabled(), true);
-    assert.equal(await page.locator('#ext-load-unpacked').isHidden(), true, 'unpacked loading stays behind Developer mode');
+    assert.equal(await page.locator('#ext-grid [data-builtin-card]').count(), 4, 'all built-in tools render');
+    assert.equal(await page.locator('[data-builtin-card="reader"] [data-ext-action="reader"]').count(), 1, 'Reader View exposes its action');
+    assert.match(await page.locator('.extensions-runtime-note').textContent(), /not available in the hosted preview/i, 'the preview does not pretend to load Chrome extensions');
     await page.locator('[data-ext-toggle="focusMode"]').check(); assert.equal(await page.locator('#sidebar').isVisible(), false);
     await page.locator('[data-ext-toggle="focusMode"]').uncheck(); assert.equal(await page.locator('#sidebar').isVisible(), true);
     await go('vespera://settings'); await page.locator('[data-segment="tabLayout"] [data-v="horizontal"]').click();
@@ -432,7 +479,7 @@ try {
     await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForSelector('.tab-hovercard.has-preview');
     assert.match(await page.locator('.tab-hovercard').textContent(), /Page snapshots are available in the desktop app/);
-    assert.match(await page.locator('.tab-hovercard').textContent(), /Memory estimate unavailable in web preview/);
+    assert.match(await page.locator('.tab-hovercard').textContent(), /(browser JS heap|memory unavailable in this browser)/i);
     await page.mouse.move(700, 400);
 
     await go('vespera://settings#tabs');
@@ -494,7 +541,12 @@ try {
     await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
   });
   await step('history shows useful visit details and opens a result without replacing the library tab', async () => {
-    await page.locator('#btn-bookmark').click(); await go('vespera://bookmarks'); assert.equal(await page.locator('.bm-card').count(), 1);
+    await page.locator('#btn-bookmark').click();
+    await page.waitForFunction(() => {
+      try { return (JSON.parse(localStorage.getItem('vespera.bookmarks') || '{}').items || []).some((item) => item.url.includes('127.0.0.1')); }
+      catch { return false; }
+    }, null, { timeout: 5000 });
+    await go('vespera://bookmarks'); assert.equal(await page.locator('.bm-card').count(), 1);
     await go('vespera://history'); assert.ok(await page.locator('.hist-row').count() >= 1);
     assert.ok(await page.locator('.hist-row .h-site').count() >= 1);
     assert.ok(await page.locator('.hist-row time[datetime]').count() >= 1);
@@ -532,6 +584,14 @@ try {
     await go('vespera://search?q=vespera'); await page.waitForSelector('.search-result'); assert.match(await page.locator('.search-result').textContent(), /A test project/);
     assert.match(await page.locator('.search-page').textContent(), /public GitHub repositories/);
   });
+  await step('web search renders real result cards from the privacy proxy', async () => {
+    const feed = '<?xml version="1.0"?><rss version="2.0"><channel><title>Bing</title><item><title>Vespera browser review</title><link>https://example.com/vespera-review</link><description>A thoughtful look at the Vespera browser.</description></item><item><title>Privacy browsers compared</title><link>https://example.org/privacy-browsers</link><description>How modern privacy browsers stack up.</description></item></channel></rss>';
+    await page.route('**/proxy?**bing.com**', (route) => route.fulfill({ contentType: 'text/xml', body: feed }));
+    await go('vespera://websearch?q=vespera'); await page.waitForSelector('.search-result');
+    assert.equal(await page.locator('.search-result').count(), 2);
+    assert.match(await page.locator('.search-result').first().textContent(), /Vespera browser review/);
+    assert.match(await page.locator('.web-search-page').textContent(), /without running the search page's scripts/);
+  });
   await step('personal account registers, persists, syncs and signs in/out', async () => {
     await go('vespera://account'); await page.waitForSelector('.auth-card');
     const submitSize = await page.locator('#a-submit').boundingBox(); assert.ok(submitSize.height <= 36);
@@ -564,13 +624,17 @@ try {
     await menu('updates'); await page.waitForSelector('.updates-page');
     assert.ok((await page.locator('.updates-page').textContent()).includes(appVersion), 'release notes identify the current package version');
     assert.match(await page.locator('.updates-page a[href*="releases"]').first().getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases/);
+    const tabsBefore = await page.locator('#tabstrip .tab').count();
+    await page.locator('.updates-page a[href*="releases"]').first().click();
+    await page.waitForFunction((n) => document.querySelectorAll('#tabstrip .tab').length === n + 1, tabsBefore);
+    assert.ok(page.url().startsWith(base), 'release links open in a Vespera tab instead of leaving the app');
+    await page.keyboard.press('Control+w');
   });
-  await step('extensions page gains an access panel; updates page gains a working update button', async () => {
+  await step('extensions page stays honest in the preview; updates page gains a working update button', async () => {
     await go('vespera://extensions'); await page.waitForSelector('.extensions-page');
-    assert.ok(await page.locator('.settings-nav [data-section="access"]').count(), 'the Extensions nav gains an Access section');
-    assert.ok(await page.locator('#ext-access').count(), 'the Access panel is rendered');
-    assert.match(await page.locator('#ext-access').textContent(), /Open a website to see its extension access/, 'the access panel explains itself before a site is open');
-    assert.ok(await page.locator('#ext-external .empty').count(), 'installed list shows its empty state in the web preview');
+    assert.equal(await page.locator('#ext-grid [data-builtin-card]').count(), 4, 'the preview lists the four built-in tools');
+    assert.match(await page.locator('.extensions-runtime-note').textContent(), /not available in the hosted preview/i, 'the page explains that Chrome extensions need the desktop app');
+    assert.equal(await page.locator('[data-builtin-card="shields"] [data-ext-status="shields"]').count(), 1, 'built-in tools show a live status');
     await go('vespera://updates'); await page.waitForSelector('.updates-page');
     assert.ok(await page.locator('#update-check').count(), 'the updates page has a check-for-updates button');
     assert.equal(await page.locator('#update-check').isDisabled(), true, 'the web preview cannot install desktop builds');

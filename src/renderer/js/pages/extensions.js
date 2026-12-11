@@ -42,19 +42,77 @@ export function extensionPermissionsPopover(anchor, ext, host = '') {
   return pop;
 }
 
+function renderBuiltinsOnlyExtensions(container, ctx, nativeShell) {
+  const toggleable = BUILTIN_EXTENSIONS.filter((ext) => ext.setting);
+  const runtimeMessage = nativeShell
+    ? 'Chrome extensions cannot run in this desktop build. This page lists Vespera’s built-in tools.'
+    : 'Chrome extensions are not available in the hosted preview. Reader View can depend on the website you open.';
+
+  container.innerHTML = `<div class="page extensions-page extensions-simple">
+    <header class="extensions-simple-hero">
+      <div class="extensions-simple-copy"><span class="eyebrow">BUILT INTO VESPERA</span><h1 class="page-title">Tools that work, right now.</h1><p class="page-sub">Turn on the browser features you want. Changes apply immediately—no add-ons or setup required.</p></div>
+      <div class="extensions-ready-badge" aria-label="${BUILTIN_EXTENSIONS.length} built-in tools ready"><span class="extensions-ready-mark">${icon('check')}</span><strong>${BUILTIN_EXTENSIONS.length}</strong><span>built-in tools<br><b>ready to use</b></span></div>
+    </header>
+    <div class="extensions-runtime-note" role="note"><span class="extensions-runtime-icon">${icon('sparkle')}</span><p>${escapeHtml(runtimeMessage)}</p></div>
+    <section class="section extensions-simple-section" aria-labelledby="extensions-simple-title">
+      <div class="extensions-simple-section-head"><div><h2 id="extensions-simple-title">Your tools</h2><p>Flip a switch to enable or pause a feature.</p></div><span class="extensions-toggle-count"><b data-toggle-count>0</b><span>of ${toggleable.length} switches on</span></span></div>
+      <div class="extension-grid extensions-simple-grid" id="ext-grid"></div>
+    </section>
+  </div>`;
+
+  const grid = container.querySelector('#ext-grid');
+  function renderTools() {
+    const enabledCount = toggleable.filter((ext) => Boolean(valueAt(state.settings, ext.setting))).length;
+    container.querySelector('[data-toggle-count]').textContent = String(enabledCount);
+    grid.innerHTML = BUILTIN_EXTENSIONS.map((ext) => {
+      const enabled = ext.setting ? Boolean(valueAt(state.settings, ext.setting)) : false;
+      const status = enabled ? 'On' : 'Off';
+      const visualState = !ext.setting ? 'is-ready' : enabled ? 'is-on' : 'is-off';
+      const control = ext.setting
+        ? `<label class="switch extension-tool-switch" title="${enabled ? 'Turn off' : 'Turn on'} ${escapeHtml(ext.name)}"><input type="checkbox" role="switch" data-ext-toggle="${escapeHtml(ext.id)}" aria-label="Enable ${escapeHtml(ext.name)}" aria-checked="${enabled}" ${enabled ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></label>`
+        : `<span class="extension-action-ready">${icon('check')} Ready</span>`;
+      const footer = ext.setting
+        ? `<span class="extension-tool-status ${enabled ? 'is-on' : 'is-off'}" data-ext-status="${escapeHtml(ext.id)}"><i aria-hidden="true"></i>${status}</span><span class="extension-tool-meta">${enabled ? 'Active now' : 'Paused'}</span>`
+        : `<span class="extension-tool-meta">Use it on an open website</span><button class="btn btn-sm btn-ghost extension-reader-action" data-ext-action="reader">${icon('eye')} Open Reader View</button>`;
+      return `<article class="extension-tool-card ${visualState}" data-builtin-card="${escapeHtml(ext.id)}">
+        <div class="extension-tool-head"><span class="extension-tool-icon ${escapeHtml(ext.id)}">${icon(ext.icon)}</span><div class="extension-tool-title"><span class="extension-tool-category">${escapeHtml(ext.category)}</span><h3>${escapeHtml(ext.name)}</h3></div>${control}</div>
+        <p class="extension-tool-description">${escapeHtml(ext.description)}</p>
+        <div class="extension-tool-footer">${footer}</div>
+      </article>`;
+    }).join('');
+
+    grid.querySelectorAll('[data-ext-toggle]').forEach((input) => {
+      input.onchange = () => {
+        const ext = BUILTIN_EXTENSIONS.find((item) => item.id === input.dataset.extToggle);
+        if (!ext?.setting) return;
+        const next = input.checked;
+        if (!state.set(ext.setting, next)) { input.checked = !next; return; }
+        renderTools();
+        ctx.toast(`${ext.name} ${next ? 'enabled' : 'paused'}`, 'ok');
+      };
+    });
+    grid.querySelector('[data-ext-action="reader"]')?.addEventListener('click', () => ctx.reader?.());
+  }
+
+  renderTools();
+}
+
 export function renderExtensions(container, ctx) {
-  let query = '', filter = 'all', external = [];
+  const nativeShell = Boolean(window.__TAURI_INTERNALS__);
   const desktopReady = Boolean(window.vespera?.extensions);
+  if (!desktopReady) return renderBuiltinsOnlyExtensions(container, ctx, nativeShell);
+
+  let query = '', filter = 'all', external = [];
   const status = state.private
     ? ['Extensions are paused in private windows', 'chip']
-    : (desktopReady ? ['Desktop app · extensions ready', 'chip-ok'] : ['Web preview · desktop extensions unavailable', 'chip']);
+    : ['Desktop app · extensions ready', 'chip-ok'];
   container.innerHTML = `<div class="page extensions-page"><span class="eyebrow">A LITTLE MORE SUPERPOWER</span><h1 class="page-title">Extensions</h1><p class="page-sub">Small tools that add exactly what you need. Turn on what you use and leave the rest alone.</p>
     <nav class="settings-nav" aria-label="Extensions sections"><a href="#general" data-section="general">General</a><a href="#built-in" data-section="built-in">Built-in</a><a href="#installed" data-section="installed">Installed</a><a href="#access" data-section="access">Access</a><a href="#catalog" data-section="catalog">Catalog</a></nav>
 
     <section class="section" id="general"><h2>${icon('sparkle')} General</h2>
       <div class="extension-banner"><div class="extension-banner-icon">${icon('split')}</div><div class="grow"><b>Your essentials are already here.</b><p>Built-in privacy and productivity tools, plus a manager for compatible Chromium extensions.</p></div><span class="chip ${status[1]}">${icon('check')} ${status[0]}</span></div>
-      <div class="card extension-install-card"><div class="row" style="gap:10px;flex-wrap:wrap"><b>Install from a source you trust</b><span class="grow"></span><span class="small faint">Nothing installs without your say-so.</span></div>
-        <p class="muted" style="margin-top:10px">Every extension package is reviewed before it runs. Extensions can read or change website content; only load code you trust. Electron supports a subset of Chrome APIs, so some extensions may not work as expected.</p>
+      ${nativeShell ? `<div class="extension-notice" role="note">${icon('info')}<div><b>Extensions run on web pages.</b><p>Vespera runs an extension’s page scripts and styles (what most ad blockers, dark modes, and site tweaks use). Background pages, toolbar popups, and request blocking are not supported yet, so extensions that rely only on those will install but do nothing visible.</p></div></div>` : ''}<div class="card extension-install-card"><div class="row" style="gap:10px;flex-wrap:wrap"><b>Install from a source you trust</b><span class="grow"></span><span class="small faint">Nothing installs without your say-so.</span></div>
+        <p class="muted" style="margin-top:10px">Every extension package is reviewed before it runs. Extensions can read or change website content; only load code you trust. Vespera supports a subset of Chrome’s extension APIs, so some extensions may not work as expected.</p>
         <div class="extension-dev-row"><div><label class="s-label" for="ext-developer-mode">Developer mode</label><div class="s-desc">Enables unpacked extension folders on this device. Vespera still shows a permission review; this security setting is not synced.</div></div><label class="switch"><input type="checkbox" id="ext-developer-mode" aria-label="Developer mode" ${state.settings.extensions.developerMode ? 'checked' : ''} ${!desktopReady || state.private ? 'disabled' : ''}><span class="track"></span><span class="thumb"></span></label></div>
         <div class="row extension-install-actions">
           <button class="btn btn-primary" id="ext-open-store">${icon('external')} Open Chrome Web Store</button>
@@ -123,7 +181,7 @@ export function renderExtensions(container, ctx) {
     });
     container.querySelector('[data-ext-action="reader"]')?.addEventListener('click', () => ctx.reader());
 
-    // Third-party extensions: details and controls reflect Electron's real support.
+    // Third-party extensions: details and controls reflect the desktop runtime's supported subset.
     const pinnedIds = new Set(Array.isArray(state.settings.extensions.pinnedIds) ? state.settings.extensions.pinnedIds : []);
     const activeHost = hostFromUrl(ctx.getActiveSite?.()?.url || ctx.getActiveTab?.()?.url || '');
     const externalList = container.querySelector('#ext-external');
@@ -231,7 +289,7 @@ export function renderExtensions(container, ctx) {
     let outcome = null;
     try {
       outcome = await method();
-      if (outcome?.ok) { external = outcome.extensions || await window.vespera.extensions.list(); bus.emit('extensions', external); render(); ctx.toast(`${outcome.name || 'Extension'} installed. Review its details below.`, 'ok', 5000); }
+      if (outcome?.ok) { external = outcome.extensions || await window.vespera.extensions.list(); bus.emit('extensions', external); render(); ctx.toast(outcome.note || `${outcome.name || 'Extension'} installed. Review its details below.`, outcome.note ? 'info' : 'ok', outcome.note ? 9000 : 5000); }
       else if (!outcome?.canceled) ctx.toast(outcome?.message || 'This extension could not be loaded.', 'error', 6500);
     } catch (err) { ctx.toast(err.message || 'This extension could not be loaded.', 'error', 6500); }
     finally { buttons.forEach((button) => { if (button?.isConnected) button.disabled = !desktopReady || state.private; }); syncDeveloperControls(); }

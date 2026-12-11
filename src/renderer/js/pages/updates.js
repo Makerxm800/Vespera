@@ -1,14 +1,13 @@
 /** Release notes for the running build, plus a working check-for-updates button. */
 import { icon } from '../icons.js';
 import { escapeHtml } from '../toasts.js';
+import { showWhatsNew } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
-  ['Extensions, pinned and in control', 'The Extensions page is remade: pin extensions to the toolbar or turn them off right from each card, see exactly what every extension can access — "On all sites", "On this site" or no site access — and open a per-extension permissions view. A new Access panel shows which extensions can act on the website in your active tab.'],
-  ['Inspect any tab', 'Right-click any page — or any tab — and choose Inspect to open the page inspector for that site, on every tab.'],
-  ['Tab previews for every tab', 'Hover cards now show a page preview for all tabs, captured while each tab is active, and crossfade smoothly as you move the mouse between tabs.'],
-  ['Updates from the browser', 'A new Check for updates button on this page and in Settings downloads and installs the latest Vespera release for your platform.'],
-  ['Tab controls live in Settings', 'Tab behavior toggles moved out of the browser menu and into the Tabs & groups section, where they belong.'],
+  ['More room for horizontal tabs', 'Removed only the Vespera mark beside the horizontal tab strip. Website favicons, the app icon and branding elsewhere remain unchanged.'],
+  ['Smoother tab and page changes', 'Switching tabs and opening a new app or website view uses a short fade and subtle lift. Reduced-motion and low-effects preferences disable the new motion.'],
+  ['More fluid hover previews', 'Preview cards ease between tabs and captured page images fade in. Snapshot capture timing and privacy behavior are unchanged.'],
 ];
 
 function formatDate(value) {
@@ -16,7 +15,7 @@ function formatDate(value) {
 }
 
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '0.1.8';
+  const version = ctx.version?.() || '0.2.8';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">
@@ -27,6 +26,7 @@ export function renderUpdates(container, ctx) {
         <div class="update-actions">
           <button class="btn btn-primary" id="update-check" ${!desktop ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button>
           <button class="btn hidden" id="update-install">${icon('download')} Download &amp; install</button>
+          <button class="btn btn-ghost" id="update-whatsnew">${icon('sparkle')} See what’s new</button>
           <a class="btn btn-ghost" href="${RELEASES}" target="_blank" rel="noopener noreferrer">${icon('external')} Open Releases</a>
         </div>
         <div id="update-detail" class="update-detail"></div>
@@ -38,7 +38,7 @@ export function renderUpdates(container, ctx) {
       </section>
       <section class="card account-card">
         <div class="account-card-head"><h2>Earlier releases</h2></div>
-        <div class="release-links"><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
+        <div class="release-links"><a href="${RELEASES}/tag/v0.2.7" target="_blank" rel="noopener noreferrer">v0.2.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.6" target="_blank" rel="noopener noreferrer">v0.2.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.5" target="_blank" rel="noopener noreferrer">v0.2.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.4" target="_blank" rel="noopener noreferrer">v0.2.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.3" target="_blank" rel="noopener noreferrer">v0.2.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.2" target="_blank" rel="noopener noreferrer">v0.2.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.10" target="_blank" rel="noopener noreferrer">v0.1.10 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.9" target="_blank" rel="noopener noreferrer">v0.1.9 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.8" target="_blank" rel="noopener noreferrer">v0.1.8 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
       </section>
     </div>`;
   const status = container.querySelector('#update-status');
@@ -77,6 +77,7 @@ export function renderUpdates(container, ctx) {
     }
   };
 
+  container.querySelector('#update-whatsnew').onclick = () => showWhatsNew({ version });
   checkButton.onclick = runCheck;
   installButton.onclick = async () => {
     if (!release?.hasUpdate) return;

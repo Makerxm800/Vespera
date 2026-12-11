@@ -62,8 +62,8 @@ pub fn inspect_tab(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Process memory for the memory display (the whole browser process, since the
-/// Tauri webview is a single engine).
+/// Resident memory for Vespera's native process. Tauri's sandboxed iframe tabs
+/// do not expose per-tab memory, so the UI must label this as an app-process estimate.
 pub fn tab_memory() -> Result<u64, String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let pid = Pid::from_u32(std::process::id());

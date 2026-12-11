@@ -8,6 +8,36 @@ let nextId = 1;
 export const TAB_GROUP_COLORS = Object.freeze(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan']);
 const validGroupColor = (color) => TAB_GROUP_COLORS.includes(color) ? color : 'blue';
 const cleanGroupTitle = (title) => String(title || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) || 'New group';
+
+/** Run a brief entrance on the newly visible tab view, but honor both motion and effects preferences. */
+export function animateViewEntry(view) {
+  if (!view) return;
+  view._vesperaEntryCleanup?.();
+  view.classList.remove('view-entering');
+  if (!view.isConnected
+    || matchMedia('(prefers-reduced-motion: reduce)').matches
+    || document.documentElement.dataset.effects === 'lite') return;
+
+  const target = view.classList.contains('page-scroll') ? view.firstElementChild : view;
+  if (!target) return;
+  void view.offsetWidth; // restart cleanly if a user switches back before the prior entrance finishes
+  view.classList.add('view-entering');
+
+  let cleanupHandle;
+  const cleanup = (event) => {
+    if (event && (event.target !== target || event.animationName !== 'app-view-enter')) return;
+    target.removeEventListener('animationend', onAnimationEnd);
+    target.removeEventListener('animationcancel', onAnimationEnd);
+    view.classList.remove('view-entering');
+    if (view._vesperaEntryCleanup === cleanupHandle) delete view._vesperaEntryCleanup;
+  };
+  const onAnimationEnd = (event) => cleanup(event);
+  cleanupHandle = () => cleanup();
+  view._vesperaEntryCleanup = cleanupHandle;
+  target.addEventListener('animationend', onAnimationEnd);
+  target.addEventListener('animationcancel', onAnimationEnd);
+}
+
 /** Pinned tabs are ~60px wide: they trade title + close for this ⋮ menu button. */
 const tabMoreHtml = (id) => `<button class="tab-more" data-more="${id}" title="Tab actions" aria-label="Tab actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>`;
 export function createTabModel(url = 'vespera://newtab', opts = {}) {
@@ -476,21 +506,26 @@ export class TabManager {
     this.normalizeGroupOrder();
     this.render(); this.onChange();
   }
+  /** Close a group as one undoable step: the whole group is saved together, so
+   *  Reopen Closed Tab restores its name, color and every tab in it. */
   closeGroup(groupId) {
     const group = this.getGroup(groupId);
-    if (!group) return;
+    if (!group) return 0;
     const index = this.tabs.findIndex((tab) => tab.groupId === groupId);
     const removed = this.groupTabs(groupId);
+    if (!removed.length) return 0;
     this.tabs = this.tabs.filter((tab) => tab.groupId !== groupId);
-    for (const tab of removed) {
-      this.closedStack.push({ url: tab.url, title: tab.title, muted: tab.muted, pinned: tab.pinned, index, groupId, groupName: group.title, groupColor: group.color, group: { ...group } });
-      this.dispose(tab); this.onClose(tab);
-    }
+    this.closedStack.push({
+      kind: 'group', index, group: { ...group },
+      tabs: removed.map((tab) => ({ url: tab.url, title: tab.title, muted: tab.muted, pinned: tab.pinned })),
+    });
+    for (const tab of removed) { this.dispose(tab); this.onClose(tab); }
     this.closedStack = this.closedStack.slice(-20);
     this.groups = this.groups.filter((item) => item.id !== groupId);
-    if (!this.tabs.length) { this.activeId = null; this.add('vespera://newtab'); return; }
+    if (!this.tabs.length) { this.activeId = null; this.add('vespera://newtab'); return removed.length; }
     if (removed.some((tab) => tab.id === this.activeId)) this.activate(this.tabs[Math.min(Math.max(0, index), this.tabs.length - 1)].id);
     else { this.render(); this.onChange(); }
+    return removed.length;
   }
   groupWith(fromId, toId) {
     if (this.getSettings()?.tabBehavior?.tabGroupsEnabled === false) return;
@@ -538,11 +573,13 @@ export class TabManager {
   activate(id) {
     const tab = this.tabs.find((item) => item.id === id);
     if (!tab) return;
+    const changed = this.activeId !== id;
     const group = this.getGroup(tab.groupId);
     if (group?.collapsed) group.collapsed = false;
     this.activeId = id;
     for (const t of this.tabs) t.view?.classList.toggle('hidden', t.id !== id);
     this.render();
+    if (changed) animateViewEntry(tab.view);
     this.onActiveChange(this.active);
     this.onChange();
     this.focusActiveStrip();
@@ -601,6 +638,18 @@ export class TabManager {
   reopenClosed() {
     const t = this.closedStack.pop();
     if (!t) return null;
+    if (t.kind === 'group' && Array.isArray(t.tabs) && t.group) {
+      let group = this.getGroup(t.group.id);
+      if (!group) {
+        group = { ...t.group, title: cleanGroupTitle(t.group.title), color: validGroupColor(t.group.color), collapsed: Boolean(t.group.collapsed) };
+        this.groups.push(group);
+      }
+      let reopened = null;
+      for (const tab of t.tabs) {
+        reopened = this.add(tab.url, { title: tab.title, muted: tab.muted, pinned: tab.pinned, ...(group ? { groupId: group.id } : {}) }) || reopened;
+      }
+      return reopened;
+    }
     let group = t.groupId ? this.getGroup(t.groupId) : null;
     if (!group && t.group) {
       group = { ...t.group, id: t.groupId || t.group.id, title: cleanGroupTitle(t.group.title), color: validGroupColor(t.group.color), collapsed: Boolean(t.group.collapsed) };
@@ -630,7 +679,7 @@ export class TabManager {
     const pinnedControl = tab.pinned
       ? (vertical ? '<span class="pin-marker" aria-label="Pinned">•</span>' : tabMoreHtml(tab.id))
       : '';
-    return `<div class="${cls} ${tab.id === this.activeId ? 'active' : ''} ${tab.pinned ? 'pinned' : ''} ${group ? 'grouped' : ''}" data-id="${escapeHtml(tab.id)}" data-group-id="${escapeHtml(tab.groupId || '')}" ${group ? `data-group-color="${group.color}" style="--tab-group-color:${group.color}"` : ''} draggable="true" role="tab" tabindex="${tab.id === this.activeId ? 0 : -1}" aria-selected="${tab.id === this.activeId}" aria-label="${escapeHtml(tab.title)}" title="${escapeHtml(tooltip)}">
+    return `<div class="${cls} ${tab.id === this.activeId ? 'active' : ''} ${tab.pinned ? 'pinned' : ''} ${tab.sleeping ? 'sleeping' : ''} ${group ? 'grouped' : ''}" data-id="${escapeHtml(tab.id)}" data-group-id="${escapeHtml(tab.groupId || '')}" ${group ? `data-group-color="${group.color}" style="--tab-group-color:${group.color}"` : ''} draggable="true" role="tab" tabindex="${tab.id === this.activeId ? 0 : -1}" aria-selected="${tab.id === this.activeId}" aria-label="${escapeHtml(tab.title)}" title="${escapeHtml(tooltip)}">
       <div class="favicon">${this.faviconHtml(tab)}</div>
       <div class="title">${escapeHtml(tab.title)}</div>
       ${pinnedControl}
@@ -737,6 +786,7 @@ export class TabManager {
       const group = showGroups ? this.getGroup(tab.groupId) : null;
       row.classList.toggle('active', active);
       row.classList.toggle('pinned', tab.pinned);
+      row.classList.toggle('sleeping', Boolean(tab.sleeping));
       row.classList.toggle('grouped', Boolean(group));
       row.dataset.groupId = tab.groupId || '';
       if (group) row.dataset.groupColor = group.color;

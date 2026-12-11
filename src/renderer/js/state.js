@@ -2,7 +2,9 @@
 import * as api from './api.jsx';
 import { applyWallpaper } from './wallpaper.js';
 import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
+import { isPreviewPrivate, isPrivateSession } from './private-window.js';
 
+const previewPrivate = isPreviewPrivate();
 const SETTINGS_KEY = 'vespera.settings';
 const BOOKMARKS_KEY = 'vespera.bookmarks';
 const HISTORY_KEY = 'vespera.history';
@@ -29,6 +31,10 @@ export const DEFAULT_SETTINGS = {
   railHidden: false,             // hide the icon rail so pages get the full width
   homepage: 'vespera://newtab',
   showBookmarksBar: false,
+  showProfileButton: true,       // toolbar profile / account button
+  memorySaver: true,             // put tabs you haven't used for a while to sleep
+  memorySaverMinutes: 15,
+  reduceEffects: 'auto',         // auto | on | off — turns off blur and background animation
   shields: {
     enabled: true,
     blockTrackers: true,
@@ -37,7 +43,6 @@ export const DEFAULT_SETTINGS = {
     cleanLinks: true,
     httpsOnly: true,
     gpc: true,                   // Global Privacy Control + DNT headers
-    antiFingerprint: true,
   },
   allowlist: {},                 // hostname -> true (shields off for that site)
   wallpaper: { type: 'builtin', id: 'twilight' },
@@ -55,6 +60,7 @@ export const DEFAULT_SETTINGS = {
 };
 
 function load(key, fallback) {
+  if (previewPrivate) return structuredClone(fallback);
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return structuredClone(fallback);
@@ -76,6 +82,7 @@ function normalizedTabBehavior(value = {}) {
 }
 
 function save(key, value) {
+  if (previewPrivate) return true;
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { queueMicrotask(() => bus.emit('storage-error', 'Device storage is full or unavailable. This change could not be saved.')); return false; }
 }
@@ -98,10 +105,12 @@ class Emitter {
 export const bus = new Emitter();
 
 const initialSettings = load(SETTINGS_KEY, DEFAULT_SETTINGS);
+initialSettings.shields = { ...DEFAULT_SETTINGS.shields, ...(initialSettings.shields || {}) };
+delete initialSettings.shields.antiFingerprint; // Older builds stored a protection toggle that was not implemented.
 initialSettings.tabBehavior = normalizedTabBehavior(initialSettings.tabBehavior);
 
 export const state = {
-  private: Boolean(window.vespera?.window?.isPrivate),
+  private: isPrivateSession(),
   settings: initialSettings,
   bookmarks: load(BOOKMARKS_KEY, { items: [] }).items || [],
   history: load(HISTORY_KEY, { items: [] }).items || [],
@@ -110,11 +119,14 @@ export const state = {
 
   saveSettings() {
     // Deep-merge shields so partial objects don't drop keys.
+    // Unknown engine ids fall back to the default instead of breaking search.
     if (!SEARCH_ENGINES[this.settings.searchEngine]) this.settings.searchEngine = 'startpage';
     const extensions = { ...DEFAULT_SETTINGS.extensions, ...(this.settings.extensions || {}) };
     extensions.pinnedIds = [...new Set((Array.isArray(extensions.pinnedIds) ? extensions.pinnedIds : []).filter((id) => typeof id === 'string' && id.length <= 128))];
+    const shields = { ...DEFAULT_SETTINGS.shields, ...(this.settings.shields || {}) };
+    delete shields.antiFingerprint;
     const merged = { ...DEFAULT_SETTINGS, ...this.settings,
-      shields: { ...DEFAULT_SETTINGS.shields, ...(this.settings.shields || {}) },
+      shields,
       extensions,
       tabBehavior: normalizedTabBehavior(this.settings.tabBehavior),
       allowlist: { ...(this.settings.allowlist || {}) },

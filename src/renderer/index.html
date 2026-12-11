@@ -18,13 +18,14 @@
   <link rel="stylesheet" href="styles/default-browser.css">
   <link rel="stylesheet" href="styles/tab-settings.css">
   <link rel="stylesheet" href="styles/interactions.css">
+  <link rel="stylesheet" href="styles/workspace-refresh.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23f6b93b' d='M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z'/%3E%3C/svg%3E">
 </head>
 <body>
   <div id="app">
     <!-- Titlebar + tab strip (horizontal mode) -->
-    <header class="titlebar" id="titlebar">
-      <div class="tabstrip no-drag" id="tabstrip" role="tablist" aria-label="Browser tabs"></div>
+    <header class="titlebar" id="titlebar" data-tauri-drag-region>
+      <div class="tabstrip no-drag" id="tabstrip" role="tablist" aria-label="Browser tabs" data-tauri-drag-region></div>
       <button class="newtab-btn group-create-btn no-drag" id="btn-new-group" title="Create a group for this tab" aria-label="Create tab group">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5h7l2 2H20a1.5 1.5 0 011.5 1.5v7a2 2 0 01-2 2h-14a2 2 0 01-2-2z"/><path d="M15 13v5m-2.5-2.5h5"/></svg>
       </button>
@@ -33,7 +34,7 @@
       </button>
       <div class="window-controls no-drag" id="window-controls">
         <button id="wc-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 6h7"/></svg></button>
-        <button id="wc-max" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="8" height="8" rx="2"/></svg></button>
+        <button id="wc-max" title="Maximize window" aria-label="Maximize window"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1"><rect x="2.4" y="2.4" width="7.2" height="7.2"/></svg></button>
         <button id="wc-close" class="wc-close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.25 3.25l5.5 5.5M8.75 3.25l-5.5 5.5"/></svg></button>
       </div>
     </header>
@@ -69,6 +70,7 @@
       <button class="icon-btn" id="btn-downloads" title="Recent downloads" aria-label="Recent downloads" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg></button>
       <button class="icon-btn" id="btn-bookmark" title="Bookmark this page (Ctrl+D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg></button>
       <button class="icon-btn" id="btn-palette" title="Command palette (Ctrl+K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
+      <button class="icon-btn profile-btn" id="btn-profile" title="Profile" aria-label="Profile" aria-haspopup="dialog" aria-expanded="false"></button>
       <button class="icon-btn" id="btn-menu" title="Toggle Menu" aria-label="Toggle Menu" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg></button>
     </div>
 
@@ -84,7 +86,7 @@
       </nav>
       <div class="content-col">
         <div class="preview-banner" id="preview-banner">
-          <span class="preview-dot"></span><span id="preview-label">Vespera is running live · Some sites may limit embedded pages</span>
+          <span class="preview-dot"></span><span id="preview-label">Pages load in Vespera's privacy sandbox · Some sites may limit embedded pages</span>
           <button class="text-btn" id="preview-details">Details</button>
           <button class="text-btn hidden" id="open-original">Open original ↗</button>
           <button class="icon-btn soft-close" id="dismiss-preview" title="Dismiss preview notice" aria-label="Dismiss preview notice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>

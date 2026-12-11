@@ -33,7 +33,8 @@ export function initTabHover(tabs, getSettings) {
   let generation = 0;
   const previewCache = new Map(); // tabId -> dataURL
   const lists = [tabs.strip, tabs.vlist].filter(Boolean);
-  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+    || document.documentElement.dataset.effects === 'lite';
 
   function reposition() {
     if (!current) return;
@@ -42,13 +43,16 @@ export function initTabHover(tabs, getSettings) {
     const anchor = row.getBoundingClientRect();
     const bounds = card.getBoundingClientRect();
     const width = bounds.width || 276, height = bounds.height || 100, gap = 9, edge = 10;
+    const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
     const vertical = row.classList.contains('vtab');
     let left = vertical ? anchor.right + gap : anchor.left;
     let top = vertical ? anchor.top + (anchor.height - height) / 2 : anchor.bottom + gap;
-    if (top + height > innerHeight - edge) top = anchor.top - height - gap;
-    if (top < edge) top = edge;
-    if (left + width > innerWidth - edge) left = vertical ? anchor.left - width - gap : innerWidth - width - edge;
-    left = Math.max(edge, Math.min(left, innerWidth - width - edge));
+    if (top + height > viewportHeight - edge) top = anchor.top - height - gap;
+    if (left + width > viewportWidth - edge) left = vertical ? anchor.left - width - gap : viewportWidth - width - edge;
+    // Clamp both axes after flipping. This also handles very small windows and
+    // keeps the entire scrollable card inside the viewport.
+    left = Math.max(edge, Math.min(left, Math.max(edge, viewportWidth - width - edge)));
+    top = Math.max(edge, Math.min(top, Math.max(edge, viewportHeight - height - edge)));
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
     card.style.visibility = 'visible';
@@ -82,7 +86,7 @@ export function initTabHover(tabs, getSettings) {
     const preview = mode === 'preview'
       ? `<div class="tab-hovercard-preview" data-hover-preview>${cached
         ? `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`
-        : previewPlaceholder(platform.isElectron ? 'Capturing page preview…' : 'Page snapshots are available in the desktop app.')}</div>`
+        : previewPlaceholder(tab._internal ? 'Vespera pages do not need a site snapshot.' : platform.isElectron ? 'Capturing page preview…' : 'Page snapshots are available in the desktop app.')}</div>`
       : '';
     const stateLabel = tab.loading ? 'Loading' : tab.muted ? 'Muted' : tab.audible ? 'Playing audio' : 'Ready';
     card.innerHTML = `<div class="tab-hovercard-head"><div class="tab-hovercard-favicon">${faviconHtml(tab)}</div><div class="tab-hovercard-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(siteLabel(tab.url))}</span></div></div>
@@ -100,7 +104,7 @@ export function initTabHover(tabs, getSettings) {
       target.innerHTML = `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
       return;
     }
-    if (!platform.isElectron || !platform.isWebview(tab.view)) return;
+    if (tab._internal || !platform.isElectron) return;
     // Capture on demand when no automatic snapshot exists yet; if the page
     // wasn't ready, retry once shortly after so hover previews still appear.
     try {
@@ -123,18 +127,19 @@ export function initTabHover(tabs, getSettings) {
   }
 
   async function fetchMemory(card, tab, token) {
-    const bytes = await platform.memoryBytes(tab.view);
+    const info = await platform.memoryInfo(tab.view);
     if (!current || current.token !== token) return;
     const target = card.querySelector('[data-hover-memory]');
-    if (target) target.textContent = bytes === null
-      ? (platform.isElectron ? 'Memory estimate unavailable' : 'Memory estimate unavailable in web preview')
-      : `~${formatMemory(bytes)} renderer`;
+    if (target) target.textContent = !info
+      ? (platform.isElectron ? 'App memory unavailable' : 'Memory unavailable in this browser')
+      : `~${formatMemory(info.bytes)} ${info.label}`;
     reposition();
   }
 
   async function show(row, { reuse = false } = {}) {
     const tab = tabs.tabs.find((item) => item.id === row.dataset.id);
     if (!tab) return;
+    cancelLeave();
     const behavior = getSettings()?.tabBehavior || {};
     const mode = behavior.tabHoverMode || 'card';
     const showMemory = behavior.memoryUsageOnHover !== false;
@@ -146,7 +151,7 @@ export function initTabHover(tabs, getSettings) {
       // and slide it to the new tab instead of tearing it down.
       const card = current.card;
       card.classList.add('is-leaving');
-      await wait(reduce() ? 0 : 80);
+      await wait(reduce() ? 0 : 100);
       card.classList.remove('is-leaving');
       fillCard(card, tab, mode, showMemory);
       applyCardClass(card, mode);
@@ -164,7 +169,8 @@ export function initTabHover(tabs, getSettings) {
     card.setAttribute('role', 'tooltip');
     card.setAttribute('aria-label', `${tab.title}, ${siteLabel(tab.url)}`);
     card.style.visibility = 'hidden';
-    card.style.transition = 'left .2s var(--ease), top .2s var(--ease), opacity .15s var(--ease), transform .15s var(--ease)';
+    card.addEventListener('pointerenter', onCardPointerEnter);
+    card.addEventListener('pointerleave', onCardPointerLeave);
     fillCard(card, tab, mode, showMemory);
     document.body.appendChild(card);
     current = { tab, row, card, token };
@@ -189,6 +195,29 @@ export function initTabHover(tabs, getSettings) {
     return Boolean(node && node.closest?.('#tabstrip,#vtabs-list'));
   }
 
+  function inHoverSurface(node) {
+    return inStrip(node) || Boolean(node && current?.card && (node === current.card || current.card.contains(node)));
+  }
+
+  function cancelLeave() {
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+  }
+
+  function scheduleLeave(delay = 320) {
+    cancelLeave();
+    leaveTimer = setTimeout(() => {
+      leaveTimer = null;
+      close();
+    }, delay);
+  }
+
+  function onCardPointerEnter() { cancelLeave(); }
+  function onCardPointerLeave(event) {
+    if (inHoverSurface(event.relatedTarget)) cancelLeave();
+    else scheduleLeave();
+  }
+
   function onPointerOver(event) {
     if (event.pointerType === 'touch') return;
     const row = event.target.closest('[data-id]');
@@ -206,15 +235,22 @@ export function initTabHover(tabs, getSettings) {
   function onPointerOut(event) {
     const row = event.target.closest('[data-id]');
     if (!row || row.contains(event.relatedTarget)) return;
-    if (inStrip(event.relatedTarget)) {
-      // The pointer is still over the strip (moving to another tab): keep the
-      // card briefly so the handoff crossfades instead of flickering away.
-      clearTimeout(leaveTimer);
-      leaveTimer = setTimeout(() => { if (current?.row !== row) close(); }, 150);
-    } else {
-      close();
-    }
+    if (inHoverSurface(event.relatedTarget)) cancelLeave();
+    else scheduleLeave();
   }
+  // A hover card floats above the tab strip. Menus, popovers and the command
+  // palette are siblings with a lower stacking context, so the card must step
+  // aside the moment one of them opens — otherwise it silently swallows clicks
+  // aimed at menu items underneath it.
+  function onDocumentPointerDown(event) {
+    if (current && !current.card.contains(event.target)) close();
+  }
+  function onDocumentContextMenu(event) {
+    if (current && !current.card.contains(event.target)) close();
+  }
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  document.addEventListener('contextmenu', onDocumentContextMenu, true);
+
   function onFocusIn(event) {
     const row = event.target.closest('[data-id]');
     if (row) schedule(row);
@@ -222,10 +258,8 @@ export function initTabHover(tabs, getSettings) {
   function onFocusOut(event) {
     const row = event.target.closest('[data-id]');
     if (row && !row.contains(event.relatedTarget)) {
-      if (inStrip(event.relatedTarget)) {
-        clearTimeout(leaveTimer);
-        leaveTimer = setTimeout(() => { if (current?.row !== row) close(); }, 150);
-      } else close();
+      if (inHoverSurface(event.relatedTarget)) cancelLeave();
+      else close();
     }
   }
 
@@ -240,18 +274,25 @@ export function initTabHover(tabs, getSettings) {
     close,
     /** Capture (and cache) a snapshot for a tab — called when it is active. */
     async captureForTab(tab) {
-      if (!tab || !platform.isElectron || !platform.isWebview(tab.view)) return;
+      if (!tab || tab._internal || !platform.isElectron) return;
       try {
         const image = await platform.capturePreview(tab.view);
         if (!image) {
-          // The page may still have been loading — retry once shortly after.
-          clearTimeout(tab._previewRetryTimer);
-          tab._previewRetryTimer = setTimeout(() => {
-            delete tab._previewRetryTimer;
-            captureForTab(tab);
-          }, 700);
+          // A just-loaded page may need one short retry. Never spin if a page
+          // or platform cannot be captured (for example, the web preview).
+          if (!tab._previewAutoRetried) {
+            tab._previewAutoRetried = true;
+            clearTimeout(tab._previewRetryTimer);
+            tab._previewRetryTimer = setTimeout(() => {
+              delete tab._previewRetryTimer;
+              this.captureForTab(tab);
+            }, 700);
+          } else {
+            tab._previewAutoRetried = false;
+          }
           return;
         }
+        tab._previewAutoRetried = false;
         previewCache.set(tab.id, image);
         if (current?.tab?.id === tab.id) {
           const target = current.card.querySelector('[data-hover-preview]');
@@ -265,6 +306,8 @@ export function initTabHover(tabs, getSettings) {
     hasPreview(tabId) { return previewCache.has(tabId); },
     destroy() {
       close();
+      document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+      document.removeEventListener('contextmenu', onDocumentContextMenu, true);
       for (const list of lists) {
         list.removeEventListener('pointerover', onPointerOver);
         list.removeEventListener('pointerout', onPointerOut);

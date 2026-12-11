@@ -44,15 +44,58 @@ export const platform = {
     return false;
   },
   async memoryBytes(view) {
+    if (!this.isElectron || typeof window.vespera?.app?.tabMemory !== 'function') return null;
     const frame = this.inner(view);
-    if (!this.isElectron || frame?.tagName !== 'WEBVIEW' || typeof frame.getWebContentsId !== 'function') return null;
     try {
-      const result = await window.vespera.app.tabMemory(frame.getWebContentsId());
-      return result?.ok && Number.isFinite(result.bytes) ? result.bytes : null;
+      // Legacy Electron can report a webContents renderer by id. Tauri exposes
+      // the memory of Vespera's native process instead, which also works for
+      // its sandboxed iframe tabs and internal pages.
+      const contentsId = frame?.tagName === 'WEBVIEW' && typeof frame.getWebContentsId === 'function'
+        ? frame.getWebContentsId()
+        : undefined;
+      const result = await window.vespera.app.tabMemory(contentsId);
+      return result?.ok && Number.isFinite(result.bytes) && result.bytes >= 0 ? result.bytes : null;
     } catch { return null; }
+  },
+  /** Memory reading plus its honest scope label for the context we run in. */
+  async memoryInfo(view) {
+    const bytes = await this.memoryBytes(view);
+    if (bytes !== null) return { bytes, label: 'app process' };
+    // The hosted preview runs inside the user's browser, so the only real
+    // figure available is that browser's JS heap. Never present it as per-tab.
+    try {
+      const heap = globalThis.performance?.memory?.usedJSHeapSize;
+      if (Number.isFinite(heap) && heap > 0) return { bytes: heap, label: 'browser JS heap' };
+    } catch { /* not exposed by this browser */ }
+    return null;
   },
   async capturePreview(view) {
     const frame = this.inner(view);
+    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
+      const source = frame.contentWindow;
+      const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+      const validImage = (value) => typeof value === 'string'
+        && value.length <= 900000
+        && /^data:image\/(?:jpeg|png);base64,[a-z0-9+/]+=*$/i.test(value);
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          window.removeEventListener('message', onMessage);
+          resolve(validImage(value) ? value : null);
+        };
+        const onMessage = (event) => {
+          if (event.source !== source || event.data?.type !== 'vespera:preview' || event.data.id !== id) return;
+          finish(event.data.image);
+        };
+        const timeout = setTimeout(() => finish(null), 2800);
+        window.addEventListener('message', onMessage);
+        try { source.postMessage({ type: 'vespera:capture-preview', id }, '*'); }
+        catch { finish(null); }
+      });
+    }
     if (frame?.tagName !== 'WEBVIEW' || typeof frame.capturePage !== 'function') return null;
     try {
       const image = await frame.capturePage();
@@ -72,12 +115,12 @@ export const platform = {
     let frame;
     if (this.hasWebview) {
       frame = document.createElement('webview');
-      frame.setAttribute('src', tab.url);
       frame.setAttribute('partition', this.isPrivate ? 'incognito' : 'persist:vespera');
       frame.setAttribute('allowpopups', '');
     } else {
       frame = document.createElement('iframe');
-      frame.src = proxyUrl(tab.url, tab.url);
+      // The app binds load and message handlers before navigateView assigns src.
+      // A fast proxy error can otherwise post its only error message too early.
       // Never combine allow-scripts with allow-same-origin for proxied websites.
       frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads allow-modals');
       frame.setAttribute('referrerpolicy', 'no-referrer');
@@ -150,6 +193,12 @@ export const platform = {
           handlers.onShield?.(data.kind, Math.max(0, Math.min(1000, Number(data.count) || 0)));
         } else if (data.type === 'vespera:download') {
           handlers.onDownload?.(data.url, data.name);
+        } else if (data.type === 'vespera:found' && data.result && typeof data.result === 'object') {
+          const matches = Math.max(0, Math.min(100000, Number(data.result.matches) || 0));
+          const activeMatchOrdinal = Math.max(0, Math.min(matches, Number(data.result.activeMatchOrdinal) || 0));
+          handlers.onFound?.({ matches, activeMatchOrdinal, query: typeof data.result.query === 'string' ? data.result.query.slice(0, 250) : undefined });
+        } else if (data.type === 'vespera:shortcut' && typeof data.action === 'string' && /^[a-z0-9-]{1,32}$/.test(data.action)) {
+          handlers.onShortcut?.(data.action);
         }
       };
       window.addEventListener('message', onMessage, options);
@@ -190,9 +239,25 @@ export const platform = {
       else { view.style.zoom = factor; }
     }
   },
-  find(view, text, opts = {}) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') { if (text) f.findInPage?.(text, opts); else f.stopFindInPage?.('clearSelection'); } },
-  stopFind(view) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') f.stopFindInPage?.('clearSelection'); },
-  print(view) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') f.print?.(); },
+  find(view, text, opts = {}) {
+    const f = this.inner(view);
+    if (f?.tagName === 'WEBVIEW') {
+      if (text) f.findInPage?.(text, opts);
+      else f.stopFindInPage?.('clearSelection');
+    } else if (f?.tagName === 'IFRAME' && f.contentWindow) {
+      try { f.contentWindow.postMessage({ type: 'vespera:find', text: String(text || '').slice(0, 250), forward: opts.forward !== false, findNext: Boolean(opts.findNext) }, '*'); } catch {}
+    }
+  },
+  stopFind(view) {
+    const f = this.inner(view);
+    if (f?.tagName === 'WEBVIEW') f.stopFindInPage?.('clearSelection');
+    else if (f?.tagName === 'IFRAME' && f.contentWindow) { try { f.contentWindow.postMessage({ type: 'vespera:find-clear' }, '*'); } catch {} }
+  },
+  print(view) {
+    const f = this.inner(view);
+    if (f?.tagName === 'WEBVIEW') f.print?.();
+    else if (f?.tagName === 'IFRAME' && f.contentWindow) { try { f.contentWindow.postMessage({ type: 'vespera:print' }, '*'); } catch {} }
+  },
   download(url) { const f = this.inner(viewOrCurrent()); if (f?.tagName === 'WEBVIEW') f.downloadURL?.(url); },
 };
 function viewOrCurrent() { return document.querySelector('.web-frame:not(.hidden)'); }

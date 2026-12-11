@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import {
-  cleanTrackingParams, classifyInput, isThirdParty, buildSearchUrl, isInternal, safeTabUrl,
+  cleanTrackingParams, classifyInput, isThirdParty, buildSearchUrl, encodeSearchQuery, isInternal, safeTabUrl,
 } from '../src/shared/privacy-utils.mjs';
 
 test('tracking params are stripped, normal params kept', () => {
@@ -33,10 +33,13 @@ test('isThirdParty compares registrable domains', () => {
   assert.equal(isThirdParty('https://tracker.io/x.js', 'https://www.example.com/'), true);
 });
 
-test('search url builder defaults to startpage', () => {
+test('search url builder defaults to Startpage and safely encodes malformed Unicode', () => {
   const u = buildSearchUrl('privacy browser');
   assert.ok(u.includes('startpage.com'));
+  assert.ok(u.includes('query=privacy%20browser'));
   assert.ok(u.includes('privacy%20browser'));
+  assert.equal(encodeSearchQuery('\ud800'), '%EF%BF%BD', 'lone UTF-16 surrogates cannot throw during search navigation');
+  assert.ok(buildSearchUrl('bad\udfffquery').includes('bad%EF%BF%BDquery'));
 });
 
 test('isInternal recognizes vespera pages', () => {

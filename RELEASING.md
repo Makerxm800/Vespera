@@ -1,60 +1,64 @@
 # Releasing Vespera
 
-Vespera's GitHub Actions workflow builds native installers for Windows, macOS Intel, macOS Apple silicon, and Ubuntu, then attaches them to a GitHub Release. The workflow is `.github/workflows/release.yml`.
+The release workflow builds native installers for Windows, macOS, and Linux and publishes them on the GitHub Releases page. Preparing a version does not publish it: a build-only manual run leaves the release unpublished until you explicitly provide a `release_tag` in a later Actions run.
 
-## Before a release
+## Prepare a release
 
-1. Update the version in `package.json`, the root entries in `package-lock.json`, and `src-tauri/Cargo.toml` so they agree.
-2. Add the user-facing release notes under a new version heading in `CHANGELOG.md`.
-3. Run `npm test` and review the diff. For renderer changes, also run the UI checks with Playwright Chromium installed.
-4. Merge the release commit to `main` before tagging it.
+1. Set the same version in `package.json`, the root entries in `package-lock.json`, `src-tauri/Cargo.toml`, and the `vespera` package entry in `src-tauri/Cargo.lock`.
+2. Add user-visible changes to `CHANGELOG.md`; update the root README, `docs/index.html` release pill, and in-app release notes when relevant.
+3. Run `npm ci`, `npm test`, and `git diff --check`.
+4. Commit and push the release source to the branch you intend to publish.
 
-The release workflow checks that the tag version matches `package.json` and uses the first release section in `CHANGELOG.md` as the GitHub release notes.
+The project tests and release builds use Node 22. Linux native builds target Ubuntu 24.04; their apt package archives are cached for repeat runs.
 
-## Publish by tag (normal path)
+## Release from the default branch with a tag
 
-Create and push a version tag from the merged release commit:
+For a normal release, merge the prepared commit to the default branch, create the matching version tag, and push the tag:
 
 ```bash
-git switch main
-git pull --ff-only
-git tag vX.Y.Z
-git push origin vX.Y.Z
+git tag v0.2.8
+git push origin v0.2.8
 ```
 
-Pushing a `v*` tag starts the full release workflow. The matrix runs on native hosted runners:
+The `v*` tag starts `.github/workflows/release.yml`. It runs the unit/service tests, builds on native platform runners, and publishes the installers. The current matrix produces:
 
-| Runner | Target | Bundles |
-|---|---|---|
-| `windows-latest` | Windows x64 | MSI and NSIS installer |
-| `macos-15-intel` | macOS Intel x64 | DMG |
-| `macos-15` | macOS Apple silicon ARM64 | DMG |
-| `ubuntu-latest` | Linux x86_64 | DEB and AppImage |
+- **Windows x64:** `Vespera_<version>_x64-setup.exe` and `Vespera_<version>_x64_en-US.msi`
+- **macOS:** `Vespera_<version>_aarch64.dmg` and `Vespera_<version>_x64.dmg`
+- **Ubuntu x86_64:** `Vespera_<version>_amd64.AppImage` and `Vespera_<version>_amd64.deb`
 
-Each job runs `npm ci`, the Node test suite, icon generation, and the Tauri build. The publish job verifies that all four matrix builds succeeded and that all expected installer types are present before creating or updating the release.
+## Publish from a working branch without rebuilding
 
-## Retry or promote existing build artifacts
+The workflow also supports an explicit manual publish. This is useful when a release must be made from a working branch rather than the default branch:
 
-To run the workflow manually, open **Actions → Build and publish Vespera → Run workflow** and select the release branch/ref.
+1. In **Actions → Build and publish Vespera**, select the source branch and run it with both inputs blank. This builds and uploads the platform installers without publishing a release.
+2. After that run succeeds, run the workflow again from the **same branch**. Set `release_tag` to the package version (for example, `v0.2.8`) and `artifact_run_id` to the successful build-only run ID.
+3. The workflow verifies the branch, commit ancestry, all four successful platform jobs, and all four unexpired artifact archives, then publishes those installers for the tested source commit.
 
-- Leave `artifact_run_id` blank to build installers again. If `release_tag` is also blank, this is build-only; installers are saved as workflow artifacts.
-- To publish an already-successful build without rebuilding, set `release_tag` (for example, `v0.2.1`) and `artifact_run_id` to the successful build-only run ID. The workflow verifies that the run came from this release workflow, that its commit is in the selected source history, and that all four unexpired platform artifacts exist before uploading.
+A `release_tag` must match the version in `package.json`. To rebuild an existing tag instead, dispatch the workflow with `release_tag` set and leave `artifact_run_id` blank; the workflow checks out that tag and rebuilds it.
 
-The workflow declares `contents: write` and `actions: read`. Repository or organization Actions policies must allow the workflow token to write repository contents and create releases. If release creation fails with **HTTP 403: Resource not accessible by integration**, check the repository's **Settings → Actions → General → Workflow permissions** and any organization-level policy. As an alternative, add a repository Actions secret named `RELEASE_TOKEN` containing a fine-grained token scoped to this repository with **Contents: read and write**. The workflow uses `GITHUB_TOKEN` to download build artifacts and `RELEASE_TOKEN` only to create or update the release; it falls back to `GITHUB_TOKEN` for publishing if the secret is absent. Never commit or share the token. Do not rebuild the macOS targets solely to retry a release upload if the verified installer artifacts are still available.
+Watch progress under **Actions → Build and publish Vespera**. Repeat builds can reuse the Ubuntu package cache; a cold cache still installs the dependencies normally.
 
-## Code signing
+## Code signing (optional)
 
-Current builds may be unsigned. Signing is optional for packaging but improves publisher verification:
+The builds are currently **unsigned**. Windows SmartScreen checks the Authenticode signature and publisher reputation; macOS Gatekeeper checks signing and notarization. Neither warning is caused by how the app is packaged, so removing files will not fix them. A new Windows signature can still need time to build reputation, so signing helps but cannot guarantee that SmartScreen stops warning immediately.
 
-- **Windows:** configure an Authenticode certificate for Tauri's Windows bundler. Keep the certificate and password in protected repository secrets, never in source control or chat.
-- **macOS:** configure an Apple Developer signing identity and provisioning profile, then notarize the DMG/app with Apple's service.
+- **Windows:** use a trusted code-signing certificate and configure `bundle.windows.signing` in `src-tauri/tauri.conf.json`. Never put the certificate or its password in source control or chat.
+- **macOS:** enroll in Apple Developer and configure `bundle.macOS.signing` in `src-tauri/tauri.conf.json` (identity + provisioning profile), plus notarization through Tauri's bundler options.
 
-Signing does not guarantee that SmartScreen or Gatekeeper warnings disappear immediately; publisher reputation and platform policy also matter.
+### Getting rid of the Windows "Windows protected your PC" screen
+
+That blue SmartScreen window appears because the installer has no trusted signature, not because anything is wrong with the files. It cannot be removed by changing code. The options, from easiest to hardest:
+
+1. **Sign with SignPath Foundation** (free for open-source projects): apply at `signpath.org/foundation`, then add their signing step to `release.yml`.
+2. **Sign with Azure Artifact Signing** (formerly Trusted Signing, a paid monthly service) or a standard/EV code-signing certificate, and set `bundle.windows` signing in `src-tauri/tauri.conf.json`.
+3. **Publish through winget or the Microsoft Store**, which have their own trust paths.
+
+Until the app is signed, people can click **More info**, then **Run anyway**. Updates started from inside Vespera download the installer themselves, so they are not marked as "downloaded from the internet" the way a browser download is.
 
 ## Icons
 
-The app icons are generated by the repository script:
+App icons are generated deterministically (no design tools needed):
 
 ```bash
-npm run icons
+npm run icons   # → src-tauri/icons/icon.{png,ico,icns}, src-tauri/icons/{32,128,256,512}x*.png
 ```

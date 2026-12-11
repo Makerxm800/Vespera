@@ -1,14 +1,15 @@
 /** Private start page — explains what Vespera does and does not retain. */
 import { icon } from '../icons.js';
+import { platform } from '../platform.js';
 
 export function renderPrivate(container, ctx) {
   container.innerHTML = `
     <div class="private-page">
       <div class="private-hero">
         <div class="private-mark">${icon('eyeOff')}</div>
-        <span class="eyebrow">VESPERA PRIVATE WINDOW</span>
-        <h1>You're browsing privately</h1>
-        <p>Vespera won't save your browsing history or synced activity. Private cookies and site data are cleared after the last private window closes.</p>
+        <span class="eyebrow">${platform.isElectron ? 'VESPERA PRIVATE WINDOW' : 'TEMPORARY PREVIEW SESSION'}</span>
+        <h1>${platform.isElectron ? "You're browsing privately" : "You're in a temporary session"}</h1>
+        <p>${platform.isElectron ? "Vespera won't save your browsing history or synced activity. Private cookies and site data are cleared after the last private window closes." : "Vespera won't restore these tabs, save browsing history or settings, or sync activity. This is not your browser's own private window; your browser may still record this preview tab."}</p>
         <button class="btn btn-primary" id="private-new-tab">${icon('plus')} Open a private tab</button>
       </div>
       <div class="private-info-grid">

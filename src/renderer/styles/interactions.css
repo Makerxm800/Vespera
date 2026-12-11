@@ -51,15 +51,6 @@ button:not(:disabled) svg,
   transform: scale(.9);
 }
 
-/* The Vespera mark gets a soft sparkle when its brand area is hovered. */
-.brand .logo-star {
-  transition: transform var(--slow), filter var(--slow);
-}
-.brand:hover .logo-star {
-  transform: rotate(24deg) scale(1.14);
-  filter: drop-shadow(0 0 10px var(--accent-soft));
-}
-
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
@@ -68,8 +59,7 @@ button:not(:disabled) svg,
   button:not(:disabled) svg,
   [role="button"]:not([aria-disabled="true"]) svg,
   [role="menuitem"] svg,
-  .btn svg,
-  .brand .logo-star {
+  .btn svg {
     transition-duration: .01ms !important;
   }
 
@@ -87,8 +77,7 @@ button:not(:disabled) svg,
   }
 
   :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):hover svg,
-  :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):active svg,
-  .brand:hover .logo-star {
+  :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):active svg {
     transform: none;
     filter: none;
   }

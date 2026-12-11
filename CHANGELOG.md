@@ -1,5 +1,96 @@
 # Changelog
 
+## 0.2.12
+
+- New: a short product tour runs the first time Vespera opens and then never returns. It shows the search engine in use, shields, memory saver and the main shortcuts, and Settings has a Product tour button to replay it.
+- Changed: the hosted preview's default-browser row now offers the desktop build instead of a disabled button. A website cannot register itself as the default browser, so the preview says so and links to the installers the desktop app can use.
+- Fixed: links inside Vespera stay inside Vespera. Release and documentation links open in a new Vespera tab instead of leaving the app, and mail or phone links explain that they need another app instead of failing silently.
+- Improved: preview pages load faster. Stylesheets, scripts and images are cached in memory for a few minutes, so revisiting a page or moving between its pages no longer refetches every asset.
+- Improved: the desktop maximize button now uses the squared maximize glyph and swaps to a restore icon while the window is maximized, matching the window behaviour people expect.
+- Fixed: desktop builds compile without warnings, and macOS Intel builds reuse cached Rust dependencies instead of rebuilding them on every release.
+
+## 0.2.11
+
+- New: Settings has a calmer, clearer layout — a floating section index with an active marker, icon chips on each heading, roomier rows, and larger segmented controls and accent swatches.
+- Refreshed: toggle switches are bigger and quieter, with a raised thumb, a soft accent glow when on, a clear hover ring and a press animation instead of the old flat pill.
+- Changed: Startpage is the default search engine again. The hosted preview renders results itself, so its JavaScript challenge no longer blocks searching there.
+- Improved: the tab group editor saves as you go. Type a name and press Enter, tap a colour, and the menu closes with your changes kept — the separate Save button is gone.
+- Fixed: closing a tab group now saves the whole group as one step, so Ctrl+Shift+T restores its name, colour and every tab instead of bringing tabs back one at a time. A toast says how many tabs were closed.
+- Fixed: the hosted preview's window control no longer jumped into fullscreen when maximized. A browser tab has no window to maximize, so that button is gone and F11 remains the one fullscreen shortcut, as in any browser.
+
+## 0.2.10
+
+- New: web search has its own results page. Search engines cannot run their scripts inside Vespera's sandboxed preview, which left address-bar searches on a blank page; Vespera now fetches the results itself and renders readable cards with working links and a "search in your browser" escape hatch.
+- Fixed: searches started from the command palette took a different path from the address bar and could open a blank page. Both now share one route.
+- Fixed: tab hover cards no longer paint above the tab strip or swallow clicks; they dismiss as soon as you click or right-click elsewhere.
+- Changed: DuckDuckGo is the default search engine, Bing was added, and Startpage was removed because its challenge page cannot complete inside the preview. The command palette now shows the engine you actually use.
+- Fixed: the title bar and tab strip are draggable again on Windows, and proxied requests send a desktop browser user agent so sites stop serving mobile layouts.
+- Refreshed: startup copy and the hosted preview's wording are clearer about what the preview can and cannot do.
+
+## 0.2.9
+
+- Fixed: the app no longer crashes a few seconds after launch when the first proxied page loads. The HTML/CSS rewriter used JavaScript-style regex backreferences that the Rust regex engine cannot compile; the resulting panic terminated the browser on every launch.
+- Fixed: preview rewriting again handles `integrity`, `srcset`, `style`, `url()` and `@import` attributes case-insensitively, matching the reference implementation.
+- Fixed: `srcset` and inline `style` attributes are emitted with normal quoting instead of doubled quotes, so responsive images and inline styles survive the rewrite.
+- Fixed: startup log timestamps no longer compute incorrect dates.
+
+## 0.2.8
+
+- Refined: removed the Vespera brand mark beside the horizontal tabs, giving the tab strip more room without changing the website favicons, app icon, or branding elsewhere.
+- Smoother: tab switches and app-page navigation ease in with a subtle fade and lift; hover preview cards glide between tabs and captured screenshots fade in.
+- Accessibility and performance: view motion uses short opacity/transform animations and is disabled for reduced-motion and lite-effects preferences. Preview capture behavior is unchanged.
+
+## 0.2.7
+
+- Fixed: search queries use safe URL encoding, preview queries are bounded, and malformed GitHub responses or rate limits stay inside the search page instead of escaping as failures.
+- Fixed: tab hover previews remain visible while the pointer moves from a tab onto the card; cards can scroll and are clamped to the viewport.
+- Fixed: Tauri iframe and internal tabs now use the existing native memory command. Hover details report approximate Vespera process memory, not per-tab memory.
+- Refreshed: new Vespera title-bar branding, a more polished browser workspace and AI/research-focused home page with a public AI-projects shortcut. No AI provider or paid service is bundled.
+
+## 0.2.6
+
+- Added: in-page Find and Print from the hosted preview's sandboxed website frames.
+- Improved: common browser keyboard shortcuts from focused website pages now return to Vespera's tabs and address bar instead of escaping to the host page.
+- Added: temporary private preview sessions that neither load nor write Vespera profile data, restore tabs, or sync; the UI explains that this does not replace the host browser's private mode.
+- Fixed: preview startup enables the system certificate store on Node versions that support it without breaking the documented Node 20 minimum.
+- Updated: hosted-preview documentation now describes its proxy, host allowlist and browser-engine limitations accurately.
+- Improved: the hosted preview shows working built-in tools instead of unavailable Chrome-extension controls; the desktop extension runtime remains available.
+- Fixed: Shields switches refresh open website frames, and Reader View opens using the most recent website tab in hosted runtimes.
+- Fixed: native account and sync routes now run in the Rust server, and shared browser assets resolve correctly.
+
+
+## 0.2.5
+
+- Fixed: pages and the browser itself no longer freeze or stay blank while a slow site loads. The local server handled one request at a time, and it also served the browser's own interface; it now handles requests in parallel.
+- Faster: pages and searches load compressed (gzip/brotli) and connect with shorter timeouts.
+- New: extensions run in the desktop app. Install a .zip/.crx, an unpacked folder, a Chrome Web Store link or a direct package link. Vespera runs an extension's page scripts and styles with a basic `chrome.*` interface (storage, runtime, i18n). Background pages, toolbar popups and request blocking are not supported yet, and Vespera tells you when an extension only uses those.
+- Fixed: turned-off extensions stay in the list so you can turn them back on.
+- Fixed: Vespera works as the default browser. Links opened from other apps open in a new tab of the running window, or on startup if Vespera was closed. macOS now lists Vespera as a browser choice, and Windows and Linux registration is cleaner.
+
+## 0.2.4
+
+- Fixed: the live web preview no longer opens to a blank panel; imported `.jsx` modules are served with a browser-valid JavaScript MIME type.
+- Improved: GitHub CI and release builds use Ubuntu 24.04, with cached apt package archives to speed repeat Linux dependency installs.
+- Updated: GitHub Actions artifact and cache tooling uses current major versions; project tests and builds run with Node 22.
+
+## 0.2.3
+
+- Improved: browser preview snapshots are captured on demand with safer validation and redaction.
+- Improved: desktop downloads honor the selected folder and save-dialog preferences, with clearer error handling.
+- Improved: native-shell extension messaging, welcome/settings guidance, and migrated settings states.
+- Added: installer artwork and custom NSIS install/uninstall behavior.
+- Added: a standalone Vespera landing page and app-preview flow.
+
+## 0.2.2
+
+- New: a profile button in the toolbar with a menu for your account, sync, a private window and account settings. Turn it off in Settings.
+- New: a "What's new" slideshow after an update, and a "See what's new" button on the Updates page.
+- Faster: only the tab you left open loads at startup, and Memory saver puts tabs you haven't used for a while to sleep (they wake when you click them). Settings has the switch and the timing.
+- Lighter: blur and background animation turn off automatically on slower computers, with a "Reduce visual effects" setting to control it.
+- Fixed: "Check for updates" now recognizes installer files named by the Tauri bundler (for example `Vespera_0.2.2_x64-setup.exe`), so the latest GitHub release downloads and starts correctly.
+- Improved: the Extensions page says plainly that Chrome extensions can't run in this version, hides the install buttons that can't work, and keeps the built-in tools front and center.
+- Improved: installer metadata (publisher, description, copyright) is filled in.
+
 ## 0.2.1
 
 ### Windows and release fixes

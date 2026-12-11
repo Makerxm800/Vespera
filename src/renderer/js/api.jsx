@@ -1,13 +1,17 @@
 /** Vespera API client — talks to the bundled local server (relative /api). */
 
+import { isPreviewPrivate } from './private-window.js';
+
 const TOKEN_KEY = 'vespera.token';
 const USER_KEY = 'vespera.user';
 
-export function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
+export function getToken() { return isPreviewPrivate() ? '' : localStorage.getItem(TOKEN_KEY) || ''; }
 export function getCachedUser() {
+  if (isPreviewPrivate()) return null;
   try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
 }
 export function setSession(token, user) {
+  if (isPreviewPrivate()) return;
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));

@@ -3,8 +3,14 @@ import { icon } from '../icons.js';
 import { state } from '../state.js';
 import * as api from '../api.jsx';
 import { escapeHtml, toast } from '../toasts.js';
+import { isPreviewPrivate } from '../private-window.js';
 
 export function renderAccount(container, ctx) {
+  if (isPreviewPrivate()) {
+    container.innerHTML = `<div class="page page-narrow account-page"><span class="eyebrow">TEMPORARY SESSION</span><h1 class="page-title">Account sign-in is paused</h1><p class="page-sub">Private preview sessions do not load or save account tokens, and cannot sync personal data.</p><button class="btn btn-primary" id="private-account-home">Back to new tab</button></div>`;
+    container.querySelector('#private-account-home').addEventListener('click', () => ctx.navigate('vespera://newtab'));
+    return;
+  }
   return state.user ? renderProfile(container, ctx) : renderAuth(container, ctx);
 }
 

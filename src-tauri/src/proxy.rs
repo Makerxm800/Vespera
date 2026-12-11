@@ -10,7 +10,7 @@ use regex::Regex;
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde_json::{json, Value};
 use std::net::ToSocketAddrs;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 
 /// The bridge script template with the `${config}` placeholder replaced by
@@ -43,15 +43,22 @@ pub struct ProxyEngine {
     ads: FilterEngine,
     annoyances: FilterEngine,
     client: reqwest::blocking::Client,
+    injections: RwLock<Vec<crate::extensions::Injection>>,
 }
 
 impl ProxyEngine {
     pub fn new() -> Self {
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_millis(18000))
+            .connect_timeout(Duration::from_millis(6000))
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(8)
             .redirect(reqwest::redirect::Policy::limited(5))
             .user_agent(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+                // Match the platform the app actually runs on: a Linux UA sent
+                // from a Windows desktop is an obvious bot signal, and search
+                // engines key their challenge pages off exactly that mismatch.
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
             )
             .build()
             .expect("failed to build HTTP client");
@@ -60,7 +67,29 @@ impl ProxyEngine {
             ads: FilterEngine::from_bundled_rules(),
             annoyances: FilterEngine::from_bundled_rules(),
             client,
+            injections: RwLock::new(Vec::new()),
         }
+    }
+
+    /// Replace the extension content scripts injected into pages.
+    pub fn set_injections(&self, injections: Vec<crate::extensions::Injection>) {
+        if let Ok(mut guard) = self.injections.write() {
+            *guard = injections;
+        }
+    }
+
+    /// (head markup, end-of-body markup) for extensions matching a page.
+    fn extension_markup(&self, page_url: &str, origin: &str) -> (String, String) {
+        let mut head = String::new();
+        let mut tail = String::new();
+        if let Ok(guard) = self.injections.read() {
+            for inj in guard.iter().filter(|i| i.applies_to(page_url)) {
+                let (h, t) = crate::extensions::render_injection(inj, origin);
+                head.push_str(&h);
+                tail.push_str(&t);
+            }
+        }
+        (head, tail)
     }
 
     /// Public-address check mirroring publicAddress() in the JS proxy.
@@ -127,7 +156,7 @@ impl ProxyEngine {
         let allowed = Self::allowed_hosts();
         if !allowed.is_empty() && !allowed.iter().any(|h| host == h.as_str() || host.ends_with(&format!(".{h}"))) {
             return Err(format!(
-                "{host} is not reachable from this hosted preview. Open the original site in your browser, or use the desktop app for unrestricted browsing."
+                "{host} can't be reached through Vespera's privacy sandbox. Open the original site in your default browser instead."
             ));
         }
         if std::env::var("VESPERA_PROXY_ALLOW_PRIVATE").as_deref() != Ok("1") {
@@ -152,7 +181,7 @@ impl ProxyEngine {
         headers.insert(
             USER_AGENT,
             HeaderValue::from_static(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
             ),
         );
         headers.insert(
@@ -160,7 +189,6 @@ impl ProxyEngine {
             HeaderValue::from_static("text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8"),
         );
         headers.insert("accept-language", HeaderValue::from_static("en-US,en;q=0.9"));
-        headers.insert("accept-encoding", HeaderValue::from_static("identity"));
         if !sec_gpc.is_empty() {
             headers.insert("sec-gpc", HeaderValue::from_str(sec_gpc).unwrap_or(HeaderValue::from_static("1")));
         }
@@ -239,7 +267,12 @@ impl ProxyEngine {
     fn rewrite_css(&self, css: &str, base: &str, extra: &str, doc: &str, mask: u32, origin: &str) -> String {
         let rewritten = css_url_re()
             .replace_all(css, |caps: &regex::Captures| {
-                let value = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+                let value = caps
+                    .get(1)
+                    .or_else(|| caps.get(2))
+                    .or_else(|| caps.get(3))
+                    .map(|m| m.as_str())
+                    .unwrap_or("");
                 if value.starts_with("data:") || value.starts_with("blob:") || value.starts_with('#') {
                     return caps.get(0).unwrap().as_str().to_string();
                 }
@@ -248,7 +281,11 @@ impl ProxyEngine {
             .to_string();
         css_import_re()
             .replace_all(&rewritten, |caps: &regex::Captures| {
-                let value = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+                let value = caps
+                    .get(1)
+                    .or_else(|| caps.get(2))
+                    .map(|m| m.as_str())
+                    .unwrap_or("");
                 format!("@import \"{}\"", self.proxied(value, base, extra, "stylesheet", doc, mask, origin))
             })
             .to_string()
@@ -267,8 +304,9 @@ impl ProxyEngine {
                 let attrs = integrity_re().replace_all(attrs, "");
                 let attrs = attr_re().replace_all(attrs.as_ref(), |c: &regex::Captures| {
                     let key = c.get(1).unwrap().as_str();
-                    let quote = c.get(2).unwrap().as_str();
-                    let value = c.get(3).unwrap().as_str();
+                    let quoted = c.get(2).unwrap().as_str();
+                    let quote = &quoted[..1];
+                    let value = &quoted[1..quoted.len() - 1];
                     if name.eq_ignore_ascii_case("a") && value.starts_with('#') {
                         return c.get(0).unwrap().as_str().to_string();
                     }
@@ -293,8 +331,8 @@ impl ProxyEngine {
                     )
                 });
                 let attrs = srcset_re().replace_all(attrs.as_ref(), |c: &regex::Captures| {
-                    let quote = c.get(1).unwrap().as_str();
-                    let value = c.get(2).unwrap().as_str();
+                    let quoted = c.get(1).unwrap().as_str();
+                    let value = &quoted[1..quoted.len() - 1];
                     let rewritten = value
                         .split(',')
                         .map(|part| {
@@ -311,7 +349,7 @@ impl ProxyEngine {
                         })
                         .collect::<Vec<_>>()
                         .join(", ");
-                    format!(" srcset=\"{quote}{rewritten}{quote}\"")
+                    format!(" srcset=\"{}\"", esc(&rewritten))
                 });
                 format!("<{name}{attrs}>")
             })
@@ -331,10 +369,10 @@ impl ProxyEngine {
 
         out = inline_style_re()
             .replace_all(&out, |caps: &regex::Captures| {
-                let quote = caps.get(1).unwrap().as_str();
-                let css = caps.get(2).unwrap().as_str();
+                let quoted = caps.get(1).unwrap().as_str();
+                let css = &quoted[1..quoted.len() - 1];
                 format!(
-                    " style=\"{quote}{}{quote}\"",
+                    " style=\"{}\"",
                     esc(&self.rewrite_css(css, page_url, "", page_url, mask, origin))
                 )
             })
@@ -364,11 +402,13 @@ impl ProxyEngine {
             }
         }
 
+        let (ext_head, ext_tail) = self.extension_markup(page_url, origin);
         let head = format!(
-            "<base href=\"{}\">{}{}",
+            "<base href=\"{}\">{}{}{}",
             esc(page_url),
             self.bridge_script(page_url, "", &extra, origin),
-            dark_style
+            dark_style,
+            ext_head
         );
         if let Some(m) = head_tag_re().find(&out) {
             let matched = &out[m.start()..m.end()];
@@ -379,6 +419,7 @@ impl ProxyEngine {
         } else {
             out = format!("<!doctype html><html><head>{head}</head><body>{out}</body></html>");
         }
+        out.push_str(&ext_tail);
         out
     }
 
@@ -550,9 +591,16 @@ fn strip_tags(s: &str) -> String {
 }
 
 fn remove_block_elements(s: &str) -> String {
-    block_remove_re()
-        .replace_all(s, "")
-        .to_string()
+    // The Node pattern `<(name)\b[^>]*>.*?</\1>` closes each block with a
+    // backreference, which the regex crate cannot express — expand it into one
+    // pattern per tag so every closing tag still only matches its own opener.
+    let mut out = s.to_string();
+    for name in BLOCK_REMOVE_TAGS {
+        let re = Regex::new(&format!(r"(?is)<{name}\b[^>]*>.*?</{name}>"))
+            .expect("static block-removal pattern");
+        out = re.replace_all(&out, "").to_string();
+    }
+    out
 }
 
 fn collapse_ws(s: &str) -> String {
@@ -607,17 +655,27 @@ fn tag_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"(?i)<([a-z][\w:-]*)\b([^>]*)>"#).unwrap())
 }
+// The Node reference uses backreferences (`\1`, `\2`) to require matching
+// quotes, but the `regex` crate does not support them — compiling those
+// patterns panics at first use (this crashed every proxied page load). Each
+// pattern below matches both quote styles explicitly instead, keeping the
+// capture groups the callers rely on.
 fn integrity_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"\sintegrity\s*=\s*(["']).*?\1"#).unwrap())
+    RE.get_or_init(|| Regex::new(r#"(?i)\sintegrity\s*=\s*(?:"[^"]*"|'[^']*')"#).unwrap())
 }
 fn attr_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"\s(src|href|poster|action)\s*=\s*(["'])(.*?)\2"#).unwrap())
+    // Group 1 = attribute name, group 2 = the full quoted value (callers strip
+    // the surrounding quotes).
+    RE.get_or_init(|| {
+        Regex::new(r#"(?i)\s(src|href|poster|action)\s*=\s*("[^"]*"|'[^']*')"#).unwrap()
+    })
 }
 fn srcset_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"\ssrcset\s*=\s*(["'])(.*?)\1"#).unwrap())
+    // Group 1 = the full quoted value (callers strip the quotes).
+    RE.get_or_init(|| Regex::new(r#"(?i)\ssrcset\s*=\s*("[^"]*"|'[^']*')"#).unwrap())
 }
 fn style_block_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -625,7 +683,8 @@ fn style_block_re() -> &'static Regex {
 }
 fn inline_style_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"\sstyle\s*=\s*(["'])(.*?)\1"#).unwrap())
+    // Group 1 = the full quoted value (callers strip the quotes).
+    RE.get_or_init(|| Regex::new(r#"(?i)\sstyle\s*=\s*("[^"]*"|'[^']*')"#).unwrap())
 }
 fn head_tag_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -637,11 +696,16 @@ fn html_tag_re() -> &'static Regex {
 }
 fn css_url_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"url\(\s*(["']?)(.*?)\1\s*\)"#).unwrap())
+    // `url("…")`, `url('…')` or a bare `url(…)`: groups 1–3 hold the value,
+    // only one of which is populated per match.
+    RE.get_or_init(|| {
+        Regex::new(r#"(?i)url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s][^"')]*?))\s*\)"#).unwrap()
+    })
 }
 fn css_import_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"@import\s+(["'])(.*?)\1"#).unwrap())
+    // `@import "…"` or `@import '…'`: group 1/2 hold the URL.
+    RE.get_or_init(|| Regex::new(r#"(?i)@import\s+(?:"([^"]*)"|'([^']*)')"#).unwrap())
 }
 fn entity_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -655,13 +719,21 @@ fn block_close_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?i)<(br|/p|/div|/h[1-6]|/li|/blockquote|/section)[^>]*>").unwrap())
 }
-fn block_remove_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?is)<(script|style|nav|header|footer|aside|form|noscript|svg|iframe|button)\b[^>]*>.*?</\1>")
-            .unwrap()
-    })
-}
+/// Element names whose entire `<name>…</name>` block is stripped in reader
+/// view (port of the Node `blockRemoveRe`).
+const BLOCK_REMOVE_TAGS: [&str; 11] = [
+    "script",
+    "style",
+    "nav",
+    "header",
+    "footer",
+    "aside",
+    "form",
+    "noscript",
+    "svg",
+    "iframe",
+    "button",
+];
 fn h1_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?is)<h1\b[^>]*>(.*?)</h1>").unwrap())
@@ -686,3 +758,150 @@ fn body_re() -> &'static Regex {
 // Keep DEFAULT_PREFS referenced even when the proxy defaults change.
 #[allow(dead_code)]
 const _DEFAULT_PREFS_UNUSED: u32 = DEFAULT_PREFS;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every lazy pattern must compile: v0.2.6–v0.2.8 crashed because the
+    /// Node patterns used backreferences (`\1`), which the `regex` crate
+    /// rejects — the first use panicked and, with `panic = "abort"` in the
+    /// release profile, took down the whole app.
+    #[test]
+    fn every_lazy_pattern_compiles() {
+        for re in [
+            base_tag_re(),
+            meta_refresh_re(),
+            tag_re(),
+            integrity_re(),
+            attr_re(),
+            srcset_re(),
+            style_block_re(),
+            inline_style_re(),
+            head_tag_re(),
+            html_tag_re(),
+            css_url_re(),
+            css_import_re(),
+            entity_re(),
+            tag_any_re(),
+            block_close_re(),
+            h1_re(),
+            title_tag_re(),
+            article_re(),
+            main_re(),
+            body_re(),
+        ] {
+            let _ = re.is_match("");
+        }
+        let _ = remove_block_elements("<nav></nav>");
+    }
+
+    #[test]
+    fn integrity_attribute_is_stripped() {
+        assert_eq!(
+            integrity_re()
+                .replace_all(r#" src="a.js" integrity="sha384-abc" crossorigin="anonymous""#, "")
+                .to_string(),
+            r#" src="a.js" crossorigin="anonymous""#
+        );
+        // Case-insensitive, like the Node `/gi` pattern.
+        assert_eq!(
+            integrity_re().replace_all(r#" INTEGRITY='x' data-y="1""#, "").to_string(),
+            r#" data-y="1""#
+        );
+    }
+
+    #[test]
+    fn attr_re_captures_name_and_quoted_value() {
+        for (text, key, value) in [
+            (r#" src="a.png""#, "src", "a.png"),
+            (r#" href="it's.png""#, "href", "it's.png"),
+            (" href='b.png'", "href", "b.png"),
+            (r#" SRC="c.png""#, "SRC", "c.png"),
+        ] {
+            let caps = attr_re().captures(text).expect("attr should match");
+            assert_eq!(caps.get(1).unwrap().as_str(), key);
+            let quoted = caps.get(2).unwrap().as_str();
+            assert_eq!(&quoted[1..quoted.len() - 1], value);
+        }
+        assert!(attr_re().captures(r#" poster='x'"#).is_some());
+        assert!(attr_re().captures(r#" alt="no""#).is_none());
+    }
+
+    #[test]
+    fn rewrite_css_proxies_urls_and_passes_data_through() {
+        let engine = ProxyEngine::new();
+        let base = "https://example.com/style/main.css";
+        let origin = "http://127.0.0.1:4600";
+        let out = engine.rewrite_css(
+            r#"a{background:url("x.png")}b{background:url('y.png')}c{background:url(z.png)}d{background:url(data:image/png;base64,AA)}"#,
+            base,
+            "",
+            base,
+            23,
+            origin,
+        );
+        assert!(
+            out.contains(r#"url("http://127.0.0.1:4600/proxy?url="#),
+            "double-quoted url rewritten: {out}"
+        );
+        assert!(out.contains("y.png"), "single-quoted url rewritten: {out}");
+        assert!(
+            out.contains(r#"url("http://127.0.0.1:4600/proxy?url=https%3A%2F%2Fexample.com%2Fstyle%2Fz.png"#),
+            "bare url rewritten: {out}"
+        );
+        assert!(
+            out.contains("url(data:image/png;base64,AA)"),
+            "data: url untouched: {out}"
+        );
+        let imported = engine.rewrite_css(r#"@import 'd.css';"#, base, "", base, 23, origin);
+        assert!(
+            imported.starts_with(r#"@import "http://127.0.0.1:4600/proxy?url="#),
+            "single-quoted import rewritten: {imported}"
+        );
+    }
+
+    #[test]
+    fn rewrite_html_handles_sri_srcset_and_style_attrs() {
+        let engine = ProxyEngine::new();
+        let origin = "http://127.0.0.1:4600";
+        let html = r##"<script src="a.js" integrity="sha384-abc" crossorigin="anonymous"></script>
+<img src="a.png" srcset="a.png 1x, b.png 2x">
+<div style="background:url('bg.png')" title="it's fine">t</div>
+<a href="#frag">f</a><a href="/next">n</a>"##;
+        let out = engine.rewrite_html(html, "https://example.com/page", false, 23, origin);
+        assert!(!out.contains("integrity="), "SRI stripped: {out}");
+        assert!(
+            out.contains(r#" srcset="http://127.0.0.1:4600/proxy?url="#),
+            "srcset rewritten with normal quoting: {out}"
+        );
+        assert!(
+            !out.contains("srcset=\"\""),
+            "no doubled quotes (v0.2.8 port bug): {out}"
+        );
+        assert!(
+            out.contains("url(&quot;http://127.0.0.1:4600/proxy?"),
+            "inline style url rewritten: {out}"
+        );
+        assert!(out.contains(r##"href="#frag""##), "fragment links untouched: {out}");
+        assert!(
+            out.contains(r#"href="http://127.0.0.1:4600/proxy?url="#),
+            "document links proxied: {out}"
+        );
+        assert!(
+            out.contains(r#"src="http://127.0.0.1:4600/proxy?url="#),
+            "script src proxied: {out}"
+        );
+        assert!(out.contains(r#"title="it's fine""#), "unrelated attrs kept: {out}");
+    }
+
+    #[test]
+    fn block_removal_drops_whole_elements() {
+        assert_eq!(remove_block_elements("<nav>A</nav>B"), "B");
+        assert_eq!(remove_block_elements("<nav><form>x</form></nav>"), "");
+        // No closing tag → kept, like the Node regex.
+        assert_eq!(remove_block_elements("<nav>unclosed"), "<nav>unclosed");
+        assert_eq!(remove_block_elements("plain text"), "plain text");
+        assert_eq!(remove_block_elements("<SCRIPT>a</script>"), "");
+    }
+}
