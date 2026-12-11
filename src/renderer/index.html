@@ -24,8 +24,8 @@
 <body>
   <div id="app">
     <!-- Titlebar + tab strip (horizontal mode) -->
-    <header class="titlebar" id="titlebar">
-      <div class="tabstrip no-drag" id="tabstrip" role="tablist" aria-label="Browser tabs"></div>
+    <header class="titlebar" id="titlebar" data-tauri-drag-region>
+      <div class="tabstrip no-drag" id="tabstrip" role="tablist" aria-label="Browser tabs" data-tauri-drag-region></div>
       <button class="newtab-btn group-create-btn no-drag" id="btn-new-group" title="Create a group for this tab" aria-label="Create tab group">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5h7l2 2H20a1.5 1.5 0 011.5 1.5v7a2 2 0 01-2 2h-14a2 2 0 01-2-2z"/><path d="M15 13v5m-2.5-2.5h5"/></svg>
       </button>
@@ -53,7 +53,7 @@
           </div>
           <input id="omni-input" type="text" spellcheck="false" autocomplete="off"
                  placeholder="Search the web or type a URL" aria-label="Address bar">
-          <span class="engine-tag" id="engine-tag">Startpage</span>
+          <span class="engine-tag" id="engine-tag">DuckDuckGo</span>
           <button class="icon-btn go-btn" id="omni-go" title="Go">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
           </button>
@@ -86,7 +86,7 @@
       </nav>
       <div class="content-col">
         <div class="preview-banner" id="preview-banner">
-          <span class="preview-dot"></span><span id="preview-label">Vespera is running live · Some sites may limit embedded pages</span>
+          <span class="preview-dot"></span><span id="preview-label">Pages load in Vespera's privacy sandbox · Some sites may limit embedded pages</span>
           <button class="text-btn" id="preview-details">Details</button>
           <button class="text-btn hidden" id="open-original">Open original ↗</button>
           <button class="icon-btn soft-close" id="dismiss-preview" title="Dismiss preview notice" aria-label="Dismiss preview notice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>

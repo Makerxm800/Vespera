@@ -65,18 +65,24 @@ export function strictReferrer(fromUrl, toUrl) {
 
 /**
  * Vespera search engines. `{query}` is replaced with the URL-encoded query.
- * Startpage is the default — Google-quality results with zero tracking.
+ *
+ * Proxied pages are served with a `sandbox` CSP, so scripts never run inside a
+ * results page — only engines that render results in plain HTML work here.
+ * DuckDuckGo is the default: it answers a bare server-side fetch with a clean,
+ * script-free results page in well under 100 ms. Startpage was removed because
+ * it always replies to that same fetch with a "Verifying your request" JavaScript
+ * challenge, which the sandbox can never run or satisfy.
  */
 export const SEARCH_ENGINES = {
-  startpage: {
-    id: 'startpage', name: 'Startpage',
-    search: 'https://www.startpage.com/sp/search?query={query}',
-    suggest: null,
-  },
   duckduckgo: {
     id: 'duckduckgo', name: 'DuckDuckGo',
     search: 'https://duckduckgo.com/?q={query}',
     suggest: 'https://duckduckgo.com/ac/?q={query}',
+  },
+  bing: {
+    id: 'bing', name: 'Bing',
+    search: 'https://www.bing.com/search?q={query}',
+    suggest: null,
   },
   brave: {
     id: 'brave', name: 'Brave Search',
@@ -124,9 +130,9 @@ export function encodeSearchQuery(query) {
   return encodeURIComponent(wellFormed);
 }
 
-/** Build a search URL for `query` with the given engine id (default: startpage). */
-export function buildSearchUrl(query, engineId = 'startpage') {
-  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.startpage;
+/** Build a search URL for `query` with the given engine id (default: DuckDuckGo). */
+export function buildSearchUrl(query, engineId = 'duckduckgo') {
+  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.duckduckgo;
   return engine.search.replace('{query}', encodeSearchQuery(query));
 }
 
