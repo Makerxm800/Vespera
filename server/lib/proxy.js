@@ -16,6 +16,38 @@ const { bridgeScript } = require('../../src/shared/guest-bridge');
 const trackerEngine = new FilterEngine(BASE_TRACKERS), adEngine = new FilterEngine(AD_RULES), annoyanceEngine = new FilterEngine(ANNOYANCES);
 const DEFAULT_PREFS = 23;
 const MAX_BYTES = 20 * 1024 * 1024;
+// Repeat navigations were re-downloading every stylesheet, script and image.
+// Keep recent static assets in memory for a few minutes so the preview feels
+// like a browser instead of a fresh fetch each time. Documents stay no-store.
+const ASSET_TYPES = new Set([
+  'text/css', 'text/javascript', 'application/javascript', 'image/png', 'image/jpeg',
+  'image/gif', 'image/webp', 'image/svg+xml', 'image/avif', 'font/woff', 'font/woff2',
+  'application/font-woff', 'application/vnd.ms-fontobject', 'text/plain',
+]);
+const ASSET_TTL_MS = 5 * 60 * 1000;
+const ASSET_CACHE_MAX_ENTRIES = 300;
+const ASSET_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const assetCache = new Map();
+let assetCacheBytes = 0;
+function assetCacheGet(key) {
+  const hit = assetCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > ASSET_TTL_MS) { assetCache.delete(key); assetCacheBytes -= hit.body.length; return null; }
+  // Refresh recency so frequently used assets survive eviction.
+  assetCache.delete(key); assetCache.set(key, hit);
+  return hit;
+}
+function assetCacheSet(key, value) {
+  if (value.body.length > 4 * 1024 * 1024) return;
+  const existing = assetCache.get(key);
+  if (existing) { assetCache.delete(key); assetCacheBytes -= existing.body.length; }
+  assetCache.set(key, value); assetCacheBytes += value.body.length;
+  while (assetCache.size > ASSET_CACHE_MAX_ENTRIES || assetCacheBytes > ASSET_CACHE_MAX_BYTES) {
+    const oldest = assetCache.keys().next().value;
+    assetCacheBytes -= assetCache.get(oldest).body.length;
+    assetCache.delete(oldest);
+  }
+}
 const STRIP_HEADERS = new Set([
   'x-frame-options', 'content-security-policy', 'content-security-policy-report-only',
   'strict-transport-security', 'cross-origin-opener-policy', 'cross-origin-embedder-policy',
@@ -196,13 +228,21 @@ async function handleProxy(req, res, url) {
   const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
   const origin = /^[a-z0-9.\-:\[\]]+$/i.test(req.headers.host || '') ? proto + '://' + req.headers.host : '';
   try {
+    const cacheKey = `${mask}|${dark ? 1 : 0}|${target}`;
+    const cached = assetCacheGet(cacheKey);
+    if (cached) {
+      if (res.destroyed) return;
+      res.writeHead(cached.status, cached.headers);
+      return res.end(cached.body);
+    }
     const result = await fetchRemote(target, 'GET', { 'sec-gpc': (mask & 1) && (mask & 16) ? '1' : '0', dnt: (mask & 1) && (mask & 16) ? '1' : '0' });
     if (res.destroyed) return;
     finalUrl = result.finalUrl;
     const headers = {};
     for (const [k, v] of Object.entries(result.headers)) if (!STRIP_HEADERS.has(k.toLowerCase())) headers[k] = v;
     const type = String(result.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-    headers['cache-control'] = 'no-store';
+    const cacheable = result.status === 200 && ASSET_TYPES.has(type);
+    headers['cache-control'] = cacheable ? 'private, max-age=300' : 'no-store';
     headers['access-control-allow-origin'] = '*';
     headers['cross-origin-resource-policy'] = 'cross-origin';
     headers['content-security-policy'] = "sandbox allow-scripts allow-forms allow-popups allow-downloads allow-modals";
@@ -218,6 +258,7 @@ async function handleProxy(req, res, url) {
     } else if (type === 'text/css') {
       headers['content-type'] = 'text/css; charset=utf-8'; body = rewriteCss(body.toString('utf8'), finalUrl, '&vp=' + mask + (dark ? '&vespera_dark=1' : ''), finalUrl, mask, origin);
     }
+    if (cacheable && body.length) assetCacheSet(cacheKey, { status: result.status, headers, body, at: Date.now() });
     res.writeHead(result.status, headers); res.end(body);
   } catch (err) {
     if (res.destroyed || res.headersSent) return;

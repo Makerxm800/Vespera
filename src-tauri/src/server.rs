@@ -27,7 +27,6 @@ const PORT_SPAN: u16 = 10;
 pub struct ServerHandle {
     pub port: u16,
     pub origin: String,
-    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl ServerHandle {
@@ -364,7 +363,9 @@ pub fn start(
     let version = Arc::new(version);
     let accounts = Arc::clone(&accounts);
     let thread_origin = origin.clone();
-    let thread = std::thread::spawn(move || {
+    // The server lives for the whole app session; the handle is detached so a
+    // dropped ServerHandle never blocks shutdown.
+    let _ = std::thread::spawn(move || {
         for request in server.incoming_requests() {
             let engine = Arc::clone(&engine);
             let extensions = Arc::clone(&extensions);
@@ -461,11 +462,7 @@ pub fn start(
         }
     });
 
-    Ok(ServerHandle {
-        port,
-        origin,
-        thread: Some(thread),
-    })
+    Ok(ServerHandle { port, origin })
 }
 
 #[allow(dead_code)]

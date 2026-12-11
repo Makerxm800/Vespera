@@ -6,9 +6,18 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v0.2.11** — Settings got a cleaner layout and larger modern toggles, tab groups save as you rename them and reopen as a whole group, Startpage is the default search engine again, and the hosted preview no longer slips into fullscreen when you maximize. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
+**v0.2.12** — A short product tour greets you on the first launch and never comes back, preview pages load faster from an in-memory asset cache, every link inside Vespera stays inside Vespera, and the preview's default-browser row now points at the real desktop installers. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
 
 ---
+
+## ✨ What's new in 0.2.12
+
+* **A tour that only happens once** — opening Vespera for the first time shows a compact centred card with your search engine, shields, memory saver and the shortcuts worth knowing. It never reappears on its own, and Settings keeps a Product tour button if you want it again.
+* **Faster previews** — stylesheets, scripts and images are held in memory for a few minutes, so paging through a site or coming back to it stops refetching the same assets.
+* **Links stay in Vespera** — links on Vespera's own pages open in a Vespera tab, including ones that ask for a new window, instead of throwing you out of the app. Mail and phone links say plainly that they need another app.
+* **An honest default-browser row** — the hosted preview cannot become your default browser, so it now offers the desktop download instead of a greyed-out button that never worked.
+* **A familiar maximize button** — the desktop window uses the squared maximize glyph and switches to a restore icon when the window is maximized.
+* **Quieter, quicker builds** — the desktop app compiles without warnings, and macOS Intel releases reuse cached Rust dependencies instead of rebuilding them each time.
 
 ## ✨ What's new in 0.2.11
 
@@ -176,7 +185,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.11**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.12**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app

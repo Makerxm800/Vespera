@@ -127,12 +127,12 @@ export function initTabHover(tabs, getSettings) {
   }
 
   async function fetchMemory(card, tab, token) {
-    const bytes = await platform.memoryBytes(tab.view);
+    const info = await platform.memoryInfo(tab.view);
     if (!current || current.token !== token) return;
     const target = card.querySelector('[data-hover-memory]');
-    if (target) target.textContent = bytes === null
-      ? (platform.isElectron ? 'App memory unavailable' : 'App memory unavailable in web preview')
-      : `~${formatMemory(bytes)} app process`;
+    if (target) target.textContent = !info
+      ? (platform.isElectron ? 'App memory unavailable' : 'Memory unavailable in this browser')
+      : `~${formatMemory(info.bytes)} ${info.label}`;
     reposition();
   }
 

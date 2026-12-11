@@ -37,6 +37,24 @@ async function go(url) { await page.locator('#omni-input').fill(url); await page
 async function menu(act) { await page.locator('#btn-menu').click(); await page.locator(`[data-act="${act}"]`).click(); }
 try {
   await page.goto(base);
+  // Start from a clean first-run state for the tour check, then suppress it for
+  // the rest of the suite (it is a once-per-device dialog by design).
+  await page.evaluate(() => { try { localStorage.removeItem('vespera.tourSeen'); } catch {} });
+  await page.reload();
+  await step('the product tour opens once, shows the search setup and never returns', async () => {
+    const tour = page.locator('dialog.vespera-tour');
+    await tour.waitFor({ state: 'visible' });
+    assert.match(await tour.textContent(), /Vespera tour/);
+    await tour.locator('[data-tour="next"]').click();
+    assert.match(await tour.textContent(), /Search is ready to go/);
+    assert.match(await tour.textContent(), /Search engine\s*Startpage/);
+    await tour.locator('[data-tour="skip"]').click();
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator('dialog.vespera-tour').count(), 0, 'the tour closes on Skip');
+    await page.reload();
+    await page.waitForTimeout(1500);
+    assert.equal(await page.locator('dialog.vespera-tour').count(), 0, 'the tour does not come back after it was seen');
+  });
   await step('startup renders one real tab, live clock, visible window controls and wallpaper', async () => {
     assert.equal(await page.locator('#tabstrip .tab').count(), 1);
     assert.equal(await page.locator('#rail [data-nav="vespera://settings"]').count(), 0, 'Settings is removed from the left rail');
@@ -236,10 +254,12 @@ try {
     assert.ok(navBox.height < 450, 'section navigation hugs its links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser');
-    assert.equal(await page.locator('#set-default-browser').isDisabled(), true);
-    assert.equal(await page.locator('#open-default-browser-settings').isDisabled(), true);
-    assert.match(await page.locator('#default-browser-status').textContent(), /desktop app/i);
-    assert.doesNotMatch(await page.locator('#default-browser-status').textContent(), /now your default/i);
+    assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
+    assert.equal(await page.locator('#open-default-browser-settings').count(), 0);
+    assert.match(await page.locator('#download-desktop').getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases\/latest/);
+    assert.match(await page.locator('.default-browser-row').textContent(), /installed desktop app/i);
+    assert.doesNotMatch(await page.locator('.default-browser-row').textContent(), /now your default/i);
+    assert.equal(await page.locator('#replay-tour').count(), 1, 'the tour can be replayed from Settings');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
@@ -459,7 +479,7 @@ try {
     await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForSelector('.tab-hovercard.has-preview');
     assert.match(await page.locator('.tab-hovercard').textContent(), /Page snapshots are available in the desktop app/);
-    assert.match(await page.locator('.tab-hovercard').textContent(), /memory unavailable in web preview/i);
+    assert.match(await page.locator('.tab-hovercard').textContent(), /(browser JS heap|memory unavailable in this browser)/i);
     await page.mouse.move(700, 400);
 
     await go('vespera://settings#tabs');
@@ -604,6 +624,11 @@ try {
     await menu('updates'); await page.waitForSelector('.updates-page');
     assert.ok((await page.locator('.updates-page').textContent()).includes(appVersion), 'release notes identify the current package version');
     assert.match(await page.locator('.updates-page a[href*="releases"]').first().getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases/);
+    const tabsBefore = await page.locator('#tabstrip .tab').count();
+    await page.locator('.updates-page a[href*="releases"]').first().click();
+    await page.waitForFunction((n) => document.querySelectorAll('#tabstrip .tab').length === n + 1, tabsBefore);
+    assert.ok(page.url().startsWith(base), 'release links open in a Vespera tab instead of leaving the app');
+    await page.keyboard.press('Control+w');
   });
   await step('extensions page stays honest in the preview; updates page gains a working update button', async () => {
     await go('vespera://extensions'); await page.waitForSelector('.extensions-page');

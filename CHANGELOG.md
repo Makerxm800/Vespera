@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.12
+
+- New: a short product tour runs the first time Vespera opens and then never returns. It shows the search engine in use, shields, memory saver and the main shortcuts, and Settings has a Product tour button to replay it.
+- Changed: the hosted preview's default-browser row now offers the desktop build instead of a disabled button. A website cannot register itself as the default browser, so the preview says so and links to the installers the desktop app can use.
+- Fixed: links inside Vespera stay inside Vespera. Release and documentation links open in a new Vespera tab instead of leaving the app, and mail or phone links explain that they need another app instead of failing silently.
+- Improved: preview pages load faster. Stylesheets, scripts and images are cached in memory for a few minutes, so revisiting a page or moving between its pages no longer refetches every asset.
+- Improved: the desktop maximize button now uses the squared maximize glyph and swaps to a restore icon while the window is maximized, matching the window behaviour people expect.
+- Fixed: desktop builds compile without warnings, and macOS Intel builds reuse cached Rust dependencies instead of rebuilding them on every release.
+
 ## 0.2.11
 
 - New: Settings has a calmer, clearer layout — a floating section index with an active marker, icon chips on each heading, roomier rows, and larger segmented controls and accent swatches.

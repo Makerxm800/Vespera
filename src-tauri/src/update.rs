@@ -91,7 +91,7 @@ fn pick_asset(release: &Value) -> Option<(String, String)> {
     None
 }
 
-pub fn check(app: &AppHandle) -> Value {
+pub fn check(_app: &AppHandle) -> Value {
     let current = current_version();
     let client = match reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -127,7 +127,7 @@ pub fn check(app: &AppHandle) -> Value {
     })
 }
 
-pub fn install(app: &AppHandle, release_info: &Value) -> Value {
+pub fn install(_app: &AppHandle, release_info: &Value) -> Value {
     let current = current_version();
     let latest = release_info
         .get("latest")

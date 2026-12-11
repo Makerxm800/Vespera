@@ -57,6 +57,18 @@ export const platform = {
       return result?.ok && Number.isFinite(result.bytes) && result.bytes >= 0 ? result.bytes : null;
     } catch { return null; }
   },
+  /** Memory reading plus its honest scope label for the context we run in. */
+  async memoryInfo(view) {
+    const bytes = await this.memoryBytes(view);
+    if (bytes !== null) return { bytes, label: 'app process' };
+    // The hosted preview runs inside the user's browser, so the only real
+    // figure available is that browser's JS heap. Never present it as per-tab.
+    try {
+      const heap = globalThis.performance?.memory?.usedJSHeapSize;
+      if (Number.isFinite(heap) && heap > 0) return { bytes: heap, label: 'browser JS heap' };
+    } catch { /* not exposed by this browser */ }
+    return null;
+  },
   async capturePreview(view) {
     const frame = this.inner(view);
     if (frame?.tagName === 'IFRAME' && frame.contentWindow) {

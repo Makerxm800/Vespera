@@ -634,7 +634,7 @@ test('settings page renders every section and tab toggles live here', async () =
   assert.ok(developerMode && !developerMode.disabled && !developerMode.checked, 'desktop developer mode is available and remains off by default');
   assert.match(document.querySelector('#extensions').textContent, /compatible third-party extensions/i, 'settings describe the desktop extension runtime');
   const memoryToggle = document.querySelector('[data-setting="tabBehavior.memoryUsageOnHover"]');
-  assert.match(memoryToggle.closest('.setting-row').textContent, /native process.*not a per-tab measurement/i, 'memory wording is explicit about process scope');
+  assert.match(memoryToggle.closest('.setting-row').textContent, /(resident process|native process)[\s\S]*per-tab measurement/i, 'memory wording is explicit about process scope');
   // A tab-behavior switch in Settings changes state (the menu toggle is gone).
   const toggle = document.querySelector('[data-setting="tabBehavior.scrollableTabStrip"]');
   assert.ok(toggle, 'tab behavior toggle exists in Settings');

@@ -59,6 +59,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Reuse the compiled dependency graph across releases. Version-only
+          # changes to Cargo.lock used to invalidate every job and force a full
+          # rebuild (slowest on the Intel macOS runner); cargo still rebuilds any
+          # crate whose sources or features actually changed.
+          add-rust-environment-hash-key: false
 
       - name: Choose Linux package-cache day
         if: runner.os == 'Linux'

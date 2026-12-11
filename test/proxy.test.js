@@ -90,3 +90,43 @@ test('preview proxy still rejects private-network targets without the test-only 
     else process.env.VESPERA_PROXY_ALLOWED_HOSTS = previousAllowed;
   }
 });
+
+test('preview proxy keeps static assets in memory so repeat loads stay fast', async () => {
+  const previousPrivate = process.env.VESPERA_PROXY_ALLOW_PRIVATE;
+  const previousAllowed = process.env.VESPERA_PROXY_ALLOWED_HOSTS;
+  const previousData = process.env.VESPERA_DATA;
+  const tempData = fs.mkdtempSync(path.join(os.tmpdir(), 'vespera-proxy-cache-'));
+  process.env.VESPERA_PROXY_ALLOW_PRIVATE = '1';
+  delete process.env.VESPERA_PROXY_ALLOWED_HOSTS;
+  process.env.VESPERA_DATA = tempData;
+  let hits = 0;
+  const site = http.createServer((req, res) => {
+    hits++;
+    res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+    res.end('body { color: #fff; }');
+  });
+  let app;
+  try {
+    const sitePort = await listen(site);
+    app = await createServer({ port: 0, host: '127.0.0.1' });
+    const target = `http://127.0.0.1:${sitePort}/style.css`;
+    const path = `/proxy?url=${encodeURIComponent(target)}&vt=stylesheet&vp=23`;
+    const first = await fetch(`http://127.0.0.1:${app.port}${path}`);
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get('cache-control') || '', /max-age=300/);
+    await first.text();
+    const second = await fetch(`http://127.0.0.1:${app.port}${path}`);
+    assert.equal(await second.text(), 'body { color: #fff; }');
+    assert.equal(hits, 1, 'a repeat stylesheet request is served from the in-memory asset cache');
+  } finally {
+    if (app) await close(app.server);
+    await close(site);
+    if (previousPrivate === undefined) delete process.env.VESPERA_PROXY_ALLOW_PRIVATE;
+    else process.env.VESPERA_PROXY_ALLOW_PRIVATE = previousPrivate;
+    if (previousAllowed === undefined) delete process.env.VESPERA_PROXY_ALLOWED_HOSTS;
+    else process.env.VESPERA_PROXY_ALLOWED_HOSTS = previousAllowed;
+    if (previousData === undefined) delete process.env.VESPERA_DATA;
+    else process.env.VESPERA_DATA = previousData;
+    fs.rmSync(tempData, { recursive: true, force: true });
+  }
+});

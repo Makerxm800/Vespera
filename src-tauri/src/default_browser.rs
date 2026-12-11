@@ -6,6 +6,7 @@
 use serde_json::json;
 use std::process::Command;
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn exe_path() -> String {
     std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())

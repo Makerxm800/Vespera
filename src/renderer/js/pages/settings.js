@@ -8,6 +8,7 @@ import { confirmAction } from '../dialog.js';
 import { downloadText } from '../downloads.js';
 import { platform } from '../platform.js';
 import { isPreviewPrivate } from '../private-window.js';
+import { showTour } from '../tour.js';
 
 const previewPrivate = isPreviewPrivate();
 
@@ -66,6 +67,12 @@ function loadCustomWallpaperLibrary(refresh = false) {
 
 export function renderSettings(container, ctx) {
   const s = state.settings;
+  // The hosted preview is a website: it cannot register itself as the default
+  // browser, so offer the desktop build instead of a dead-end control.
+  const releasesUrl = 'https://github.com/Makerxm800/Vespera/releases/latest';
+  const defaultBrowserRow = window.vespera
+    ? `<div class="setting-row default-browser-row"><div><div class="s-label">Set Vespera as default browser</div><div class="s-desc">Register Vespera for HTTP and HTTPS links, then confirm it in your operating system. Windows and some Linux desktops require a separate choice; Vespera will not claim to be the default until the OS confirms it.</div><div class="s-desc default-browser-status" id="default-browser-status" role="status" aria-live="polite">Checking desktop registration…</div></div><div class="s-control default-browser-actions"><button class="btn btn-primary" id="set-default-browser">Set Vespera as default browser</button><button class="btn" id="open-default-browser-settings">Open system settings</button></div></div>`
+    : `<div class="setting-row default-browser-row"><div><div class="s-label">Make Vespera your default browser</div><div class="s-desc">Setting a default browser needs the installed desktop app. This preview runs as a website in your current browser, so it cannot register itself with your operating system.</div><div class="s-desc default-browser-status" id="default-browser-status">Download the desktop build for Windows, macOS or Linux, then set it as default from Settings.</div></div><div class="s-control default-browser-actions"><a class="btn btn-primary" id="download-desktop" href="${releasesUrl}">${icon('download')} Download for desktop</a></div></div>`;
   const wallpaperThumbnailUrls = [];
   const hasExtensionRuntime = Boolean(window.vespera?.extensions);
   const extensionSummary = hasExtensionRuntime
@@ -127,7 +134,7 @@ export function renderSettings(container, ctx) {
       ${toggleRow('tabBehavior.tabGroupsEnabled', 'Enable tab groups', 'Show saved group headers and membership. Reorder groups by dragging; right-click a group for actions. Turning this off keeps your groups and restores them when re-enabled.', s.tabBehavior.tabGroupsEnabled)}
       ${selectRow('tabBehavior.tabAudioMode', 'Tab audio controls', 'Show a mute button, a status indicator, or no speaker icon on tabs.', s.tabBehavior.tabAudioMode, [['click-to-mute', 'Click to mute'], ['indicator', 'Indicator only'], ['hidden', 'Hide indicator']])}
       ${selectRow('tabBehavior.tabHoverMode', 'Tab hover details', 'Choose a card, page preview, or simple tooltip.', s.tabBehavior.tabHoverMode, [['card', 'Card'], ['preview', 'Preview'], ['tooltip', 'Tooltip']])}
-      ${toggleRow('tabBehavior.memoryUsageOnHover', 'Show app memory on hover', 'Shows approximate resident memory for Vespera’s native process in the desktop app; it is not a per-tab measurement.', s.tabBehavior.memoryUsageOnHover)}
+      ${toggleRow('tabBehavior.memoryUsageOnHover', 'Show app memory on hover', 'In the desktop app this is Vespera’s resident process memory; in the hosted preview it is your browser’s JavaScript heap. Neither is a per-tab measurement.', s.tabBehavior.memoryUsageOnHover)}
       <div class="setting-row"><div><div class="s-label">Inactive tab appearance</div><div class="s-desc">Choose how strongly background tabs recede behind the current page.</div></div><div class="s-control">${segment('tabBehavior.inactiveTabAppearance', [['balanced', 'Balanced'], ['dimmed', 'Dimmed'], ['minimal', 'Minimal']], s.tabBehavior.inactiveTabAppearance)}</div></div>
     </section>
     <section class="section" id="search"><h2>${icon('search')} Search & home</h2>
@@ -136,7 +143,8 @@ export function renderSettings(container, ctx) {
       <form class="setting-row hidden" id="custom-home-row"><label class="s-label" for="custom-home">Custom homepage URL</label><div class="s-control grow"><input class="input" id="custom-home" placeholder="https://example.com" value="${escapeHtml(s.homepage)}"><button class="btn btn-primary" type="submit">Save</button></div></form>
     </section>
     <section class="section" id="browser"><h2>${icon('globe')} Browser & system</h2>
-      <div class="setting-row default-browser-row"><div><div class="s-label">Set Vespera as default browser</div><div class="s-desc">Register Vespera for HTTP and HTTPS links, then confirm it in your operating system. Windows and some Linux desktops require a separate choice; Vespera will not claim to be the default until the OS confirms it.</div><div class="s-desc default-browser-status" id="default-browser-status" role="status" aria-live="polite">${window.vespera ? 'Checking desktop registration…' : 'Available in the installed desktop app.'}</div></div><div class="s-control default-browser-actions"><button class="btn btn-primary" id="set-default-browser" ${!window.vespera ? 'disabled title="Available in the desktop app"' : ''}>Set Vespera as default browser</button><button class="btn" id="open-default-browser-settings" ${!window.vespera ? 'disabled title="Available in the desktop app"' : ''}>Open system settings</button></div></div>
+      ${defaultBrowserRow}
+      <div class="setting-row"><div><div class="s-label">Product tour</div><div class="s-desc">A short walkthrough of search, tabs, groups and Shields. It opens by itself once on a new device and never interrupts you again.</div></div><div class="s-control"><button class="btn" id="replay-tour">Take the tour</button></div></div>
       ${toggleRow('showProfileButton', 'Show profile button', 'Adds a profile menu to the toolbar for your account, sync and private windows.', s.showProfileButton !== false)}
       ${toggleRow('memorySaver', 'Memory saver', 'Puts tabs you haven’t used for a while to sleep so Vespera stays light. They wake the moment you click them.', s.memorySaver !== false)}
       ${selectRow('memorySaverMinutes', 'Sleep inactive tabs after', 'Used when Memory saver is on.', String(s.memorySaverMinutes || 15), [['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour']])}
@@ -433,7 +441,9 @@ export function renderSettings(container, ctx) {
     } catch (err) { if (defaultStatus?.isConnected) defaultStatus.textContent = err.message || 'Could not check browser registration.'; }
   };
   refreshDefaultBrowserStatus();
-  defaultButton.onclick = async () => {
+  container.querySelector('#download-desktop')?.addEventListener('click', (e) => { e.preventDefault(); ctx.openTab(releasesUrl); });
+  container.querySelector('#replay-tour').onclick = () => showTour();
+  if (defaultButton) defaultButton.onclick = async () => {
     if (!window.vespera?.app?.setDefaultBrowser) return;
     defaultButton.disabled = true;
     try {
@@ -446,7 +456,7 @@ export function renderSettings(container, ctx) {
       ctx.toast(err.message || 'Could not register Vespera with the operating system.', 'error', 6000);
     } finally { if (defaultButton.isConnected) defaultButton.disabled = false; }
   };
-  settingsButton.onclick = async () => {
+  if (settingsButton) settingsButton.onclick = async () => {
     if (!window.vespera?.app?.openDefaultBrowserSettings) return;
     try {
       const result = await window.vespera.app.openDefaultBrowserSettings();

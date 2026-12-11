@@ -29,6 +29,7 @@ import { renderUpdates } from './pages/updates.js';
 import { bridge } from './app-bridge.js';
 import { initProfileMenu } from './profile-menu.js';
 import { maybeShowWhatsNew } from './whats-new.js';
+import { maybeShowTour, showTour, setTourPrivate } from './tour.js';
 import { openPrivateWindow } from './private-window.js';
 
 const PAGE_RENDERERS = {
@@ -52,6 +53,7 @@ let storeDismissed = null;
 const extensionCache = new Map();
 const contentEl = document.getElementById('content');
 const $ = (id) => document.getElementById(id);
+const DESKTOP_RELEASES = 'https://github.com/Makerxm800/Vespera/releases/latest';
 const diagnostics = [];
 function diagnostic(message) { diagnostics.unshift({ at: Date.now(), message: String(message) }); if (diagnostics.length > 100) diagnostics.pop(); }
 function isPreviewSearchRestricted() {
@@ -71,6 +73,7 @@ window.addEventListener('unhandledrejection', (e) => diagnostic(e.reason?.messag
 function navigate(input, opts = {}) {
   const value = String(input?.value ?? input ?? '').trim();
   if (!value) return;
+  if (/^(mailto|tel|sms):/i.test(value)) return toast('Mail and phone links open in another app, and Vespera cannot hand them over yet. Copy the address instead.', 'info', 6500);
   const tab = opts.tab || tabs.active;
   if (!tab) return;
   const target = opts.kind === 'search' ? { kind: 'search', value } : opts.kind === 'url' ? classifyInput(value) : classifyInput(value);
@@ -636,6 +639,45 @@ function wireMiddleClickLinks() {
     else tabs.add(url, { activate: false, besideId: active?.id, groupId: active?.groupId || null, title: link.textContent?.trim() || undefined });
   }, true);
 }
+/** Links inside Vespera's own pages stay in Vespera instead of leaving the app. */
+function wireInAppLinks() {
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    const link = e.target.closest('a[href]');
+    if (!link || !link.closest('#content')) return;
+    // "Open original" is the deliberate escape hatch to the system browser.
+    if (link.id === 'open-original' || link.hasAttribute('download')) return;
+    const raw = link.getAttribute('href') || '';
+    if (!raw || raw.startsWith('#') || /^(javascript|data|blob):/i.test(raw)) return;
+    if (/^(mailto|tel|sms):/i.test(raw)) {
+      e.preventDefault();
+      toast('Mail and phone links open in another app, and Vespera cannot hand them over yet. Copy the address instead.', 'info', 6500);
+      return;
+    }
+    let url;
+    try { url = /^vespera:\/\//i.test(raw) ? raw : new URL(raw, location.href).href; } catch { return; }
+    if (/^vespera:\/\//i.test(url)) {
+      e.preventDefault();
+      navigate(url, { kind: 'internal' });
+      return;
+    }
+    if (!safeTabUrl(url)) { e.preventDefault(); toast('That link cannot be opened in Vespera.', 'info'); return; }
+    e.preventDefault();
+    const active = tabs.active;
+    const beside = { besideId: active?.id, groupId: active?.groupId || null, title: link.textContent?.trim() || undefined };
+    if ((e.ctrlKey || e.metaKey) && state.settings.tabBehavior.middleClickOpensTab !== false) {
+      tabs.add(url, { ...beside, activate: false });
+      return;
+    }
+    // A link that asked for a new window keeps that promise inside Vespera
+    // instead of dumping the reader out of the app.
+    if (link.target === '_blank') {
+      tabs.add(url, { ...beside, activate: true });
+      return;
+    }
+    navigate(url, { kind: 'url' });
+  }, true);
+}
 function wireContextMenus() {
   document.addEventListener('contextmenu', (e) => {
     if (e.target.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
@@ -651,7 +693,8 @@ function openMenu(anchor) {
   const pop = openPopover(anchor, `
     ${item('newtab', 'plus', 'New tab', 'Ctrl+T')}
     ${item('private', 'eyeOff', platform.isElectron ? state.private ? 'Private window' : 'New private window' : 'New temporary preview session', 'Ctrl+Shift+N')}
-    ${!platform.isElectron ? `<button class="menu-item ${installPrompt ? '' : 'hidden'}" data-act="install">${icon('download')} Install Vespera as an app</button>` : ''}
+    ${!platform.isElectron ? item('download-desktop', 'download', 'Download Vespera for desktop') : ''}
+    ${!platform.isElectron ? `<button class="menu-item ${installPrompt ? '' : 'hidden'}" data-act="install">${icon('download')} Install this preview as an app</button>` : ''}
     <div class="menu-sep"></div>
     ${item('history', 'clock', 'History')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('downloads', 'download', 'Downloads')}${item('extensions', 'split', 'Extensions')}
     <div class="menu-sep"></div>
@@ -665,7 +708,7 @@ function openMenu(anchor) {
     ${item('customize', 'palette', 'Customize Vespera')}${item('theme', s.theme === 'dark' ? 'sun' : 'moon', s.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme')}
     ${item('vertical', 'split', (s.tabLayout === 'vertical' ? '✓ ' : '') + 'Vertical tabs')}${item('railhide', 'panel', (s.railHidden && s.tabLayout !== 'vertical' ? '✓ ' : '') + 'Hide sidebar')}${item('bookbar', 'bookmark', (s.showBookmarksBar ? '✓ ' : '') + 'Bookmarks bar')}${item('focus', 'eye', (s.extensions.focusMode ? '✓ ' : '') + 'Focus mode')}
     <div class="menu-sep"></div>
-    ${item('palette', 'keyboard', 'Command palette', 'Ctrl+K')}${item('privacy', 'shield', 'Privacy Hub')}${item('account', 'user', state.user ? 'Account · ' + escapeHtml(state.user.displayName) : 'Sign in / create account')}${item('settings', 'gear', 'Settings')}${item('check-update', 'update', 'Check for updates')}<span class="menu-update-flag hidden" id="menu-update-flag" title="New Vespera version available" aria-label="Update available">${icon('update')}</span>${item('updates', 'sparkle', 'What’s new')}${item('logs', 'flask', 'View logs')}${item('welcome', 'sparkle', 'Welcome & about')}
+    ${item('palette', 'keyboard', 'Command palette', 'Ctrl+K')}${item('privacy', 'shield', 'Privacy Hub')}${item('account', 'user', state.user ? 'Account · ' + escapeHtml(state.user.displayName) : 'Sign in / create account')}${item('settings', 'gear', 'Settings')}${item('check-update', 'update', 'Check for updates')}<span class="menu-update-flag hidden" id="menu-update-flag" title="New Vespera version available" aria-label="Update available">${icon('update')}</span>${item('updates', 'sparkle', 'What’s new')}${item('tour', 'sparkle', 'Product tour')}${item('logs', 'flask', 'View logs')}${item('welcome', 'sparkle', 'Welcome & about')}
   `, { label: 'Toggle Menu', className: 'menu browser-menu' });
   if (!pop) return;
   if (!platform.isElectron && typeof window.open !== 'function') pop.el.querySelector('[data-act="private"]').disabled = true;
@@ -689,6 +732,8 @@ function openMenu(anchor) {
         break;
       }
       case 'tab-settings': navigate('vespera://settings#tabs'); break;
+      case 'download-desktop': tabs.add(DESKTOP_RELEASES); break;
+      case 'tour': showTour(); break;
       case 'install': if (installPrompt) { installPrompt.prompt(); const choice = await installPrompt.userChoice; if (choice.outcome === 'accepted') toast('Vespera is installing as an app.', 'ok'); installPrompt = null; } break;
       case 'private': createPrivateSession(); break;
       case 'history': case 'bookmarks': case 'downloads': case 'extensions': case 'privacy': case 'account': case 'logs': case 'welcome': case 'updates': tabs.add('vespera://' + act); break;
@@ -723,8 +768,21 @@ function wireWindowControls() {
     : platform.isElectron ? 'Desktop · System webview' : 'Live preview';
   const min = $('wc-min'), max = $('wc-max'), close = $('wc-close');
   if (platform.isElectron) {
+    // Windows-style window buttons: a squared maximize glyph that becomes the
+    // overlapping restore glyph once the window is maximized, like Chrome.
+    const MAXIMIZE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1"><rect x="2.4" y="2.4" width="7.2" height="7.2"/></svg>';
+    const RESTORE_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1"><rect x="2.2" y="3.8" width="6" height="6"/><path d="M4.3 3.8V2.2h5.5v5.5H8.2"/></svg>';
+    const paintMaximize = (value) => {
+      const maximized = Boolean(value);
+      max.innerHTML = maximized ? RESTORE_ICON : MAXIMIZE_ICON;
+      max.title = maximized ? 'Restore down' : 'Maximize window';
+      max.setAttribute('aria-label', max.title);
+      max.setAttribute('aria-pressed', String(maximized));
+      max.classList.toggle('is-maximized', maximized);
+    };
+    paintMaximize(false);
     min.onclick = () => platform.minimize(); max.onclick = () => platform.maximize(); close.onclick = () => platform.close();
-    window.vespera.on('window:maximized', (value) => { max.title = value ? 'Restore window' : 'Maximize window'; max.setAttribute('aria-label', max.title); max.classList.toggle('is-maximized', value); });
+    window.vespera.on('window:maximized', paintMaximize);
     return;
   }
   // A browser tab has no operating-system window to maximize, so the button
@@ -756,6 +814,7 @@ function paletteActions() {
     { title: 'New Tab', icon: 'plus', kbd: 'Ctrl+T', run: () => tabs.add('vespera://newtab') },
     { title: 'Close Tab', icon: 'x', kbd: 'Ctrl+W', run: () => tabs.close(tabs.activeId) },
     { title: 'Reopen Closed Tab', icon: 'refresh', kbd: 'Ctrl+Shift+T', run: () => tabs.reopenClosed() || toast('No recently closed tabs.', 'info') },
+    { title: 'Take the Vespera Tour', icon: 'sparkle', run: showTour },
     { title: platform.isElectron ? 'New Private Window' : 'New Temporary Vespera Session', icon: 'eyeOff', kbd: 'Ctrl+Shift+N', run: createPrivateSession },
     ...['settings', 'extensions', 'privacy', 'community', 'history', 'bookmarks', 'downloads', 'logs', 'account', 'welcome', 'updates'].map((page) => ({ title: 'Open ' + (INTERNAL_PAGES['vespera://' + page]?.title || page), icon: INTERNAL_PAGES['vespera://' + page]?.icon || 'sparkle', run: go('vespera://' + page) })),
     { title: 'Customize wallpaper & colors', icon: 'palette', run: go('vespera://settings#appearance') },
@@ -1200,7 +1259,7 @@ function boot() {
   $('find-next').onclick = () => platform.find(tabs.active?.view, $('find-input').value, { forward: true, findNext: true });
   $('find-prev').onclick = () => platform.find(tabs.active?.view, $('find-input').value, { forward: false, findNext: true });
   $('find-close').onclick = closeFind;
-  wireKeyboard(); wireContextMenus(); wireMiddleClickLinks();
+  wireKeyboard(); wireContextMenus(); wireMiddleClickLinks(); wireInAppLinks();
   if (!platform.isElectron) {
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
     window.addEventListener('appinstalled', () => { installPrompt = null; toast('Vespera installed. Launch it from your apps.', 'ok'); });
@@ -1313,6 +1372,8 @@ function boot() {
     });
   }
   updateExtensionActions();
+  setTourPrivate(state.private);
+  if (!state.private) maybeShowTour();
   scheduleUpdateCheck();
   fetch('/api/health').then((r) => r.json()).then((health) => {
     previewRestricted = Boolean(health.previewRestricted);

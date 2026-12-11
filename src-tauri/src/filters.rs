@@ -46,7 +46,6 @@ impl RuleOpts {
 #[derive(Debug, Clone)]
 struct Rule {
     raw: String,
-    is_exception: bool,
     opts: RuleOpts,
     host: Option<String>,
     regex: Regex,
@@ -437,7 +436,6 @@ impl FilterEngine {
             };
             let rule = Rule {
                 raw: line.to_string(),
-                is_exception,
                 opts,
                 host,
                 regex,

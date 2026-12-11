@@ -147,14 +147,6 @@ impl DownloadManager {
         let _ = self.emitter.emit("download:started", record.to_json());
     }
 
-    fn emit_updated(&self, record: &DownloadRecord) {
-        let _ = self.emitter.emit("download:updated", record.to_json());
-    }
-
-    fn emit_done(&self, record: &DownloadRecord) {
-        let _ = self.emitter.emit("download:done", record.to_json());
-    }
-
     pub fn list(&self, is_private: bool) -> Vec<Value> {
         self.records
             .iter()

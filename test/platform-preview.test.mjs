@@ -92,6 +92,7 @@ test('Tauri reports app-process memory for iframe tabs instead of requiring a we
     assert.equal(await platform.memoryBytes(view), 384 * 1024 * 1024);
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], undefined, 'Tauri memory is app-wide and does not take a per-tab id');
+    assert.deepEqual(await platform.memoryInfo(view), { bytes: 384 * 1024 * 1024, label: 'app process' }, 'desktop memory is labelled as the app process');
   } finally {
     if (hadVespera) window.vespera = previousVespera;
     else delete window.vespera;
