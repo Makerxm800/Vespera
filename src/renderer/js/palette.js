@@ -38,7 +38,7 @@ export function openPalette({ actions }) {
     const f = query.trim().toLowerCase();
     const all = [
       ...actions,
-      { id: 'search', title: `Search the web for "${query.trim() || '…'}"`, sub: (SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.duckduckgo).name, icon: 'search', kbd: 'Enter', run: (ctx) => ctx.search(query.trim()) , hiddenWhenEmpty: true },
+      { id: 'search', title: `Search the web for "${query.trim() || '…'}"`, sub: (SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage).name, icon: 'search', kbd: 'Enter', run: (ctx) => ctx.search(query.trim()) , hiddenWhenEmpty: true },
     ];
     return all
       .filter((a) => (!f || (a.title + ' ' + (a.sub || '')).toLowerCase().includes(f)) && !(a.hiddenWhenEmpty && !f))

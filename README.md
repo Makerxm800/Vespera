@@ -6,9 +6,18 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v0.2.10** — web search now has its own results page, so address-bar and command-palette searches return real results instead of a blank tab; tab hover cards no longer block the tab strip, DuckDuckGo is the default engine, and Windows window dragging works again. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
+**v0.2.11** — Settings got a cleaner layout and larger modern toggles, tab groups save as you rename them and reopen as a whole group, Startpage is the default search engine again, and the hosted preview no longer slips into fullscreen when you maximize. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
 
 ---
+
+## ✨ What's new in 0.2.11
+
+* **Settings, rebuilt** — a floating section index with a clear active marker, icon chips on every heading, roomier rows, and bigger segmented controls and colour swatches.
+* **Toggles that feel right** — larger switches with a raised thumb, a soft accent glow when on, a hover ring and a press animation.
+* **Startpage is back as the default** — the hosted preview renders its own results, so Startpage's JavaScript challenge no longer gets in the way.
+* **Groups that save themselves** — rename a group and press Enter, or tap a colour; there is no separate Save button any more.
+* **Closing a group is one step** — it saves the whole group, so Ctrl+Shift+T restores the name, colour and every tab together, and a toast tells you how many tabs were closed.
+* **No surprise fullscreen** — the hosted preview no longer enters fullscreen when you press maximize; F11 is the fullscreen shortcut, just like any browser.
 
 ## ✨ What's new in 0.2.10
 
@@ -167,7 +176,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.10**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.11**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app

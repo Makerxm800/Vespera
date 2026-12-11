@@ -66,14 +66,17 @@ export function strictReferrer(fromUrl, toUrl) {
 /**
  * Vespera search engines. `{query}` is replaced with the URL-encoded query.
  *
- * Proxied pages are served with a `sandbox` CSP, so scripts never run inside a
- * results page — only engines that render results in plain HTML work here.
- * DuckDuckGo is the default: it answers a bare server-side fetch with a clean,
- * script-free results page in well under 100 ms. Startpage was removed because
- * it always replies to that same fetch with a "Verifying your request" JavaScript
- * challenge, which the sandbox can never run or satisfy.
+ * Proxied engine pages cannot run their scripts, so the hosted preview renders
+ * results itself from a plain feed (see `vespera://websearch`). The engine you
+ * pick still decides the address the desktop app opens and the "search in your
+ * browser" link, and Startpage stays the default for the desktop build.
  */
 export const SEARCH_ENGINES = {
+  startpage: {
+    id: 'startpage', name: 'Startpage',
+    search: 'https://www.startpage.com/sp/search?query={query}',
+    suggest: null,
+  },
   duckduckgo: {
     id: 'duckduckgo', name: 'DuckDuckGo',
     search: 'https://duckduckgo.com/?q={query}',
@@ -130,9 +133,9 @@ export function encodeSearchQuery(query) {
   return encodeURIComponent(wellFormed);
 }
 
-/** Build a search URL for `query` with the given engine id (default: DuckDuckGo). */
-export function buildSearchUrl(query, engineId = 'duckduckgo') {
-  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.duckduckgo;
+/** Build a search URL for `query` with the given engine id (default: Startpage). */
+export function buildSearchUrl(query, engineId = 'startpage') {
+  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.startpage;
   return engine.search.replace('{query}', encodeSearchQuery(query));
 }
 

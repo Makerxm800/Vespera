@@ -43,7 +43,8 @@ try {
     assert.equal(await page.locator('#vtabs-foot [data-nav="vespera://settings"]').count(), 0, 'Settings is removed from the vertical sidebar');
     assert.match(await page.locator('.nt-hero h1').textContent(), /Welcome to Vespera/);
     const before = await page.locator('#nt-time').textContent(); await page.waitForTimeout(1200); assert.notEqual(await page.locator('#nt-time').textContent(), before);
-    for (const id of ['wc-min', 'wc-max', 'wc-close']) assert.equal(await page.locator('#' + id).isVisible(), true);
+    for (const id of ['wc-min', 'wc-close']) assert.equal(await page.locator('#' + id).isVisible(), true);
+    assert.equal(await page.locator('#wc-max').count(), 0, 'the hosted preview has no window to maximize, so the control is not offered');
     const image = await page.locator('.nt-wallpaper').evaluate((el) => getComputedStyle(el).backgroundImage.match(/url\("?([^"\)]+)/)?.[1]);
     assert.ok(image); assert.equal((await page.request.get(image)).status(), 200);
   });
@@ -93,7 +94,7 @@ try {
     await page.locator('.menu [data-tab-act="group"]').click();
     await page.waitForSelector('.group-editor-menu');
     await page.locator('[data-group-name]').fill('Starter group');
-    await page.locator('[data-group-save]').click();
+    await page.locator('[data-group-name]').press('Enter');
     assert.equal(await page.locator('#tabstrip .tab.grouped').count(), 1);
     await page.keyboard.press('Control+t');
     assert.equal(await page.locator('#tabstrip .tab').count(), 2);
@@ -120,7 +121,7 @@ try {
     await page.waitForSelector('.group-editor-menu');
     await page.locator('[data-group-name]').fill('Weekend plans');
     await page.locator('[data-group-color-choice="pink"]').click();
-    await page.locator('[data-group-save]').click();
+    await page.locator('[data-group-name]').press('Enter');
     const header = page.locator('.tab-group-header').first();
     await page.waitForFunction(() => document.querySelector('.tab-group-header')?.textContent.includes('Weekend plans'));
     const groupId = await header.getAttribute('data-group-header');
@@ -141,7 +142,7 @@ try {
     await page.locator('.tab-actions-menu [data-action="new-group"]').click();
     await page.waitForSelector('.group-editor-menu');
     await page.locator('[data-group-name]').fill('Reading list');
-    await page.locator('[data-group-save]').click();
+    await page.locator('[data-group-name]').press('Enter');
     const secondHeader = page.locator('.tab-group-header').nth(1);
     const secondGroupId = await secondHeader.getAttribute('data-group-header');
     const targetBox = await secondHeader.boundingBox();
@@ -182,6 +183,34 @@ try {
     await page.locator('[data-group-action="ungroup"]').click();
     assert.equal(await page.locator('.tab-group-header').count(), 0);
     await page.keyboard.press('Control+w'); assert.equal(await page.locator('#tabstrip .tab').count(), 1);
+  });
+  await step('closing a tab group saves it, and reopening restores the whole group', async () => {
+    await page.keyboard.press('Control+t');
+    await page.locator('#tabstrip .tab.active').click({ button: 'right' });
+    await page.locator('.tab-actions-menu [data-action="new-group"]').click();
+    await page.waitForSelector('.group-editor-menu');
+    await page.locator('[data-group-name]').fill('YT Stuff');
+    await page.locator('[data-group-name]').press('Enter');
+    await page.waitForFunction(() => document.querySelector('.tab-group-header')?.textContent.includes('YT Stuff'));
+    const header = page.locator('.tab-group-header').first();
+    const groupId = await header.getAttribute('data-group-header');
+    await header.click({ button: 'right' });
+    await page.locator('[data-group-action="newtab"]').click();
+    await page.waitForFunction((id) => document.querySelectorAll(`#tabstrip [data-id][data-group-id="${id}"]`).length === 2, groupId);
+    const tabsBefore = await page.locator('#tabstrip .tab').count();
+    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).click({ button: 'right' });
+    await page.locator('[data-group-action="close"]').click();
+    assert.equal(await page.locator('.tab-group-header').count(), 0);
+    assert.equal(await page.locator('#tabstrip .tab').count(), tabsBefore - 2);
+    assert.match(await page.locator('.toast').last().textContent(), /Ctrl\+Shift\+T/);
+    await page.keyboard.press('Control+Shift+t');
+    await page.waitForFunction(() => document.querySelector('.tab-group-header')?.textContent.includes('YT Stuff'));
+    const restored = page.locator('.tab-group-header').first();
+    assert.equal((await restored.textContent()).includes('YT Stuff'), true);
+    assert.equal(await page.locator(`#tabstrip [data-id][data-group-id="${await restored.getAttribute('data-group-header')}"]`).count(), 2, 'the whole group reopens, not one tab at a time');
+    await page.locator('.tab-group-header').first().click({ button: 'right' });
+    await page.locator('[data-group-action="close"]').click();
+    assert.equal(await page.locator('#tabstrip .tab').count(), 1, 'closing the reopened group leaves the starting tab');
   });
   await step('private browsing landing page explains what is and is not hidden', async () => {
     await go('vespera://private'); await page.waitForSelector('.private-page');

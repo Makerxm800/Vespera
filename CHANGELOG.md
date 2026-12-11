@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.11
+
+- New: Settings has a calmer, clearer layout — a floating section index with an active marker, icon chips on each heading, roomier rows, and larger segmented controls and accent swatches.
+- Refreshed: toggle switches are bigger and quieter, with a raised thumb, a soft accent glow when on, a clear hover ring and a press animation instead of the old flat pill.
+- Changed: Startpage is the default search engine again. The hosted preview renders results itself, so its JavaScript challenge no longer blocks searching there.
+- Improved: the tab group editor saves as you go. Type a name and press Enter, tap a colour, and the menu closes with your changes kept — the separate Save button is gone.
+- Fixed: closing a tab group now saves the whole group as one step, so Ctrl+Shift+T restores its name, colour and every tab instead of bringing tabs back one at a time. A toast says how many tabs were closed.
+- Fixed: the hosted preview's window control no longer jumped into fullscreen when maximized. A browser tab has no window to maximize, so that button is gone and F11 remains the one fullscreen shortcut, as in any browser.
+
 ## 0.2.10
 
 - New: web search has its own results page. Search engines cannot run their scripts inside Vespera's sandboxed preview, which left address-bar searches on a blank page; Vespera now fetches the results itself and renders readable cards with working links and a "search in your browser" escape hatch.

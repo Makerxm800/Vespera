@@ -56,7 +56,7 @@ const diagnostics = [];
 function diagnostic(message) { diagnostics.unshift({ at: Date.now(), message: String(message) }); if (diagnostics.length > 100) diagnostics.pop(); }
 function isPreviewSearchRestricted() {
   if (!previewRestricted || platform.isElectron) return false;
-  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.duckduckgo;
+  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage;
   let searchHost = '';
   try { searchHost = new URL(engine.search.replace('{query}', 'vespera')).hostname.toLowerCase(); } catch {}
   if (!searchHost) return true;
@@ -709,6 +709,12 @@ function openMenu(anchor) {
     }
   });
 }
+/** F11 is the only fullscreen entry point in the hosted preview, matching a normal browser. */
+function toggleFullscreen() {
+  if (platform.isElectron) { window.vespera.window.toggleFullscreen(); return; }
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  document.documentElement.requestFullscreen().catch(() => toast('Fullscreen is unavailable in this browser tab.', 'info'));
+}
 function wireWindowControls() {
   document.body.classList.add(platform.isElectron ? 'electron' : 'web-preview');
   if (state.private) { document.body.classList.add('private-mode'); $('runtime-status').textContent = 'Private · not saved'; }
@@ -721,15 +727,14 @@ function wireWindowControls() {
     window.vespera.on('window:maximized', (value) => { max.title = value ? 'Restore window' : 'Maximize window'; max.setAttribute('aria-label', max.title); max.classList.toggle('is-maximized', value); });
     return;
   }
+  // A browser tab has no operating-system window to maximize, so the button
+  // that would do that on the desktop is removed here instead of impersonating
+  // fullscreen. F11 stays the one way into fullscreen, exactly like any browser.
+  max.remove();
   min.title = 'Minimize preview to dock';
-  max.title = 'Enter / exit fullscreen';
   close.title = state.private ? 'Hide temporary session (not saved)' : 'Hide preview (tabs are saved)';
   const hide = (description) => { persistSession(); $('app').classList.add('hidden'); $('web-window-dock').classList.remove('hidden'); $('dock-description').textContent = description; $('web-restore').focus(); };
   min.onclick = () => hide('Minimized. Your tabs are still here.');
-  max.onclick = async () => {
-    try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }
-    catch { state.set('extensions.focusMode', !state.settings.extensions.focusMode); toast('Fullscreen is unavailable here. Focus mode toggled instead.', 'info'); }
-  };
   close.onclick = async () => {
     const privateSession = state.private;
     const confirmed = await confirmAction({
@@ -902,41 +907,54 @@ function openGroupEditor(groupId, anchor) {
   const group = tabs.getGroup(groupId);
   if (!group || !anchor) return;
   const colors = TAB_GROUP_COLORS.map((color) => `<button class="group-color-choice" type="button" data-group-color-choice="${color}" data-color="${color}" aria-label="${color}" aria-pressed="${group.color === color}" title="${color}"><i></i></button>`).join('');
-  const pop = openPopover(anchor, `<div class="group-editor">
-    <div class="menu-label">Tab group</div>
-    <label>Group name<input class="input" data-group-name maxlength="40" value="${escapeHtml(group.title)}" aria-label="Group name"></label>
-    <div class="menu-label">Color</div><div class="group-colors">${colors}</div>
-    <button class="btn btn-primary btn-sm" data-group-save>Save group</button>
+  const html = `<div class="group-editor">
+    <input class="input group-editor-name" data-group-name maxlength="40" value="${escapeHtml(group.title)}" placeholder="Group name" aria-label="Group name" spellcheck="false">
+    <div class="group-colors" role="group" aria-label="Group color">${colors}</div>
     <div class="menu-sep"></div>
     <button class="menu-item" data-group-action="newtab">${icon('plus')} New tab in group</button>
     <button class="menu-item" data-group-action="collapse">${icon('split')} ${group.collapsed ? 'Expand group' : 'Collapse group'}</button>
-    <button class="menu-item" data-group-action="ungroup">${icon('x')} Ungroup tabs</button>
-    <button class="menu-item danger" data-group-action="close">${icon('trash')} Close group</button>
-  </div>`, { className: 'menu group-editor-menu', label: 'Tab group options' });
+    <div class="menu-sep"></div>
+    <button class="menu-item danger" data-group-action="close">${icon('x')} Close group</button>
+    <button class="menu-item" data-group-action="ungroup">${icon('panel')} Ungroup tabs</button>
+  </div>`;
+  let nameField = null;
+  const commitName = () => {
+    const input = nameField;
+    if (!input) return;
+    const title = input.value.trim();
+    const current = tabs.getGroup(groupId);
+    if (!current) return;
+    if (title && title !== current.title) { tabs.updateGroup(groupId, { title }); persistSession(); }
+    else if (!title) input.value = current.title;
+  };
+  const pop = openPopover(anchor, html, { className: 'menu group-editor-menu', label: 'Tab group options', onClose: commitName });
   if (!pop) return;
+  const nameInput = pop.el.querySelector('[data-group-name]');
+  nameField = nameInput;
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commitName(); pop.close(); }
+    if (e.key === 'Escape') { e.preventDefault(); pop.close(); }
+  });
   pop.el.addEventListener('click', (e) => {
     const color = e.target.closest('[data-group-color-choice]');
     if (color) {
       pop.el.querySelectorAll('[data-group-color-choice]').forEach((button) => button.setAttribute('aria-pressed', String(button === color)));
+      tabs.updateGroup(groupId, { color: color.dataset.groupColorChoice });
+      persistSession();
       return;
     }
     const action = e.target.closest('[data-group-action]')?.dataset.groupAction;
-    if (e.target.closest('[data-group-save]')) {
-      const selectedColor = pop.el.querySelector('[data-group-color-choice][aria-pressed="true"]')?.dataset.groupColorChoice || group.color;
-      tabs.updateGroup(groupId, { title: pop.el.querySelector('[data-group-name]').value, color: selectedColor });
-      persistSession();
-      pop.close();
-      return;
-    }
     if (!action) return;
+    commitName();
+    const name = tabs.getGroup(groupId)?.title || group.title;
     pop.close();
     if (action === 'newtab') tabs.add('vespera://newtab', { groupId, besideId: tabs.activeId });
     if (action === 'collapse') tabs.toggleGroup(groupId);
     if (action === 'ungroup') tabs.ungroup(groupId);
-    if (action === 'close') tabs.closeGroup(groupId);
-  });
-  pop.el.querySelector('[data-group-name]')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); pop.el.querySelector('[data-group-save]')?.click(); }
+    if (action === 'close') {
+      const closed = tabs.closeGroup(groupId);
+      if (closed) toast(`Closed “${name}” with ${closed} tab${closed === 1 ? '' : 's'} — Ctrl+Shift+T brings the whole group back.`, 'info', 6000);
+    }
   });
 }
 function openTabContextMenu(id, x, y) {
@@ -1052,7 +1070,7 @@ function wireKeyboard() {
     else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
     else if (e.altKey && key === 'home') { e.preventDefault(); navigate(state.settings.homepage); }
     else if (e.key === 'F5') { e.preventDefault(); reload(); }
-    else if (e.key === 'F11') { e.preventDefault(); platform.isElectron ? window.vespera.window.toggleFullscreen() : $('wc-max').click(); }
+    else if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); }
     else if (!field && e.key === '/') { e.preventDefault(); omnibox?.focus(); }
   });
 }
