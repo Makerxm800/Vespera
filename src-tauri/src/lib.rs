@@ -309,13 +309,13 @@ fn tabs_memory() -> Value {
 }
 
 #[tauri::command]
-fn app_update_check(app: AppHandle) -> Value {
-    update::check(&app)
+async fn app_update_check(app: AppHandle) -> Value {
+    update::check(&app).await
 }
 
 #[tauri::command]
-fn app_update_install(app: AppHandle, release_info: Value) -> Value {
-    update::install(&app, &release_info)
+async fn app_update_install(app: AppHandle, release_info: Value) -> Value {
+    update::install(&app, &release_info).await
 }
 
 #[tauri::command]
