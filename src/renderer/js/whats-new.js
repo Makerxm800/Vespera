@@ -5,9 +5,9 @@ import { escapeHtml } from './toasts.js';
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
 export const SLIDES = [
-  { icon: 'split', title: 'More room for your tabs', body: 'The Vespera mark beside the horizontal tabs is gone. Website favicons, the app icon and branding elsewhere in Vespera stay unchanged.' },
-  { icon: 'sparkle', title: 'App pages change more smoothly', body: 'Switching tabs and opening a new app or website view now uses a brief, subtle fade and lift. Reduced-motion and low-effects preferences turn it off.' },
-  { icon: 'image', title: 'Preview cards feel more fluid', body: 'Hover cards glide between tabs and captured page images fade in. Preview capture timing and privacy behavior are unchanged.' },
+  { icon: 'update', title: 'Async streaming updater', body: 'Update checks and downloads now run asynchronously without a 120s timeout cap and validate HTTP status before installing.' },
+  { icon: 'download', title: 'Reliable platform installers', body: 'Windows installers open interactively with arch and .msi fallback, while macOS and Linux open the downloaded package (with +x permissions on .AppImage) without auto-restarting.' },
+  { icon: 'check', title: 'Cleaner temp files & retries', body: 'Installer temp files are cleaned up cleanly and update check timestamps only advance on successful checks so failed checks retry reliably.' },
 ];
 
 export function showWhatsNew({ version = '', slides = SLIDES } = {}) {
