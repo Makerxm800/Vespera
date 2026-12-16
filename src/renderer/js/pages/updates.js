@@ -5,9 +5,9 @@ import { showWhatsNew } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
-  ['More room for horizontal tabs', 'Removed only the Vespera mark beside the horizontal tab strip. Website favicons, the app icon and branding elsewhere remain unchanged.'],
-  ['Smoother tab and page changes', 'Switching tabs and opening a new app or website view uses a short fade and subtle lift. Reduced-motion and low-effects preferences disable the new motion.'],
-  ['More fluid hover previews', 'Preview cards ease between tabs and captured page images fade in. Snapshot capture timing and privacy behavior are unchanged.'],
+  ['Async streaming updater', 'Update checks and downloads now run asynchronously without a 120s timeout cap and validate HTTP status before installing.'],
+  ['Reliable platform installers', 'Spawn and exit handling is safer across platforms, Linux .AppImage files receive +x permissions, and Windows falls back by architecture or to .msi installers.'],
+  ['Temp cleanup and retry-safe checks', 'Downloaded installer temp files are cleaned up and update check timestamps only advance on successful checks so failed checks retry reliably.'],
 ];
 
 function formatDate(value) {
@@ -15,7 +15,7 @@ function formatDate(value) {
 }
 
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '0.2.8';
+  const version = ctx.version?.() || '0.2.13';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">
@@ -38,7 +38,7 @@ export function renderUpdates(container, ctx) {
       </section>
       <section class="card account-card">
         <div class="account-card-head"><h2>Earlier releases</h2></div>
-        <div class="release-links"><a href="${RELEASES}/tag/v0.2.7" target="_blank" rel="noopener noreferrer">v0.2.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.6" target="_blank" rel="noopener noreferrer">v0.2.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.5" target="_blank" rel="noopener noreferrer">v0.2.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.4" target="_blank" rel="noopener noreferrer">v0.2.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.3" target="_blank" rel="noopener noreferrer">v0.2.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.2" target="_blank" rel="noopener noreferrer">v0.2.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.10" target="_blank" rel="noopener noreferrer">v0.1.10 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.9" target="_blank" rel="noopener noreferrer">v0.1.9 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.8" target="_blank" rel="noopener noreferrer">v0.1.8 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
+        <div class="release-links"><a href="${RELEASES}/tag/v0.2.12" target="_blank" rel="noopener noreferrer">v0.2.12 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.4" target="_blank" rel="noopener noreferrer">v0.2.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.3" target="_blank" rel="noopener noreferrer">v0.2.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.2" target="_blank" rel="noopener noreferrer">v0.2.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.10" target="_blank" rel="noopener noreferrer">v0.1.10 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.9" target="_blank" rel="noopener noreferrer">v0.1.9 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.8" target="_blank" rel="noopener noreferrer">v0.1.8 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
       </section>
     </div>`;
   const status = container.querySelector('#update-status');
@@ -87,7 +87,7 @@ export function renderUpdates(container, ctx) {
       const result = await window.vespera.app.installUpdate(release);
       if (result?.ok) {
         setStatus('Installing…', 'chip-ok');
-        detail.innerHTML = `<p class="small muted">${escapeHtml(result.message)} The update finishes in the background; Vespera restarts when it’s done.</p>`;
+        detail.innerHTML = `<p class="small muted">${escapeHtml(result.message)} The Windows installer opens interactively; on macOS and Linux, the downloaded package opens for you to install without auto-restarting.</p>`;
         ctx.toast(`Vespera ${escapeHtml(result.latest || release.latest)} is installing.`, 'ok', 6000);
       } else {
         setStatus('Update failed', 'chip');
