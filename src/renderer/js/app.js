@@ -1154,10 +1154,11 @@ function scheduleUpdateCheck() {
   let checkedAt = 0;
   try { checkedAt = Number(localStorage.getItem(KEY)) || 0; } catch { /* storage errors are reported elsewhere */ }
   if (Date.now() - checkedAt < 12 * 60 * 60 * 1000) return;
-  try { localStorage.setItem(KEY, String(Date.now())); } catch { /* ignore */ }
   window.vespera.app.checkUpdate()
     .then((result) => {
-      if (result?.ok && result.hasUpdate) {
+      if (!result?.ok) return;
+      try { localStorage.setItem(KEY, String(Date.now())); } catch { /* ignore */ }
+      if (result.hasUpdate) {
         toast(`Vespera ${result.latest} is available — open What's new to install it.`, 'info', 8000);
         $('menu-update-flag')?.classList.remove('hidden');
       }
