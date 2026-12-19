@@ -1179,3 +1179,36 @@
 .update-settings-card { padding: 16px 18px; }
 .update-settings-card .row { align-items: center; }
 .update-settings-card b { font-size: 13.5px; }
+
+/* --- v1.0.0 internal pages: private, settings search, extensions order --- */
+.private-page { max-width: 640px; margin: 0 auto; padding: 56px 28px; text-align: center; }
+.private-icon {
+  width: 64px; height: 64px; margin: 0 auto 20px; display: grid; place-items: center;
+  border-radius: 20px; background: #2b2140; color: #d9c8ff; border: 1px solid #4a3670;
+}
+.private-icon svg { width: 30px; height: 30px; }
+.private-page h1 { font-size: 27px; letter-spacing: -.02em; margin-bottom: 10px; }
+.private-page .page-sub { margin-inline: auto; max-width: 480px; }
+.private-points { text-align: left; margin: 26px auto 0; max-width: 480px; display: grid; gap: 10px; }
+.private-points li { display: flex; gap: 10px; align-items: flex-start; color: var(--text-dim); font-size: 13px; line-height: 1.55; list-style: none; }
+.private-points svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--accent); }
+.private-page ul { padding: 0; }
+.settings-search { width: 100%; margin-bottom: 10px; }
+.settings-nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.extensions-page .section > h2 { display: flex; align-items: center; gap: 9px; }
+.page .section { scroll-margin-top: 18px; }
+@media (prefers-reduced-motion: reduce) {
+  .page *, .extension-card, .extension-manager-card { animation: none !important; transition: none !important; }
+}
+
+/* Private page mark + extension control icons: normal sizes, never hero-huge */
+.private-hero { display: grid; justify-items: center; gap: 10px; }
+.private-mark {
+  width: 64px; height: 64px; display: grid; place-items: center;
+  border-radius: 20px; background: #2b2140; color: #d9c8ff; border: 1px solid #4a3670;
+}
+.private-mark svg { width: 30px; height: 30px; }
+.private-hero .eyebrow { margin-top: 6px; }
+.private-info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 30px; text-align: left; }
+.extension-manager-control > span { display: inline-flex; align-items: center; gap: 6px; }
+.extension-manager-control svg { width: 15px; height: 15px; flex: none; }
