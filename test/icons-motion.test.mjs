@@ -35,4 +35,6 @@ test('interaction motion is calm: buttons lift, menu rows and icons do not doubl
   assert.doesNotMatch(css, /:hover svg \{\s*transform:/, 'icons get no second hover transform');
   assert.match(css, /html\[data-effects="lite"\][\s\S]*?transform: none;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  const chrome = read('src/renderer/styles/chrome.css');
+  assert.match(chrome, /html\[data-effects="lite"\] canvas \{ display: none !important; \}/, 'lite effects hide decorative canvas elements');
 });
