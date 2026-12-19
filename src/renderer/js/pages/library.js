@@ -35,7 +35,7 @@ export function renderHistory(container, ctx) {
       </div>`;
     }).join('')}</div>`).join('');
     list.querySelectorAll('[data-visit]').forEach((btn) => {
-      btn.onclick = (e) => { const url = btn.closest('[data-url]').dataset.url; if (e.ctrlKey || e.metaKey) ctx.openTab(url); else ctx.navigate(url); };
+      btn.onclick = () => { ctx.openTab(btn.closest('[data-url]').dataset.url); };
       btn.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); ctx.openTab(btn.closest('[data-url]').dataset.url); } };
     });
     list.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = () => { state.removeHistory(btn.dataset.del); });
