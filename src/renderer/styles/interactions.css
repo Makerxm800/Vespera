@@ -49,7 +49,7 @@ button:not(:disabled) svg,
 /* Lite effects: no lift, no press scale, no icon motion. */
 html[data-effects="lite"] :where(.btn, .icon-btn):not(:disabled):hover,
 html[data-effects="lite"] :where(.btn, .icon-btn):not(:disabled):active {
-  transform: none;
+  transform: none !important;
 }
 
 html[data-effects="lite"] button svg,
@@ -78,7 +78,7 @@ html[data-effects="lite"] .btn svg {
 
   :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):hover,
   :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):active {
-    transform: none;
+    transform: none !important;
     box-shadow: none;
   }
 
