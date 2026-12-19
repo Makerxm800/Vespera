@@ -80,24 +80,19 @@ export function renderSettings(container, ctx) {
     : window.__TAURI_INTERNALS__
       ? 'Shields, Dark Pages, Reader View and Focus Mode are built in. This desktop build does not expose extension management.'
       : 'Built-in tools are available in this preview. Third-party extension installation requires the desktop app.';
-  const developerModeDescription = !hasExtensionRuntime
-    ? (window.__TAURI_INTERNALS__
-      ? 'Unavailable in this desktop build; extension management requires a supported desktop runtime.'
-      : 'Unavailable in the hosted web preview. Third-party extension loading requires the desktop app.')
-    : state.private
-      ? 'Developer mode is unavailable in private windows.'
-      : 'Load compatible unpacked extensions from this device. Vespera shows a permission review; this local setting is never synced.';
   const sections = [
-    ['appearance', 'palette', 'Appearance'], ['tabs', 'split', 'Tabs & groups'],
-    ['search', 'search', 'Search & home'], ['browser', 'globe', 'Browser'],
-    ['privacy', 'shield', 'Privacy'], ['extensions', 'puzzle', 'Extensions'],
-    ['downloads', 'download', 'Downloads'], ['updates', 'update', 'Updates'], ['account', 'user', 'Account'], ['about', 'info', 'About Vespera'],
+    ['account', 'user', 'You & sync'], ['appearance', 'palette', 'Appearance'],
+    ['tabs', 'split', 'Tabs & groups'], ['search', 'search', 'Search & home'],
+    ['privacy', 'shield', 'Privacy & Shields'], ['extensions', 'puzzle', 'Extensions'],
+    ['downloads', 'download', 'Downloads'], ['browser', 'globe', 'System & performance'],
+    ['about', 'info', 'About & updates'],
   ];
   container.innerHTML = `<div class="page settings-page settings-layout">
     <header class="settings-heading"><div><span class="eyebrow">YOUR BROWSER, YOUR WAY</span><h1 class="page-title">Settings</h1><p class="page-sub">${previewPrivate ? 'Changes apply only to this temporary preview session and disappear when it closes.' : 'Make Vespera feel right for you. Changes apply immediately and stay on this device.'}</p></div><span class="chip chip-ok">${previewPrivate ? icon('eyeOff') + ' Temporary session' : icon('check') + ' Saved on this device'}</span></header>
     <div class="settings-workspace">
       <nav class="settings-nav" aria-label="Settings sections">
         <div class="settings-nav-label">Settings</div>
+        <input class="input settings-search" id="settings-search" type="search" placeholder="Search settings…" aria-label="Search settings">
         ${sections.map(([id, symbol, label], index) => `<a href="#${id}" data-section="${id}" class="${index === 0 ? 'active' : ''}" ${index === 0 ? 'aria-current="location"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('')}
       </nav>
       <div class="settings-content">
@@ -120,8 +115,6 @@ export function renderSettings(container, ctx) {
       <div id="wp-editor-slot"></div>
       <div class="setting-row"><div><div class="s-label">Density</div><div class="s-desc">Make a little more room for your pages.</div></div><div class="s-control">${segment('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']], s.density)}</div></div>
       ${toggleRow('showBookmarksBar', 'Show bookmarks bar', 'Your saved pages, always one click away.', s.showBookmarksBar)}
-      ${toggleRow('clockSeconds', 'Show seconds on the home clock', 'Updates live using your device’s local time.', s.clockSeconds)}
-      ${toggleRow('clock24', 'Use 24-hour time', 'For example, 18:30 instead of 6:30 PM.', s.clock24)}
     </section>
     <section class="section" id="tabs"><h2>${icon('split')} Tabs &amp; groups</h2>
       <p class="settings-section-sub">Choose how tabs open, behave and share space. These preferences apply immediately to both the horizontal strip and vertical sidebar.</p>
@@ -134,52 +127,105 @@ export function renderSettings(container, ctx) {
       ${toggleRow('tabBehavior.tabGroupsEnabled', 'Enable tab groups', 'Show saved group headers and membership. Reorder groups by dragging; right-click a group for actions. Turning this off keeps your groups and restores them when re-enabled.', s.tabBehavior.tabGroupsEnabled)}
       ${selectRow('tabBehavior.tabAudioMode', 'Tab audio controls', 'Show a mute button, a status indicator, or no speaker icon on tabs.', s.tabBehavior.tabAudioMode, [['click-to-mute', 'Click to mute'], ['indicator', 'Indicator only'], ['hidden', 'Hide indicator']])}
       ${selectRow('tabBehavior.tabHoverMode', 'Tab hover details', 'Choose a card, page preview, or simple tooltip.', s.tabBehavior.tabHoverMode, [['card', 'Card'], ['preview', 'Preview'], ['tooltip', 'Tooltip']])}
-      ${toggleRow('tabBehavior.memoryUsageOnHover', 'Show app memory on hover', 'In the desktop app this is Vespera’s resident process memory; in the hosted preview it is your browser’s JavaScript heap. Neither is a per-tab measurement.', s.tabBehavior.memoryUsageOnHover)}
       <div class="setting-row"><div><div class="s-label">Inactive tab appearance</div><div class="s-desc">Choose how strongly background tabs recede behind the current page.</div></div><div class="s-control">${segment('tabBehavior.inactiveTabAppearance', [['balanced', 'Balanced'], ['dimmed', 'Dimmed'], ['minimal', 'Minimal']], s.tabBehavior.inactiveTabAppearance)}</div></div>
     </section>
     <section class="section" id="search"><h2>${icon('search')} Search & home</h2>
       <div class="setting-row"><div><div class="s-label">Default search engine</div><div class="s-desc">Used by the address bar and home search.${ctx.previewRestricted() ? ' This hosted preview searches public GitHub repositories.' : ''}</div></div><div class="s-control"><select class="select" id="sel-engine" aria-label="Default search engine">${Object.values(SEARCH_ENGINES).map((e) => `<option value="${e.id}" ${s.searchEngine === e.id ? 'selected' : ''}>${e.name}</option>`).join('')}</select></div></div>
       <div class="setting-row"><div><div class="s-label">Homepage</div><div class="s-desc">Where the Home button takes you.</div></div><div class="s-control"><select class="select" id="sel-homepage" aria-label="Homepage">${[['vespera://newtab', 'Vespera home'], ['vespera://welcome', 'Welcome to Vespera'], ['vespera://privacy', 'Privacy Hub']].map(([v, label]) => `<option value="${v}" ${s.homepage === v ? 'selected' : ''}>${label}</option>`).join('')}${!['vespera://newtab', 'vespera://welcome', 'vespera://privacy'].includes(s.homepage) ? `<option value="${escapeHtml(s.homepage)}" selected>Custom website</option>` : ''}<option value="custom">Custom website…</option></select></div></div>
       <form class="setting-row hidden" id="custom-home-row"><label class="s-label" for="custom-home">Custom homepage URL</label><div class="s-control grow"><input class="input" id="custom-home" placeholder="https://example.com" value="${escapeHtml(s.homepage)}"><button class="btn btn-primary" type="submit">Save</button></div></form>
+      ${toggleRow('clockSeconds', 'Show seconds on the home clock', 'The clock on your home page updates live using your device’s local time.', s.clockSeconds)}
+      ${toggleRow('clock24', 'Use 24-hour time on the home clock', 'For example, 18:30 instead of 6:30 PM.', s.clock24)}
     </section>
-    <section class="section" id="browser"><h2>${icon('globe')} Browser & system</h2>
+    <section class="section" id="browser"><h2>${icon('globe')} System & performance</h2>
       ${defaultBrowserRow}
-      <div class="setting-row"><div><div class="s-label">Product tour</div><div class="s-desc">A short walkthrough of search, tabs, groups and Shields. It opens by itself once on a new device and never interrupts you again.</div></div><div class="s-control"><button class="btn" id="replay-tour">Take the tour</button></div></div>
-      ${toggleRow('showProfileButton', 'Show profile button', 'Adds a profile menu to the toolbar for your account, sync and private windows.', s.showProfileButton !== false)}
       ${toggleRow('memorySaver', 'Memory saver', 'Puts tabs you haven’t used for a while to sleep so Vespera stays light. They wake the moment you click them.', s.memorySaver !== false)}
       ${selectRow('memorySaverMinutes', 'Sleep inactive tabs after', 'Used when Memory saver is on.', String(s.memorySaverMinutes || 15), [['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour']])}
+      ${toggleRow('tabBehavior.memoryUsageOnHover', 'Show app memory in tab hover', 'Shows Vespera’s memory use when you hover a tab. In the desktop app this is Vespera’s resident process memory; in the hosted preview it is your browser’s JavaScript heap. Neither is a per-tab measurement.', s.tabBehavior.memoryUsageOnHover)}
       ${selectRow('reduceEffects', 'Reduce visual effects', 'Turns off blur and background animation. Automatic does this on slower computers.', s.reduceEffects || 'auto', [['auto', 'Automatic'], ['on', 'Always'], ['off', 'Never']])}
+      <div class="setting-row"><div><div class="s-label">Reset settings</div><div class="s-desc">Restore appearance, tabs, search, Shields and download preferences to defaults. Bookmarks, history and your account stay.</div></div><button class="btn btn-danger" id="reset-settings">Reset settings…</button></div>
     </section>
     <section class="section" id="privacy"><h2>${icon('shield')} Privacy & Shields</h2>
-      ${toggleRow('shields.enabled', 'Shields master switch', 'Enable your configured protections. Turn off to troubleshoot a website.', s.shields.enabled)}
+      ${toggleRow('shields.enabled', 'Shields protection', 'Master switch for the protections below. Turn off to troubleshoot a website; your choices are kept.', s.shields.enabled)}
+      <div class="setting-row"><div><div class="s-label">Trackers and ads blocking mode</div><div class="s-desc">Standard blocks third-party trackers and ads. Aggressive also blocks first-party ad/tracker patterns and can break some sites.</div></div><div class="s-control"><select class="select" id="sel-shield-mode" aria-label="Trackers and ads blocking mode"><option value="standard" ${s.shields.mode !== 'aggressive' ? 'selected' : ''}>Standard</option><option value="aggressive" ${s.shields.mode === 'aggressive' ? 'selected' : ''}>Aggressive</option></select></div></div>
+      <div class="setting-row"><div><div class="s-label">Cookie blocking</div><div class="s-desc">Block third-party cookies by default, block all cookies, or allow all.</div></div><div class="s-control"><select class="select" id="sel-shield-cookies" aria-label="Cookie blocking"><option value="third-party" ${s.shields.cookies === 'third-party' ? 'selected' : ''}>Block third-party</option><option value="all" ${s.shields.cookies === 'all' ? 'selected' : ''}>Block all</option><option value="off" ${s.shields.cookies === 'off' ? 'selected' : ''}>Allow all</option></select></div></div>
       ${toggleRow('shields.blockTrackers', 'Block trackers', 'Known tracking and telemetry endpoints.', s.shields.blockTrackers)}
       ${toggleRow('shields.blockAds', 'Block ads', 'Advertising networks and ad-serving patterns.', s.shields.blockAds)}
       ${toggleRow('shields.blockAnnoyances', 'Block annoyances', 'Hide bundled cosmetic rules for cookie prompts and popups.', s.shields.blockAnnoyances)}
       ${toggleRow('shields.cleanLinks', 'Clean tracking links', 'Remove utm_*, fbclid, gclid and similar parameters.', s.shields.cleanLinks)}
       ${toggleRow('shields.httpsOnly', 'HTTPS-only upgrades', 'Try secure connections first. Some HTTP-only sites may not load.', s.shields.httpsOnly)}
       ${toggleRow('shields.gpc', 'Global Privacy Control', 'Send Sec-GPC and DNT headers. Sites may choose whether to honor them.', s.shields.gpc)}
-      <p class="settings-section-sub">Vespera does not currently spoof or randomize browser fingerprinting signals. Blocking known scripts is not the same as hiding a browser fingerprint.</p>
+      ${toggleRow('shields.fingerprinting', 'Fingerprinting protection', 'Adds noise to canvas reads and reduces hardware/language signals sites can use to identify you.', s.shields.fingerprinting)}
+      ${toggleRow('shields.blockScripts', 'Block scripts', 'Stops JavaScript on websites. Many sites will break; use per-site Shields to allow a site.', s.shields.blockScripts)}
+      ${toggleRow('shields.blockAutoplay', 'Block autoplay', 'Media needs a click or tap before it plays with sound.', s.shields.blockAutoplay)}
+      ${toggleRow('shields.blockSocial', 'Block social embeds', 'Blocks Facebook, X, LinkedIn, Instagram and similar embedded widgets/trackers.', s.shields.blockSocial)}
+      <div class="setting-row"><div><div class="s-label">Filter lists</div><div class="s-desc" id="filter-list-status">Bundled Vespera rules are always on. Download EasyList, EasyPrivacy and Fanboy Annoyances for wider coverage.</div></div><button class="btn" id="btn-update-filters" ${!window.vespera?.shields ? 'disabled title="Available in the desktop app"' : ''}>Update filter lists</button></div>
+      <div class="setting-row"><div><div class="s-label">Custom filters</div><div class="s-desc">Your own rules, one per line (uBlock/Adblock syntax, e.g. <code>||ads.example.com^</code> or <code>example.com##.banner</code>). The Shields element picker adds rules here.</div></div></div>
+      <textarea class="input" id="custom-filters" rows="4" spellcheck="false" placeholder="||tracker.example.com^" aria-label="Custom filter rules">${escapeHtml(s.shields.customFilters || '')}</textarea>
       <div class="setting-row"><div><div class="s-label">Per-site exceptions</div><div class="s-desc">${allowlistSummary()}</div></div><button class="btn" id="btn-clear-allowlist">Clear exceptions</button></div>
       <div class="setting-row"><div><div class="s-label">Site permissions</div><div class="s-desc" id="site-permissions-label">${window.vespera?.permissions ? 'Camera, microphone, location and notification choices you asked Vespera to remember.' : 'Available in the desktop app.'}</div></div><button class="btn" id="btn-reset-permissions" disabled>Reset choices</button></div>
       <div class="setting-row"><div><div class="s-label">Browsing history</div><div class="s-desc">Private windows never save history. Normal history can be synced to your account.</div></div><button class="btn btn-danger" id="btn-clear-history">${icon('trash')} Clear history</button></div>
     </section>
-    <section class="section" id="extensions"><h2>${icon('split')} Extensions</h2><p class="settings-section-sub">${extensionSummary}</p><div class="setting-row"><div><div class="s-label">Your included tools</div><div class="s-desc">No account or store needed for the built-ins.</div></div><button class="btn" id="settings-extensions">Manage extensions ${icon('external')}</button></div>
-      ${toggleRow('extensions.developerMode', 'Developer mode', developerModeDescription, hasExtensionRuntime && s.extensions.developerMode, !hasExtensionRuntime || state.private)}
+    <section class="section" id="extensions"><h2>${icon('puzzle')} Extensions</h2><p class="settings-section-sub">${extensionSummary}</p><div class="setting-row"><div><div class="s-label">Your included tools</div><div class="s-desc">No account or store needed for the built-ins.</div></div><button class="btn" id="settings-extensions">Manage extensions ${icon('external')}</button></div>
+      <div class="setting-row"><div><div class="s-label">Developer mode</div><div class="s-desc">${hasExtensionRuntime ? 'Controlled on the Extensions page, next to Load unpacked, so every install control lives in one place. It is never synced.' : 'Unavailable here: third-party extension loading requires the desktop app.'}</div></div><button class="btn" data-open-extensions>Open Extensions</button></div>
       ${hasExtensionRuntime ? `<div class="setting-row"><div><div class="s-label">Pinned extensions</div><div class="s-desc" id="pinned-count-label">${(s.extensions.pinnedIds || []).length} pinned to the toolbar.</div></div><button class="btn" id="settings-pinned">Manage pinned</button></div>` : ''}</section>
     <section class="section" id="downloads"><h2>${icon('download')} Downloads</h2>
       ${toggleRow('askDownloadLocation', 'Ask where to save each file', window.vespera ? 'Open a save dialog for each desktop download. When off, use the selected folder or your system Downloads folder.' : 'The live preview uses your browser’s own download settings; change them in your browser.', s.askDownloadLocation !== false, !window.vespera)}
       <div class="setting-row"><div><div class="s-label">Download folder</div><div class="s-desc" id="download-folder-label">${escapeHtml(s.downloadPath || 'System Downloads folder')}</div></div><button class="btn" id="choose-download-folder" ${!window.vespera ? 'disabled title="Available in the desktop app"' : ''}>Choose folder</button></div>
       <div class="setting-row"><div><div class="s-label">Downloaded files</div><div class="s-desc">${window.vespera ? 'See progress, open files, or reveal them in your file manager.' : 'Files are saved by the browser running this preview.'}</div></div><button class="btn" id="settings-downloads">Open downloads</button></div>
     </section>
-    <section class="section" id="updates"><h2>${icon('update')} Updates</h2><p class="settings-section-sub">Check for newer Vespera builds and install them right from the browser.</p><div class="card update-settings-card"><div class="row" style="gap:10px;flex-wrap:wrap"><div class="grow"><b>Vespera ${escapeHtml(ctx.version() || '0.2.8')}</b><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div><div id="update-settings-detail"></div></div></section>
-    <section class="section" id="account"><h2>${icon('user')} Account & sync</h2><div class="setting-row"><div><div class="s-label">${state.user ? escapeHtml(state.user.displayName) : 'Not signed in'}</div><div class="s-desc">Sync settings, bookmarks and history with your Vespera service.</div></div><button class="btn btn-primary" id="btn-account">${state.user ? 'Manage account' : 'Sign in'}</button></div>
+    <section class="section" id="account"><h2>${icon('user')} You &amp; sync</h2><div class="setting-row"><div><div class="s-label">${state.user ? escapeHtml(state.user.displayName) : 'Not signed in'}</div><div class="s-desc">Sync settings, bookmarks and history with your Vespera service.</div></div><button class="btn btn-primary" id="btn-account">${state.user ? 'Manage account' : 'Sign in'}</button></div>
+      ${toggleRow('showProfileButton', 'Show profile button in toolbar', 'Adds a profile menu to the toolbar for your account, sync and private windows.', s.showProfileButton !== false)}
       <div class="setting-row"><div><div class="s-label">Download a local backup</div><div class="s-desc">Export settings, bookmarks and browsing history as a JSON file. Passwords, session tokens and sign-in credentials are never included.</div></div><button class="btn" id="download-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('download')} Save backup</button></div></section>
-    <section class="section" id="about"><h2>${icon('info')} About Vespera</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version ${escapeHtml(ctx.version() || '0.2.8')} · ${platform.hasWebview ? 'Chromium desktop' : window.vespera ? 'System webview desktop' : 'Web preview'} · MIT licensed</div></div><div class="s-control"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button></div></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced.</p></div></section>
+    <section class="section" id="about"><h2>${icon('info')} About & updates</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version <span id="about-version">${escapeHtml(ctx.version() || '1.0.0')}</span> · ${platform.hasWebview ? 'Chromium desktop' : window.vespera ? 'System webview desktop' : 'Web preview'} · MIT licensed</div><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><div class="s-control"><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div></div><div id="update-settings-detail"></div><div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button><button class="btn btn-sm" id="replay-tour-2">Product tour</button></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced.</p></div>
+</section>
+      <div class="empty settings-search-empty hidden" id="settings-search-empty" role="status">${icon('search')}<div><b>No settings match your search.</b><p class="small muted">Try a shorter word, like “theme”, “cookies” or “downloads”.</p><button class="btn" id="settings-search-clear" type="button">Clear search</button></div></div>
       </div>
     </div>
   </div>`;
   const nav = container.querySelector('.settings-nav');
   const navLinks = [...container.querySelectorAll('.settings-nav [data-section]')];
+  // Browser order: You, Appearance, Tabs, Search, Privacy, Extensions,
+  // Downloads, System, About & updates at the bottom.
+  const contentEl = container.querySelector('.settings-content');
+  for (const [id] of sections) { const el = contentEl.querySelector('#' + id); if (el) contentEl.appendChild(el); }
+  const settingsSearch = container.querySelector('#settings-search');
+  const settingsSearchEmpty = container.querySelector('#settings-search-empty');
+  const applySettingsSearch = () => {
+    const q = settingsSearch.value.trim().toLowerCase();
+    let visible = 0;
+    for (const section of contentEl.querySelectorAll('.section')) {
+      const headingHit = Boolean(q) && section.querySelector('h2')?.textContent.toLowerCase().includes(q);
+      let any = !q || headingHit;
+      section.querySelectorAll('.setting-row, .toggle-row, .select-row').forEach((row) => {
+        const hit = !q || headingHit || row.textContent.toLowerCase().includes(q);
+        row.classList.toggle('hidden', !hit);
+        if (hit) any = true;
+      });
+      section.classList.toggle('hidden', !any);
+      if (any) visible++;
+    }
+    settingsSearchEmpty?.classList.toggle('hidden', visible > 0);
+  };
+  settingsSearch?.addEventListener('input', applySettingsSearch);
+  container.querySelector('#settings-search-clear')?.addEventListener('click', () => {
+    settingsSearch.value = '';
+    applySettingsSearch();
+    settingsSearch.focus();
+  });
+  // Desktop version comes from the Electron app itself (package version via
+  // the existing bridge); the preview keeps the service version / 1.0.0.
+  Promise.resolve(window.vespera?.app?.version?.()).then((v) => {
+    const version = typeof v === 'string' ? v : v?.version;
+    const el = container.querySelector('#about-version');
+    if (version && el?.isConnected) el.textContent = version;
+  }).catch(() => {});
+  container.querySelector('#reset-settings')?.addEventListener('click', async () => {
+    if (!await confirmAction({ title: 'Reset settings?', message: 'Appearance, tabs, search, Shields and download preferences return to defaults. Bookmarks, history and account stay.', confirmText: 'Reset settings', danger: true })) return;
+    const { DEFAULT_SETTINGS } = await import('../state.js');
+    state.settings = structuredClone(DEFAULT_SETTINGS);
+    state.saveSettings();
+    ctx.rerenderPage?.();
+  });
   const sectionsInPage = [...container.querySelectorAll('.settings-content .section[id]')];
   let activeSection = '';
   const syncSettingsNav = () => {
@@ -417,6 +463,27 @@ export function renderSettings(container, ctx) {
   };
   showPermissions();
   permsReset.onclick = async () => { await window.vespera.permissions.reset(); await showPermissions(); ctx.toast('Site permission choices reset. Sites will ask again.', 'ok'); };
+  const shieldMode = container.querySelector('#sel-shield-mode');
+  if (shieldMode) shieldMode.onchange = () => { state.set('shields.mode', shieldMode.value); ctx.toast('Shields mode saved. Reload open sites to apply.', 'ok'); };
+  const shieldCookies = container.querySelector('#sel-shield-cookies');
+  if (shieldCookies) shieldCookies.onchange = () => { state.set('shields.cookies', shieldCookies.value); ctx.toast('Cookie setting saved. Reload open sites to apply.', 'ok'); };
+  const customFilters = container.querySelector('#custom-filters');
+  if (customFilters) customFilters.onchange = () => { state.set('shields.customFilters', customFilters.value); ctx.toast('Custom filters saved. Reload open sites to apply.', 'ok'); };
+  const filterStatusEl = container.querySelector('#filter-list-status');
+  const showFilterStatus = async () => {
+    if (!filterStatusEl || !window.vespera?.shields) return;
+    const status = await window.vespera.shields.filterStatus().catch(() => null);
+    if (Array.isArray(status)) filterStatusEl.textContent = status.map((list) => `${list.name}: ${list.rules ? `${list.rules.toLocaleString()} rules, updated ${new Date(list.updatedAt).toLocaleDateString()}` : 'not downloaded yet'}`).join(' · ');
+  };
+  showFilterStatus();
+  const updateFiltersBtn = container.querySelector('#btn-update-filters');
+  if (updateFiltersBtn) updateFiltersBtn.onclick = async () => {
+    updateFiltersBtn.disabled = true;
+    const result = await window.vespera.shields.updateFilters().catch((err) => ({ ok: false, message: err.message }));
+    updateFiltersBtn.disabled = false;
+    ctx.toast(result?.ok ? 'Filter lists updated. Reload open sites to apply.' : 'Filter list update failed. Bundled rules still protect you.', result?.ok ? 'ok' : 'error', 6000);
+    showFilterStatus();
+  };
   container.querySelector('#btn-clear-allowlist').onclick = () => { state.set('allowlist', {}); ctx.rerenderPage(); ctx.toast('Site exceptions cleared. Reload open sites to apply.', 'ok'); };
   container.querySelector('#btn-clear-history').onclick = async () => { if (await confirmAction({ title: 'Clear browsing history?', message: 'This removes saved history from this device and your connected sync store. Open tabs stay open.', confirmText: 'Clear history', danger: true })) { state.clearHistory(); ctx.toast('Browsing history cleared', 'ok'); } };
   container.querySelector('#btn-account').onclick = () => ctx.navigate('vespera://account');
@@ -427,6 +494,7 @@ export function renderSettings(container, ctx) {
     downloadText(JSON.stringify(backup, null, 2), `Vespera-Backup-${date}.json`, 'application/json;charset=utf-8');
   };
   container.querySelector('#settings-extensions').onclick = () => ctx.openTab('vespera://extensions');
+  container.querySelector('[data-open-extensions]')?.addEventListener('click', () => ctx.openTab('vespera://extensions'));
   const defaultStatus = container.querySelector('#default-browser-status');
   const defaultButton = container.querySelector('#set-default-browser');
   const settingsButton = container.querySelector('#open-default-browser-settings');
@@ -436,21 +504,34 @@ export function renderSettings(container, ctx) {
       const result = await window.vespera.app.defaultBrowserStatus();
       if (!defaultStatus?.isConnected) return;
       defaultStatus.textContent = result?.registered
-        ? 'Vespera is registered for HTTP and HTTPS. The operating system may still have another browser selected; verify the choice in system settings.'
-        : (result?.message || 'Vespera is not confirmed as the HTTP/HTTPS handler.');
+        ? '✓ Vespera is your default browser for HTTP and HTTPS links.'
+        : (result?.message || 'Vespera is not your default browser yet.');
     } catch (err) { if (defaultStatus?.isConnected) defaultStatus.textContent = err.message || 'Could not check browser registration.'; }
   };
   refreshDefaultBrowserStatus();
+  // Re-check when the user returns from the OS settings app, so choosing
+  // Vespera there flips this row to confirmed without a restart.
+  const recheckOnReturn = () => { if (defaultStatus?.isConnected && !document.hidden) refreshDefaultBrowserStatus(); };
+  window.addEventListener('focus', recheckOnReturn);
+  document.addEventListener('visibilitychange', recheckOnReturn);
   container.querySelector('#download-desktop')?.addEventListener('click', (e) => { e.preventDefault(); ctx.openTab(releasesUrl); });
-  container.querySelector('#replay-tour').onclick = () => showTour();
+  container.querySelector('#replay-tour-2').onclick = () => showTour();
   if (defaultButton) defaultButton.onclick = async () => {
     if (!window.vespera?.app?.setDefaultBrowser) return;
     defaultButton.disabled = true;
     try {
       const result = await window.vespera.app.setDefaultBrowser();
       if (defaultStatus?.isConnected) defaultStatus.textContent = result?.message || 'Check your system settings to finish choosing a default browser.';
-      ctx.toast(result?.ok ? 'HTTP and HTTPS handlers registered. Confirm Vespera in system settings.' : (result?.message || 'Could not register Vespera with the operating system.'), result?.ok ? 'info' : 'error', 6500);
-      await refreshDefaultBrowserStatus();
+      ctx.toast(result?.registered ? 'Vespera is your default browser.' : (result?.message || 'Confirm Vespera in system settings to finish.'), result?.ok ? 'info' : 'error', 7000);
+      if (!result?.registered) {
+        // Poll briefly while the OS settings app is in front, then rely on
+        // the focus re-check when the user comes back.
+        for (let i = 0; i < 6 && defaultStatus?.isConnected; i++) {
+          await new Promise((r) => setTimeout(r, 2500));
+          await refreshDefaultBrowserStatus();
+          if (/is your default browser/.test(defaultStatus.textContent)) break;
+        }
+      }
     } catch (err) {
       if (defaultStatus?.isConnected) defaultStatus.textContent = err.message || 'Could not register Vespera with the operating system.';
       ctx.toast(err.message || 'Could not register Vespera with the operating system.', 'error', 6000);
@@ -461,7 +542,7 @@ export function renderSettings(container, ctx) {
     try {
       const result = await window.vespera.app.openDefaultBrowserSettings();
       if (defaultStatus?.isConnected && result?.message) defaultStatus.textContent = result.message;
-      if (result?.message) ctx.toast(result.message, result.ok ? 'info' : 'info', 7000);
+      if (result?.message) ctx.toast(result.message, result.ok ? 'info' : 'error', 7000);
     } catch (err) { ctx.toast(err.message || 'Could not open system settings.', 'error', 6000); }
   };
   container.querySelector('#settings-downloads').onclick = () => ctx.navigate('vespera://downloads');

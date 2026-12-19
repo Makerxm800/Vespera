@@ -1,13 +1,14 @@
 /** Release notes for the running build, plus a working check-for-updates button. */
 import { icon } from '../icons.js';
 import { escapeHtml } from '../toasts.js';
-import { showWhatsNew } from '../whats-new.js';
+import { showWhatsNew, compareVersions } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
-  ['Async streaming updater', 'Update checks and downloads now run asynchronously without a 120s timeout cap and validate HTTP status before installing.'],
-  ['Reliable platform installers', 'Spawn and exit handling is safer across platforms, Linux .AppImage files receive +x permissions, and Windows falls back by architecture or to .msi installers.'],
-  ['Temp cleanup and retry-safe checks', 'Downloaded installer temp files are cleaned up and update check timestamps only advance on successful checks so failed checks retry reliably.'],
+  ['Chromium everywhere', 'Vespera 1.0 runs on Electron/Chromium on Windows, macOS and Linux — real tabs, sign-ins and media, with every feature and the Twilight identity kept.'],
+  ['Extensions like Chrome', 'Install from the Web Store, .zip/.crx or an unpacked folder; real popups, options, background contexts, storage and messaging, with honest compatibility warnings.'],
+  ['Shields like Brave', 'Per-site panel with live counters and blocked domains, standard/aggressive modes, cookie and fingerprinting controls, custom filters, element picker, and downloadable EasyList/EasyPrivacy lists.'],
+  ['Default browser that turns on', 'Registers for HTTP, HTTPS and HTML, opens the right OS settings flow, and re-checks when you return — success only when the OS confirms.'],
 ];
 
 function formatDate(value) {
@@ -15,11 +16,11 @@ function formatDate(value) {
 }
 
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '0.2.13';
+  const version = ctx.version?.() || '1.0.0';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">
-      <header class="account-header"><span class="account-mark">${icon('sparkle')}</span><div><span class="eyebrow">RELEASE NOTES</span><h1 class="page-title">What’s new in Vespera</h1></div></header>
+      <header class="account-header"><span class="account-mark">${icon('update')}</span><div><span class="eyebrow">RELEASE NOTES</span><h1 class="page-title">What’s new in Vespera</h1></div></header>
       <p class="page-sub">You’re running build ${escapeHtml(version)}. These notes describe this build. Published desktop installers are available on GitHub Releases.</p>
       <section class="card account-card update-card">
         <div class="account-card-head"><h2>Vespera ${escapeHtml(version)}</h2><span class="chip chip-accent" id="update-status">${desktop ? 'Checking…' : 'Web preview'}</span></div>
@@ -38,7 +39,7 @@ export function renderUpdates(container, ctx) {
       </section>
       <section class="card account-card">
         <div class="account-card-head"><h2>Earlier releases</h2></div>
-        <div class="release-links"><a href="${RELEASES}/tag/v0.2.12" target="_blank" rel="noopener noreferrer">v0.2.12 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.4" target="_blank" rel="noopener noreferrer">v0.2.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.3" target="_blank" rel="noopener noreferrer">v0.2.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.2.2" target="_blank" rel="noopener noreferrer">v0.2.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.10" target="_blank" rel="noopener noreferrer">v0.1.10 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.9" target="_blank" rel="noopener noreferrer">v0.1.9 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.8" target="_blank" rel="noopener noreferrer">v0.1.8 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.7" target="_blank" rel="noopener noreferrer">v0.1.7 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.6" target="_blank" rel="noopener noreferrer">v0.1.6 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.5" target="_blank" rel="noopener noreferrer">v0.1.5 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.4" target="_blank" rel="noopener noreferrer">v0.1.4 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.3" target="_blank" rel="noopener noreferrer">v0.1.3 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.2" target="_blank" rel="noopener noreferrer">v0.1.2 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.1" target="_blank" rel="noopener noreferrer">v0.1.1 ${icon('external')}</a><a href="${RELEASES}/tag/v0.1.0" target="_blank" rel="noopener noreferrer">v0.1.0 ${icon('external')}</a></div>
+        <div class="release-links"><a href="${RELEASES}/tag/v0.2.13" target="_blank" rel="noopener noreferrer">v0.2.13 ${icon('external')}</a></div>
       </section>
     </div>`;
   const status = container.querySelector('#update-status');
@@ -65,8 +66,13 @@ export function renderUpdates(container, ctx) {
         detail.innerHTML = `<p class="small muted">Vespera ${escapeHtml(result.latest)} is available${result.publishedAt ? ` (released ${escapeHtml(formatDate(result.publishedAt))})` : ''}. You’re on ${escapeHtml(result.current)}. Downloading installs the new build over your current one.</p>${result.notes ? `<details class="update-notes"><summary>Read the release notes</summary><p class="small muted">${escapeHtml(result.notes.slice(0, 1200))}${result.notes.length > 1200 ? '…' : ''}</p></details>` : ''}`;
         installButton.classList.remove('hidden');
       } else {
-        setStatus(`Up to date · v${escapeHtml(result.latest || result.current)}`, 'chip-ok');
-        detail.innerHTML = `<p class="small muted">You’re running the latest Vespera build. New releases appear here automatically.</p>`;
+        if (result.latest && compareVersions(result.current, result.latest) > 0) {
+          setStatus(`Ahead of published · v${escapeHtml(result.current)}`, 'chip-ok');
+          detail.innerHTML = `<p class="small muted">This build (${escapeHtml(result.current)}) is newer than the latest published release (v${escapeHtml(result.latest)}). Nothing to install.</p>`;
+        } else {
+          setStatus(`Up to date · v${escapeHtml(result.latest || result.current)}`, 'chip-ok');
+          detail.innerHTML = `<p class="small muted">You’re running the latest Vespera build. New releases appear here automatically.</p>`;
+        }
         installButton.classList.add('hidden');
       }
     } catch (err) {

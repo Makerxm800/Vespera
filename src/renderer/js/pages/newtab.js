@@ -1,13 +1,13 @@
 /** The Vespera home: a real local clock, private search, and useful places to start. */
 import { icon } from '../icons.js';
-import { state, bus } from '../state.js';
+import { state } from '../state.js';
 import { escapeHtml } from '../toasts.js';
 import { SEARCH_ENGINES } from '../../../shared/privacy-utils.mjs';
 
 const START_LINKS = [
-  { title: 'Welcome to Vespera', sub: 'Meet your new browser', url: 'vespera://welcome', ic: 'sparkle', color: 'gold' },
+  { title: 'Privacy Hub', sub: 'Shields & what was blocked', url: 'vespera://privacy', ic: 'shield', color: 'gold' },
   { title: 'Make it yours', sub: 'Wallpapers & colors', url: 'vespera://settings#appearance', ic: 'palette', color: 'violet' },
-  { title: 'Extensions', sub: 'Small tools, big difference', url: 'vespera://extensions', ic: 'split', color: 'teal' },
+  { title: 'Extensions', sub: 'Small tools, big difference', url: 'vespera://extensions', ic: 'puzzle', color: 'teal' },
   { title: 'AI projects', sub: 'Public projects on GitHub', url: 'https://github.com/topics/artificial-intelligence', ic: 'sparkle', color: 'blue' },
 ];
 export function renderNewtab(container, ctx) {
@@ -22,7 +22,6 @@ export function renderNewtab(container, ctx) {
     </div>
     <div class="nt-shortcuts">${START_LINKS.map((l, i) => `<button class="nt-shortcut" style="--i:${i}" data-url="${l.url}"><span class="shortcut-icon ${l.color}">${icon(l.ic)}</span><span><b>${l.title}</b><small>${l.sub}</small></span><span class="shortcut-arrow">↗</span></button>`).join('')}</div>
     ${recent.length ? `<div class="nt-recent"><div class="nt-section-label">Pick up where you left off</div><div class="nt-recent-list">${recent.map((h) => `<button data-url="${escapeHtml(h.url)}">${icon('clock')}<span>${escapeHtml(h.title || h.url)}</span><small>${escapeHtml(new URL(h.url).hostname)}</small></button>`).join('')}</div></div>` : ''}
-    <div class="nt-bottom"><span>${icon('shield')} <b id="nt-blocked">0</b> trackers & ads blocked</span><i></i><span>${icon('eyeOff')} Zero telemetry. Always.</span><button id="nt-privacy">Your privacy ${icon('external')}</button></div>
   </div>`;
   const time = container.querySelector('#nt-time'), date = container.querySelector('#nt-date');
   function tick() {
@@ -34,8 +33,7 @@ export function renderNewtab(container, ctx) {
   tick();
   let lastSecond = Math.floor(Date.now() / 1000);
   const timer = setInterval(() => { if (document.hidden) return; const second = Math.floor(Date.now() / 1000); if (second !== lastSecond) { lastSecond = second; tick(); } }, 250);
-  const syncStats = () => { container.querySelector('#nt-blocked').textContent = (state.stats.trackers + state.stats.ads).toLocaleString(); };
-  syncStats(); const off = bus.on('stats', syncStats);
+  const off = () => {};
   const form = container.querySelector('#nt-search');
   const searchInput = container.querySelector('#nt-input');
   let searchTimer = null;
@@ -58,7 +56,6 @@ export function renderNewtab(container, ctx) {
     }, reduced ? 0 : 220);
   };
   container.querySelector('#nt-customize').onclick = () => ctx.navigate('vespera://settings#appearance');
-  container.querySelector('#nt-privacy').onclick = () => ctx.navigate('vespera://privacy');
   container.querySelectorAll('[data-url]').forEach((el) => el.onclick = () => ctx.navigate(el.dataset.url));
   return () => { clearInterval(timer); clearTimeout(searchTimer); off(); };
 }

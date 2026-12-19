@@ -73,7 +73,7 @@ function renderBuiltinsOnlyExtensions(container, ctx, nativeShell) {
         : `<span class="extension-action-ready">${icon('check')} Ready</span>`;
       const footer = ext.setting
         ? `<span class="extension-tool-status ${enabled ? 'is-on' : 'is-off'}" data-ext-status="${escapeHtml(ext.id)}"><i aria-hidden="true"></i>${status}</span><span class="extension-tool-meta">${enabled ? 'Active now' : 'Paused'}</span>`
-        : `<span class="extension-tool-meta">Use it on an open website</span><button class="btn btn-sm btn-ghost extension-reader-action" data-ext-action="reader">${icon('eye')} Open Reader View</button>`;
+        : `<span class="extension-tool-meta">Use it on an open website</span><button class="btn btn-sm btn-ghost extension-reader-action" data-ext-action="reader">${icon('reader')} Open Reader View</button>`;
       return `<article class="extension-tool-card ${visualState}" data-builtin-card="${escapeHtml(ext.id)}">
         <div class="extension-tool-head"><span class="extension-tool-icon ${escapeHtml(ext.id)}">${icon(ext.icon)}</span><div class="extension-tool-title"><span class="extension-tool-category">${escapeHtml(ext.category)}</span><h3>${escapeHtml(ext.name)}</h3></div>${control}</div>
         <p class="extension-tool-description">${escapeHtml(ext.description)}</p>
@@ -107,11 +107,11 @@ export function renderExtensions(container, ctx) {
     ? ['Extensions are paused in private windows', 'chip']
     : ['Desktop app · extensions ready', 'chip-ok'];
   container.innerHTML = `<div class="page extensions-page"><span class="eyebrow">A LITTLE MORE SUPERPOWER</span><h1 class="page-title">Extensions</h1><p class="page-sub">Small tools that add exactly what you need. Turn on what you use and leave the rest alone.</p>
-    <nav class="settings-nav" aria-label="Extensions sections"><a href="#general" data-section="general">General</a><a href="#built-in" data-section="built-in">Built-in</a><a href="#installed" data-section="installed">Installed</a><a href="#access" data-section="access">Access</a><a href="#catalog" data-section="catalog">Catalog</a></nav>
+    <nav class="settings-nav" aria-label="Extensions sections"><a href="#installed" data-section="installed">Installed</a><a href="#built-in" data-section="built-in">Built-in</a><a href="#catalog" data-section="catalog">Discover</a><a href="#access" data-section="access">Site access</a><a href="#general" data-section="general">Install & developer</a></nav>
 
-    <section class="section" id="general"><h2>${icon('sparkle')} General</h2>
-      <div class="extension-banner"><div class="extension-banner-icon">${icon('split')}</div><div class="grow"><b>Your essentials are already here.</b><p>Built-in privacy and productivity tools, plus a manager for compatible Chromium extensions.</p></div><span class="chip ${status[1]}">${icon('check')} ${status[0]}</span></div>
-      ${nativeShell ? `<div class="extension-notice" role="note">${icon('info')}<div><b>Extensions run on web pages.</b><p>Vespera runs an extension’s page scripts and styles (what most ad blockers, dark modes, and site tweaks use). Background pages, toolbar popups, and request blocking are not supported yet, so extensions that rely only on those will install but do nothing visible.</p></div></div>` : ''}<div class="card extension-install-card"><div class="row" style="gap:10px;flex-wrap:wrap"><b>Install from a source you trust</b><span class="grow"></span><span class="small faint">Nothing installs without your say-so.</span></div>
+    <section class="section" id="general"><h2>${icon('download')} Install &amp; developer</h2>
+      <div class="extension-banner"><div class="extension-banner-icon">${icon('puzzle')}</div><div class="grow"><b>Your essentials are already here.</b><p>Built-in privacy and productivity tools, plus a manager for compatible Chromium extensions.</p></div><span class="chip ${status[1]}">${icon('check')} ${status[0]}</span></div>
+      ${nativeShell ? `<div class="extension-notice" role="note">${icon('info')}<div><b>Extensions run on web pages.</b><p>Vespera runs an extension’s page scripts and styles (what most ad blockers, dark modes, and site tweaks use). Popup and options pages, background contexts, storage, messaging and common tabs/action/scripting APIs run. Request blocking (webRequest/declarativeNetRequest) is not supported; extensions that rely on it show a compatibility warning on their card.</p></div></div>` : ''}<div class="card extension-install-card"><div class="row" style="gap:10px;flex-wrap:wrap"><b>Install from a source you trust</b><span class="grow"></span><span class="small faint">Nothing installs without your say-so.</span></div>
         <p class="muted" style="margin-top:10px">Every extension package is reviewed before it runs. Extensions can read or change website content; only load code you trust. Vespera supports a subset of Chrome’s extension APIs, so some extensions may not work as expected.</p>
         <div class="extension-dev-row"><div><label class="s-label" for="ext-developer-mode">Developer mode</label><div class="s-desc">Enables unpacked extension folders on this device. Vespera still shows a permission review; this security setting is not synced.</div></div><label class="switch"><input type="checkbox" id="ext-developer-mode" aria-label="Developer mode" ${state.settings.extensions.developerMode ? 'checked' : ''} ${!desktopReady || state.private ? 'disabled' : ''}><span class="track"></span><span class="thumb"></span></label></div>
         <div class="row extension-install-actions">
@@ -120,6 +120,7 @@ export function renderExtensions(container, ctx) {
           <button class="btn" id="ext-load" ${!desktopReady || state.private ? 'disabled' : ''}>${icon('download')} Install package (.zip / .crx)</button>
           <button class="btn" id="ext-load-unpacked" ${state.settings.extensions.developerMode ? '' : 'hidden'}>${icon('code')} Load unpacked</button>
         </div>
+        <div class="extension-store-install"><label class="s-label" for="store-url">Install from a Chrome Web Store link</label><div class="s-desc">Paste the store page address; Vespera reviews the package before anything runs.</div><div class="row extension-store-row"><input class="input" id="store-url" placeholder="https://chromewebstore.google.com/detail/…" aria-label="Chrome Web Store URL" spellcheck="false"><button class="btn btn-primary" id="ext-store-install" ${!desktopReady || state.private ? 'disabled' : ''}>${icon('download')} Install from Chrome Web Store</button></div></div>
         <p class="small faint extension-dev-note" id="extension-dev-note"></p>
       </div>
     </section>
@@ -132,17 +133,24 @@ export function renderExtensions(container, ctx) {
 
     <section class="section" id="installed"><h2>${icon('puzzle')} Installed</h2>
       <p class="muted small" style="margin-top:-6px">Enable or disable third-party extensions, pin toolbar actions, review what each one can access, or remove them. Disabled extensions stay installed but do not run.</p>
-      <div class="card"><div class="row extension-store-row"><input class="input" id="store-url" placeholder="https://chromewebstore.google.com/detail/…" aria-label="Chrome Web Store URL" spellcheck="false"><button class="btn btn-primary" id="ext-store-install" ${!desktopReady || state.private ? 'disabled' : ''}>${icon('download')} Install from Chrome Web Store</button><button class="btn btn-ghost" data-ext-open="https://chromewebstore.google.com/category/extensions">${icon('external')} Browse the store</button></div><div id="ext-external"></div></div>
+      <div class="card"><div id="ext-external"></div></div>
     </section>
 
-    <section class="section" id="access"><h2>${icon('lock')} Access on this site</h2>
+    <section class="section" id="access"><h2>${icon('lock')} Site access</h2>
       <p class="muted small" style="margin-top:-6px">See which installed extensions can act on the website in your active tab — exactly what the site can be reached by.</p>
       <div id="ext-access"></div>
     </section>
 
-    <section class="section" id="catalog"><h2>${icon('code')} Catalog</h2><p class="muted small" style="margin-top:-6px">A short list of useful projects. Buttons open the developer’s own download page in a new tab — review every package before installing.</p><div class="extension-grid" id="catalog-grid" style="margin-top:14px"></div></section>
+    <section class="section" id="catalog"><h2>${icon('sparkle')} Discover</h2><p class="muted small" style="margin-top:-6px">A short list of useful projects. Buttons open the developer’s own download page in a new tab — review every package before installing.</p><div class="extension-grid" id="catalog-grid" style="margin-top:14px"></div></section>
   </div>`;
 
+  // Chrome order: your extensions first, then built-ins, discovery, site
+  // access, and install/developer controls last.
+  const pageEl = container.querySelector('.extensions-page');
+  for (const id of ['installed', 'built-in', 'catalog', 'access', 'general']) {
+    const el = pageEl.querySelector('#' + id);
+    if (el) pageEl.appendChild(el);
+  }
   container.querySelectorAll('[data-section]').forEach((a) => a.onclick = (e) => { e.preventDefault(); container.querySelector('#' + a.dataset.section)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   container.querySelectorAll('[data-ext-open]').forEach((btn) => btn.onclick = () => ctx.openTab(btn.dataset.extOpen));
 
@@ -194,13 +202,14 @@ export function renderExtensions(container, ctx) {
       const access = extensionSiteAccess(ext, activeHost);
       const pinned = pinnedIds.has(ext.id);
       const statusLabel = ext.enabled ? 'Enabled' : 'Disabled';
-      return `<article class="extension-manager-card ${ext.enabled ? '' : 'is-disabled'}"><div class="extension-manager-head"><span class="extension-manager-icon">${iconData}</span><div class="extension-manager-title"><h3>${name}</h3><div class="extension-manager-meta">v${escapeHtml(ext.version || '?')} · Manifest ${escapeHtml(ext.manifestVersion || '—')} · ${statusLabel}</div></div><span class="chip ${ext.enabled ? 'chip-ok' : ''}">${statusLabel}</span><button class="icon-btn extension-pin-btn ${pinned ? 'is-pinned' : ''}" data-pin-ext="${id}" title="${pinned ? 'Unpin from toolbar' : 'Pin to toolbar'}" aria-label="${pinned ? 'Unpin ' : 'Pin '}${name}">${icon('star')}</button></div>
+      return `<article class="extension-manager-card ${ext.enabled ? '' : 'is-disabled'}"><div class="extension-manager-head"><span class="extension-manager-icon">${iconData}</span><div class="extension-manager-title"><h3>${name}</h3><div class="extension-manager-meta">v${escapeHtml(ext.version || '?')} · Manifest ${escapeHtml(ext.manifestVersion || '—')} · ${statusLabel}</div></div><span class="chip ${ext.enabled ? 'chip-ok' : ''}">${statusLabel}</span></div>
         <p class="extension-manager-description">${escapeHtml(ext.description || 'No description supplied by the extension developer.')}</p>
         <div class="extension-manager-access"><span>${icon('lock')} Site access</span><span class="chip ${access.level === 'all' ? 'chip-accent' : access.level === 'site' ? 'chip-ok' : ''}">${escapeHtml(access.access)}</span></div>
         <p class="extension-manager-capability">${icon('bolt')}<span>${escapeHtml(extensionCapabilities(ext).join(' · '))}</span></p>
-        <div class="extension-manager-controls"><div class="extension-manager-control"><span>${icon('puzzle')} Enabled</span><label class="switch"><input type="checkbox" data-enable-ext="${id}" aria-label="Enable ${name}" ${ext.enabled ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></label></div><div class="extension-manager-control"><span>${icon('star')} Pin to toolbar</span><label class="switch"><input type="checkbox" data-pin-toggle="${id}" aria-label="Pin ${name} to toolbar" ${pinned ? 'checked' : ''} ${!ext.enabled ? 'disabled' : ''}><span class="track"></span><span class="thumb"></span></label></div>${ext.popup || ext.options ? `<button class="btn btn-sm" data-open-ext="${id}">${icon('external')} ${ext.popup ? 'Open' : 'Options'}</button>` : ''}<button class="btn btn-sm" data-details-ext="${id}">${icon('info')} Details</button><button class="btn btn-danger btn-sm" data-remove-ext="${id}">${icon('trash')} Remove</button></div>
+        ${Array.isArray(ext.warnings) && ext.warnings.length ? `<div class="extension-notice" role="note">${icon('info')}<div><b>Compatibility notes</b>${ext.warnings.map((w) => `<p>${escapeHtml(w)}</p>`).join('')}</div></div>` : ''}
+        <div class="extension-manager-controls"><div class="extension-manager-control"><span>${icon('puzzle')} Enabled</span><label class="switch"><input type="checkbox" data-enable-ext="${id}" aria-label="Enable ${name}" ${ext.enabled ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></label></div><div class="extension-manager-control"><span>${icon('pin')} Pin to toolbar</span><label class="switch"><input type="checkbox" data-pin-toggle="${id}" aria-label="Pin ${name} to toolbar" ${pinned ? 'checked' : ''} ${!ext.enabled ? 'disabled' : ''}><span class="track"></span><span class="thumb"></span></label></div>${ext.popup ? `<button class="btn btn-sm" data-open-ext="${id}">${icon('external')} Open popup</button>` : ''}${ext.options ? `<button class="btn btn-sm" data-options-ext="${id}">${icon('gear')} Options</button>` : ''}<button class="btn btn-sm" data-reload-ext="${id}">${icon('refresh')} Reload</button><button class="btn btn-sm" data-details-ext="${id}">${icon('info')} Details</button><button class="btn btn-danger btn-sm" data-remove-ext="${id}">${icon('trash')} Remove</button></div>
         <details class="extension-manager-details"><summary>Extension ID & requested access</summary><div class="extension-details-grid"><div><span>Extension ID</span><code>${id || 'Unavailable'}</code></div><div><span>Toolbar action</span><p>${ext.popup ? 'Popup available' : 'No popup declared'}${ext.actionTitle ? ' · ' + escapeHtml(ext.actionTitle) : ''}</p></div><div><span>Permissions</span><p>${permissionList.length ? permissionList.map(escapeHtml).join(' · ') : 'None declared'}</p></div><div><span>Can do</span><p>${escapeHtml(extensionCapabilities(ext).join(' · '))}</p></div><div><span>Site access</span><p>${siteAccess.length ? siteAccess.map(escapeHtml).join(' · ') : 'No host access declared'}</p></div></div><p class="small faint">Declared permissions are a summary, not a security guarantee. Extensions may still access pages or data through supported APIs.</p></details></article>`;
-    }).join('') : '<div class="empty">No third-party extensions yet.<p class="small muted">Install a reviewed .zip/.crx package, load an unpacked folder with Developer mode, or paste a Chrome Web Store link above.</p></div>';
+    }).join('') : '<div class="empty">No third-party extensions yet.<p class="small muted">Install a reviewed .zip/.crx package, load an unpacked folder with Developer mode, or paste a Chrome Web Store link — all in Install &amp; developer below.</p></div>';
 
     externalList.querySelectorAll('[data-enable-ext]').forEach((input) => input.onchange = async () => {
       const id = input.dataset.enableExt, requested = input.checked;
@@ -226,17 +235,18 @@ export function renderExtensions(container, ctx) {
       ctx.toast(input.checked ? 'Extension pinned to the toolbar' : 'Extension unpinned', 'ok');
       render();
     });
-    externalList.querySelectorAll('[data-pin-ext]').forEach((button) => button.onclick = () => {
-      const id = button.dataset.pinExt, pinned = !button.classList.contains('is-pinned');
-      if (!setPinned(id, pinned)) return;
-      ctx.toast(pinned ? 'Extension pinned to the toolbar' : 'Extension unpinned', 'ok');
-      render();
-    });
     externalList.querySelectorAll('[data-details-ext]').forEach((button) => button.onclick = () => {
       const ext = external.find((item) => item.id === button.dataset.detailsExt);
       if (ext) extensionPermissionsPopover(button, ext, activeHost);
     });
     externalList.querySelectorAll('[data-open-ext]').forEach((button) => button.onclick = () => bridge.openExtensionAction(button.dataset.openExt, button));
+    externalList.querySelectorAll('[data-options-ext]').forEach((button) => button.onclick = () => bridge.openExtensionAction(button.dataset.optionsExt, button, true));
+    externalList.querySelectorAll('[data-reload-ext]').forEach((button) => button.onclick = async () => {
+      external = await window.vespera.extensions.list().catch(() => external);
+      bus.emit('extensions', external);
+      render();
+      ctx.toast('Extension reloaded from disk', 'ok');
+    });
     externalList.querySelectorAll('[data-remove-ext]').forEach((btn) => btn.onclick = async () => {
       if (!await confirmAction({ title: 'Remove extension?', message: 'This unloads the extension and deletes Vespera’s installed copy. Its developer source folder is not changed.', confirmText: 'Remove', danger: true })) return;
       try {
@@ -301,7 +311,14 @@ export function renderExtensions(container, ctx) {
     loadExtension(() => window.vespera.extensions.loadUnpacked());
   };
   container.querySelector('#ext-open-store').onclick = () => ctx.openTab('https://chromewebstore.google.com/');
-  container.querySelector('#ext-search').oninput = (e) => { query = e.target.value; render(); };
+  container.querySelector('#ext-search').oninput = (e) => {
+    query = e.target.value;
+    render();
+    const q = query.toLowerCase();
+    container.querySelectorAll('.extension-manager-card').forEach((card) => {
+      card.classList.toggle('hidden', Boolean(q) && !card.textContent.toLowerCase().includes(q));
+    });
+  };
   container.querySelector('#ext-filter').onclick = (e) => {
     const button = e.target.closest('[data-filter]'); if (!button) return;
     filter = button.dataset.filter;
