@@ -66,17 +66,28 @@ try {
     const image = await page.locator('.nt-wallpaper').evaluate((el) => getComputedStyle(el).backgroundImage.match(/url\("?([^"\)]+)/)?.[1]);
     assert.ok(image); assert.equal((await page.request.get(image)).status(), 200);
   });
-  await step('buttons and their icons share smooth hover, press and reduced-motion behavior', async () => {
+  await step('buttons lift gently, menu rows stay put, reduced motion stills both', async () => {
     const control = page.locator('#btn-home');
-    const transitions = await control.evaluate((el) => ({
-      button: getComputedStyle(el).transitionProperty,
-      icon: getComputedStyle(el.querySelector('svg')).transitionProperty,
-    }));
-    assert.match(transitions.button, /transform/);
-    assert.match(transitions.icon, /transform/);
+    assert.match(await control.evaluate((el) => getComputedStyle(el).transitionProperty), /transform/);
+    // CI runners have <=4 cores, so auto effects correctly selects lite mode
+    // (no lift). Verify lite stills the button, then force full effects to
+    // verify the lift itself — both behaviours are intentional.
+    await page.evaluate(() => { document.documentElement.dataset.effects = 'lite'; });
+    await control.hover(); await page.waitForTimeout(280);
+    assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none', 'lite effects disable the hover lift');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('canvas')].every((el) => getComputedStyle(el).display === 'none')), true, 'lite effects hide decorative canvas elements');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => { document.documentElement.dataset.effects = 'full'; });
     await control.hover(); await page.waitForTimeout(280);
     assert.notEqual(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
+    // Dense menu rows must not shift under the pointer.
+    await page.locator('#btn-menu').click();
+    const item = page.locator('.browser-menu .menu-item').first();
+    await item.hover(); await page.waitForTimeout(280);
+    assert.equal(await item.evaluate((el) => getComputedStyle(el).transform), 'none');
+    await page.keyboard.press('Escape');
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await control.hover(); await page.waitForTimeout(120);
     assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
     assert.equal(await control.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -164,7 +175,7 @@ try {
     const secondHeader = page.locator('.tab-group-header').nth(1);
     const secondGroupId = await secondHeader.getAttribute('data-group-header');
     const targetBox = await secondHeader.boundingBox();
-    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
+    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { sourcePosition: { x: 4, y: targetBox.height / 2 }, targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
     assert.deepEqual(await page.locator('.tab-group-header').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [secondGroupId, groupId]);
 
     await go('vespera://settings#tabs');
@@ -248,10 +259,10 @@ try {
     await page.locator('#btn-menu').click(); assert.equal(await page.locator('.browser-menu').count(), 0);
     await menu('settings'); assert.equal(await page.locator('.settings-layout').count(), 1);
     assert.equal(await page.locator('.settings-layer').count(), 0);
-    assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /Appearance/);
-    assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 10);
+    assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /You & sync/);
+    assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 9);
     const navBox = await page.locator('.settings-layout .settings-nav').boundingBox();
-    assert.ok(navBox.height < 450, 'section navigation hugs its links instead of filling an oversized empty box');
+    assert.ok(navBox.height < 520, 'section navigation hugs its search and links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser');
     assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
@@ -259,7 +270,7 @@ try {
     assert.match(await page.locator('#download-desktop').getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases\/latest/);
     assert.match(await page.locator('.default-browser-row').textContent(), /installed desktop app/i);
     assert.doesNotMatch(await page.locator('.default-browser-row').textContent(), /now your default/i);
-    assert.equal(await page.locator('#replay-tour').count(), 1, 'the tour can be replayed from Settings');
+    assert.equal(await page.locator('#replay-tour-2').count(), 1, 'the tour can be replayed from Settings');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
@@ -638,7 +649,7 @@ try {
     await go('vespera://updates'); await page.waitForSelector('.updates-page');
     assert.ok(await page.locator('#update-check').count(), 'the updates page has a check-for-updates button');
     assert.equal(await page.locator('#update-check').isDisabled(), true, 'the web preview cannot install desktop builds');
-    await go('vespera://settings#updates'); await page.waitForSelector('#settings-check-update');
+    await go('vespera://settings#about'); await page.waitForSelector('#settings-check-update');
     assert.equal(await page.locator('#settings-check-update').isDisabled(), true, 'settings exposes the same update button');
   });
   await step('tab controls live in Settings, the menu offers updates and right-click inspect', async () => {

@@ -22,10 +22,15 @@
  *
  * Performance design ("core privacy engine optimization"):
  *   - Every rule is compiled to a RegExp exactly once, at load time.
- *   - Domain-anchored rules are indexed into per-hostname buckets, so a match
- *     is a lookup plus a handful of regex tests — never a full-list scan.
- *   - Generic rules and exception rules are kept in flat, type-filtered arrays.
- *   - `match()` allocates no strings; only executes precompiled regexes.
+ *   - Domain-anchored blocking rules are indexed into per-hostname buckets.
+ *   - Generic blocking rules and ALL exception rules (downloaded lists such
+ *     as EasyList are mostly these: ~15k generic / ~5k exceptions) are
+ *     trigram-indexed (see buildRuleIndex): a match only regex-tests rules
+ *     whose required literal trigram actually occurs in the URL, plus the
+ *     small always-scan fallback of patterns too short to index. Candidate
+ *     order is restored to list order, so first-match semantics (including
+ *     which rule/exception is reported, $important, type/domain options)
+ *     are identical to a linear scan.
  */
 
 'use strict';
@@ -61,11 +66,28 @@ function patternToRegExpSource(pattern) {
     pattern = pattern.slice(0, -1);
   }
 
+  // Edge wildcards are redundant for a test() search and very expensive:
+  // a leading `.*` defeats the regex engine's literal search (~100x slower
+  // per failing test in V8), and a trailing `.*` can always match empty
+  // (with an end anchor, `foo*|` still just means "foo occurs"). Strip
+  // them; anchored/domain-anchored prefixes keep theirs, where the
+  // wildcard is real pattern text (e.g. `||*.example.com`).
+  if (!anchoredStart && !domainAnchored) pattern = pattern.replace(/^\*+/, '');
+  if (pattern.endsWith('*')) {
+    pattern = pattern.replace(/\*+$/, '');
+    anchoredEnd = false; // `foo*|` == "foo occurs", not `foo$`
+  }
+
+  let lastWasWildcard = false;
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
     if (ch === '*') {
-      src += '.*';
-    } else if (ch === '^') {
+      if (!lastWasWildcard) src += '.*'; // collapse `**` runs
+      lastWasWildcard = true;
+      continue;
+    }
+    lastWasWildcard = false;
+    if (ch === '^') {
       // Separator: any non-alphanumeric/_-.% char, or end of string.
       src += '(?:[^a-zA-Z0-9_.%\\-]|$)';
     } else if (ch === '|') {
@@ -149,6 +171,119 @@ function extractRuleHost(pattern) {
   const host = m[0].toLowerCase();
   if (!host.includes('.') && host !== 'localhost') return null;
   return host.replace(/[^a-z0-9.\-]/g, '') || null;
+}
+
+/*
+ * Trigram index for generic / exception rules.
+ *
+ * Every literal run in a pattern (text between `*` wildcards and `^`
+ * separators; anchors stripped, interior `|` is literal) must occur verbatim
+ * in any URL the rule matches — patternToRegExpSource escapes every other
+ * character. So any 3-char substring (trigram) of a literal run is a
+ * *required* substring: if it is absent from the lowercased URL, the rule
+ * cannot match and its regex never runs.
+ *
+ * Each rule is filed under its rarest required trigram (frequency counted
+ * across the whole list at compile time), which keeps buckets small even
+ * when thousands of rules share a prefix like `/ads/`. Rules with no
+ * literal run of 3+ chars (e.g. `ad`, `*x*`) cannot be indexed safely and
+ * stay in a small always-scan fallback.
+ *
+ * Trigrams are hashed to integers; a hash collision only merges two
+ * buckets, i.e. a few extra regex tests — never a missed rule, because
+ * compile-time and query-time hashing are identical and every candidate
+ * is still verified by the rule's full regex + options.
+ */
+function trigramKey(str, i) {
+  return (str.charCodeAt(i) * 31 + str.charCodeAt(i + 1)) * 31 + str.charCodeAt(i + 2);
+}
+
+/** All required-trigram keys of a pattern (empty Set = not indexable). */
+function requiredTrigrams(pattern) {
+  let p = pattern.toLowerCase();
+  if (p.startsWith('||')) p = p.slice(2);
+  else if (p.startsWith('|')) p = p.slice(1);
+  // Trailing `|` is the end anchor, not literal text (a lone remaining
+  // `|` after the start-anchor strip is already gone, so length > 0 here
+  // means this `|` followed real pattern text).
+  if (p.length > 1 && p.endsWith('|')) p = p.slice(0, -1);
+
+  const keys = new Set();
+  let runStart = 0;
+  for (let i = 0; i <= p.length; i++) {
+    if (i === p.length || p[i] === '*' || p[i] === '^') {
+      for (let j = runStart; j + 2 < i; j++) keys.add(trigramKey(p, j));
+      runStart = i + 1;
+    }
+  }
+  return keys;
+}
+
+/**
+ * Build { buckets: Map<trigramKey, Rule[]>, fallback: Rule[] } for a rule
+ * list, tagging each rule with its list position (`_indexSeq`) so query
+ * candidates can be restored to exact list order.
+ */
+function buildRuleIndex(rules) {
+  // Small lists (the bundled 52 generic / 0 exceptions, custom filters)
+  // scan faster than they index: keep them as pure fallback so bundled
+  // matching pays no trigram overhead at all.
+  if (rules.length < 64) {
+    rules.forEach((rule, i) => { rule._indexSeq = i; });
+    return { buckets: new Map(), fallback: rules.slice() };
+  }
+  const perRule = rules.map((r) => requiredTrigrams(r.pattern));
+  const freq = new Map();
+  for (const keys of perRule) {
+    for (const k of keys) freq.set(k, (freq.get(k) || 0) + 1);
+  }
+  const buckets = new Map();
+  const fallback = [];
+  rules.forEach((rule, i) => {
+    rule._indexSeq = i;
+    let best = null;
+    let bestFreq = Infinity;
+    for (const k of perRule[i]) {
+      const f = freq.get(k);
+      if (f < bestFreq) { bestFreq = f; best = k; }
+    }
+    if (best === null) {
+      fallback.push(rule);
+    } else {
+      let bucket = buckets.get(best);
+      if (!bucket) { bucket = []; buckets.set(best, bucket); }
+      bucket.push(rule);
+    }
+  });
+  return { buckets, fallback };
+}
+
+/**
+ * Rules from `index` that could match `lowerUrl`, in original list order.
+ * A rule is a candidate iff its indexed trigram occurs in the URL, or it
+ * is in the always-scan fallback. Everything else provably cannot match.
+ */
+function indexedCandidates(index, lowerUrl) {
+  if (index.buckets.size === 0) return index.fallback;
+  const out = index.fallback.slice();
+  const seen = new Set();
+  let bucketHits = 0;
+  for (let i = 0; i + 2 < lowerUrl.length; i++) {
+    const k = trigramKey(lowerUrl, i);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const bucket = index.buckets.get(k);
+    if (bucket) {
+      bucketHits++;
+      for (const r of bucket) out.push(r);
+    }
+  }
+  // Buckets are individually in list order, but merging several buckets
+  // (or fallback + a bucket) is not; restore exact first-match order.
+  if (out.length > 1 && (bucketHits > 1 || index.fallback.length > 0)) {
+    out.sort((a, b) => a._indexSeq - b._indexSeq);
+  }
+  return out;
 }
 
 /** Normalize a rule line into a signature ignoring the badfilter flag. */
@@ -279,6 +414,9 @@ class FilterEngine {
     this.genericRules = [];
     /** @type {Rule[]} */
     this.exceptionRules = [];
+    // Trigram indexes over the two lists above (built in compile()).
+    this.genericIndex = { buckets: new Map(), fallback: [] };
+    this.exceptionIndex = { buckets: new Map(), fallback: [] };
     /** @type {CosmeticRule[]} */
     this.cosmeticHide = [];
     /** @type {CosmeticRule[]} */
@@ -368,6 +506,11 @@ class FilterEngine {
         this.stats.network++;
       }
     }
+
+    // Index after the full list is known: rarest-trigram choice needs
+    // whole-list frequencies (see buildRuleIndex).
+    this.genericIndex = buildRuleIndex(this.genericRules);
+    this.exceptionIndex = buildRuleIndex(this.exceptionRules);
   }
 
   /**
@@ -403,17 +546,18 @@ class FilterEngine {
       }
     }
 
-    // 2) generic rules
+    // 2) generic rules (trigram-indexed; candidates in list order)
     if (!hit) {
-      for (const r of this.genericRules) {
+      for (const r of indexedCandidates(this.genericIndex, lower)) {
         if (r.matches(lower, t, thirdParty, docHost)) { hit = r; break; }
       }
     }
     if (!hit) return { blocked: false, rule: null, exception: null };
 
-    // 3) exceptions (unless the rule is $important)
+    // 3) exceptions (unless the rule is $important; trigram-indexed,
+    //    candidates in list order, so the first matching exception wins)
     if (!hit.opts.important) {
-      for (const e of this.exceptionRules) {
+      for (const e of indexedCandidates(this.exceptionIndex, lower)) {
         if (e.matches(lower, t, thirdParty, docHost)) {
           return { blocked: false, rule: hit.raw, exception: e.raw };
         }

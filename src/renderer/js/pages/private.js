@@ -19,6 +19,8 @@ export function renderPrivate(container, ctx) {
             <li>Browsing history in this private window</li>
             <li>Cookies and site data after the last private window closes</li>
             <li>Form entries or account sync activity</li>
+            <li>Account sign-in (paused here) or settings changes made in this window</li>
+            <li>Site permission choices after the last private window closes</li>
           </ul>
           <p class="small muted">Files you download are still saved on your device. Extensions are disabled in private windows.</p>
         </section>

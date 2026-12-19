@@ -18,13 +18,17 @@ export function openPalette({ actions }) {
   const overlay = document.createElement('div');
   overlay.className = 'palette-overlay';
   overlay.id = 'palette-overlay';
+  const previouslyFocused = document.activeElement;
+  overlay.dataset.returnFocus = previouslyFocused?.id || '';
   overlay.innerHTML = `
-    <div class="palette">
+    <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="palette-input">
         ${icon('search')}
-        <input id="palette-q" placeholder="Type a command, tab, or search…" spellcheck="false" autocomplete="off">
+        <input id="palette-q" placeholder="Type a command, tab, or search…" spellcheck="false" autocomplete="off"
+          role="combobox" aria-haspopup="listbox" aria-expanded="true"
+          aria-controls="palette-list" aria-autocomplete="list" aria-label="Command palette">
       </div>
-      <div class="palette-list" id="palette-list"></div>
+      <div class="palette-list" id="palette-list" role="listbox" aria-label="Commands"></div>
     </div>`;
   document.body.appendChild(overlay);
 
@@ -47,11 +51,13 @@ export function openPalette({ actions }) {
 
   function render() {
     results = compute(q.value);
-    sel = Math.min(sel, Math.max(0, results.length - 1));
+    // Clamp both ways: a stale index from a longer result list (or a wrap
+    // past either end) must never point outside the current results.
+    sel = results.length ? Math.min(Math.max(sel, 0), results.length - 1) : 0;
     list.classList.toggle('animate', firstRender);
     firstRender = false;
     list.innerHTML = results.map((r, i) => `
-      <div class="palette-item ${i === sel ? 'selected' : ''}" data-i="${i}" style="--i:${i}">
+      <div class="palette-item ${i === sel ? 'selected' : ''}" data-i="${i}" id="palette-option-${i}" role="option" aria-selected="${i === sel}" style="--i:${i}">
         <span class="p-icon t-${tintOf(r.icon)}">${icon(r.icon || 'sparkle')}</span>
         <div>
           <div class="p-title">${escape(r.title)}</div>
@@ -63,12 +69,39 @@ export function openPalette({ actions }) {
       el.addEventListener('click', () => run(Number(el.dataset.i)));
       el.addEventListener('mouseenter', () => { sel = Number(el.dataset.i); highlight(); });
     });
+    // Scroll too: after a query change the selection resets to the top,
+    // which may be outside the list's current scroll position.
+    syncSelection(true);
+  }
+
+  // Keep the visual highlight, aria-selected, and the combobox's
+  // aria-activedescendant pointing at the same option. Focus stays in the
+  // input (combobox pattern), so the active option is only referenced.
+  function syncSelection(scroll = true) {
+    let active = null;
+    list.querySelectorAll('.palette-item').forEach((el, i) => {
+      const on = i === sel;
+      el.classList.toggle('selected', on);
+      el.setAttribute('aria-selected', String(on));
+      if (on) active = el;
+    });
+    // The popup (listbox / "No matches") is visible for as long as the
+    // palette is open; with no options there is no active descendant.
+    q.setAttribute('aria-expanded', 'true');
+    if (active) q.setAttribute('aria-activedescendant', active.id);
+    else q.removeAttribute('aria-activedescendant');
+    if (scroll) active?.scrollIntoView?.({ block: 'nearest' });
   }
 
   function highlight() {
-    list.querySelectorAll('.palette-item').forEach((el, i) => {
-      el.classList.toggle('selected', i === sel);
-    });
+    syncSelection(true);
+  }
+
+  function move(delta) {
+    if (!results.length) return;
+    // Wrap at both ends instead of sticking on the first/last item.
+    sel = (sel + delta + results.length) % results.length;
+    highlight();
   }
 
   function run(i) {
@@ -78,12 +111,20 @@ export function openPalette({ actions }) {
     r.run({ search: (query) => window.__vesperaPaletteSearch?.(query) });
   }
 
-  q.addEventListener('input', render);
+  q.addEventListener('input', () => {
+    // A new query is a new result list: restart from the best (first)
+    // match instead of keeping a stale index into the old list.
+    sel = 0;
+    render();
+  });
   q.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, results.length - 1); highlight(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); highlight(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
     else if (e.key === 'Enter') { e.preventDefault(); run(sel); }
     else if (e.key === 'Escape') closePalette();
+    // aria-modal dialog with a single focusable control: Tab must not
+    // move focus into the page behind the palette.
+    else if (e.key === 'Tab') e.preventDefault();
   });
   overlay.addEventListener('mousedown', (e) => {
     if (e.target === overlay) closePalette();
@@ -94,7 +135,11 @@ export function openPalette({ actions }) {
 }
 
 export function closePalette() {
-  document.getElementById('palette-overlay')?.remove();
+  const overlay = document.getElementById('palette-overlay');
+  if (!overlay) return;
+  const returnId = overlay.dataset.returnFocus;
+  overlay.remove();
+  if (returnId) document.getElementById(returnId)?.focus?.({ preventScroll: true });
 }
 
 export function paletteOpen() {

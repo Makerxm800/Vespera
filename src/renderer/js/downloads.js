@@ -19,7 +19,7 @@ export function upsertDownload(entry) {
 }
 export async function initDownloads() {
   if (!window.vespera) return;
-  const items = await window.vespera.app.downloads();
+  const items = await window.vespera.app.downloads(state.private);
   if (Array.isArray(items)) { downloads.items = items; persist(); }
   for (const event of ['started', 'updated', 'done']) {
     window.vespera.on('download:' + event, (entry) => {
@@ -69,6 +69,12 @@ export async function downloadAction(action, id) {
   if (!result?.ok) toast(result?.message || 'This file is no longer available.', 'error');
 }
 export function clearDownloads() { window.vespera?.app.clearDownloads(); downloads.items = downloads.items.filter((d) => ['progressing', 'paused'].includes(d.status)); persist(); }
+const DOWNLOAD_STATUS_WORDS = { completed: 'downloaded complete', progressing: 'downloading in progress', paused: 'paused', cancelled: 'cancelled canceled', interrupted: 'failed interrupted', browser: 'sent to browser downloads' };
+export function filterDownloads(items, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((d) => [d.name, d.url, d.status, DOWNLOAD_STATUS_WORDS[d.status] || ''].join(' ').toLowerCase().includes(q));
+}
 export function formatBytes(n) {
   if (!Number.isFinite(n) || n <= 0) return 'Size unknown';
   const units = ['B', 'KB', 'MB', 'GB']; let i = 0;

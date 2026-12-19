@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Vespera Sample",
+  "version": "1.0",
+  "description": "Sample extension for Vespera tests: content script, popup, options, storage, badge.",
+  "permissions": ["storage", "tabs", "scripting", "alarms", "notifications"],
+  "host_permissions": ["https://example.com/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Vespera Sample" },
+  "options_ui": { "page": "options.html" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://example.com/*"], "js": ["content.js"], "css": ["content.css"], "run_at": "document_idle" }]
+}

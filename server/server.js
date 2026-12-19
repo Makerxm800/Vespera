@@ -76,7 +76,7 @@ function listenWithFallback(server, port, host, maxRetries) {
   });
 }
 
-function createServer({ port = Number(process.env.PORT) || 4600, host = '0.0.0.0', maxPortRetries = 10 } = {}) {
+function createServer({ port = Number(process.env.PORT) || 4600, host = process.env.VESPERA_HOST || '127.0.0.1', maxPortRetries = 10 } = {}) {
   const db = new Store(path.join(dataDir(), 'db.json'));
   const secret = loadSecret();
   const router = new Router();
@@ -111,6 +111,12 @@ function createServer({ port = Number(process.env.PORT) || 4600, host = '0.0.0.0
   router.add('GET', '/proxy', (req, res, params, url) => handleProxy(req, res, url));
 
   const server = http.createServer((req, res) => {
+    // DNS-rebinding guard: only loopback Host headers may reach the local API.
+    const hostHeader = String(req.headers.host || '').toLowerCase();
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(hostHeader) && process.env.VESPERA_HOST !== '0.0.0.0') {
+      res.writeHead(403, { 'content-type': 'text/plain' });
+      return res.end('Forbidden host.');
+    }
     // Accept any Host header so live previews (proxied domains) work.
     let url;
     try { url = new URL(req.url, 'http://' + (req.headers.host || 'localhost')); }

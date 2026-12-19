@@ -146,7 +146,7 @@ body.tab-groups-disabled #btn-new-group { display: none; }
   .settings-layout .settings-nav-label { display: none; }
   .settings-layout .settings-nav a { flex: none; min-height: 32px; padding: 6px 10px; }
   .settings-layout .settings-nav a svg { display: none; }
-  .settings-layout .settings-content > .section { scroll-margin-top: 58px; }
+  .settings-layout .settings-content > .section { scroll-margin-top: 92px; }
 }
 @media (max-width: 560px) {
   .tab-group-header { max-width: 168px; gap: 2px; }

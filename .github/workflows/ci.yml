@@ -15,116 +15,44 @@ jobs:
     name: Tests (Node)
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
+      - run: npm ci
+      - run: npm test
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run unit and renderer tests
-        run: npm test
-
-  check:
-    name: Rust core compiles on ${{ matrix.os }}
+  electron:
+    name: Electron smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-          - os: windows-latest
+        os: [ubuntu-24.04, windows-latest, macos-15]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Choose Linux package-cache day
+      - run: npm ci
+      - name: Smoke test (Linux, xvfb)
         if: runner.os == 'Linux'
-        id: apt-cache-day
-        shell: bash
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        run: xvfb-run -a npm run test:electron
+      - name: Smoke test
+        if: runner.os != 'Linux'
+        run: npm run test:electron
 
-      - name: Cache Linux build dependencies
-        if: runner.os == 'Linux'
-        uses: actions/cache@v6
+  ui:
+    name: UI checks (Chromium)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
-          path: ${{ runner.temp }}/vespera-apt-cache
-          key: vespera-apt-24.04-${{ runner.arch }}-${{ hashFiles('scripts/install-linux-build-deps.sh') }}-${{ steps.apt-cache-day.outputs.day }}
-          restore-keys: |
-            vespera-apt-24.04-${{ runner.arch }}-
-
-      - name: Install Linux webview dependencies
-        if: runner.os == 'Linux'
-        run: bash scripts/install-linux-build-deps.sh
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Compile the Tauri core
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo check --color never --manifest-path src-tauri/Cargo.toml 2>&1 | tee cargo-check.log
-          cargo check --release --features custom-protocol --color never --manifest-path src-tauri/Cargo.toml 2>&1 | tee -a cargo-check.log
-
-      - name: Report Rust diagnostics
-        if: failure()
-        shell: bash
-        run: |
-          if [[ -f cargo-check.log ]]; then
-            while IFS= read -r line; do
-              case "$line" in
-                error:*|error\[*|*"--> "*|*"= note:"*|*"= help:"*)
-                  message="${line//'%'/'%25'}"
-                  message="${message//$'\r'/'%0D'}"
-                  printf '::error title=Rust compile detail::%s\n' "$message"
-                  ;;
-              esac
-            done < cargo-check.log
-            {
-              echo '### Rust compiler diagnostics'
-              echo '```text'
-              grep -E '^(error(\\[|:)|[[:space:]]+--> |[[:space:]]+= (note|help):)' cargo-check.log || true
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Upload compile log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: cargo-check-log-${{ matrix.os }}
-          path: cargo-check.log
-          if-no-files-found: ignore
-
-      - name: Report compile errors on the PR
-        if: failure() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          {
-            echo '## ❌ Rust core compile errors on ${{ matrix.os }}'
-            echo ''
-            echo '```'
-            cat cargo-check.log
-            echo '```'
-          } > comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui

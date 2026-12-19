@@ -40,7 +40,12 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
       const bms = bookmarkIndex.filter((b) => b.searchKey.includes(lower)).slice(0, 3).map((b) => ({ kind: 'bookmark', title: b.title, sub: b.url, url: b.url }));
       const hist = historyIndex.filter((h) => h.searchKey.includes(lower)).slice(0, 4).map((h) => ({ kind: 'history', title: h.title || h.url, sub: h.url, url: h.url }));
       const classified = classifyInput(query);
-      items = [...internals, ...bms, ...hist];
+      const seenUrls = new Set();
+      items = [...internals, ...bms, ...hist].filter((it) => {
+        const key = (it.url || '').toLowerCase();
+        if (!key || seenUrls.has(key)) return false;
+        seenUrls.add(key); return true;
+      });
       if (classified.kind === 'url' || classified.kind === 'internal') items.unshift({ kind: 'url', title: query, sub: 'Open website · Enter', url: query });
       else items.push({ kind: 'search', title: query, sub: 'Search with ' + engineName() + ' · Enter', query });
     }
@@ -48,7 +53,12 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
     dropdown.innerHTML = items.map((it, i) => `<div class="suggestion" id="suggestion-${i}" role="option" aria-selected="false" data-i="${i}">${icon(it.kind === 'search' ? 'search' : it.kind === 'internal' ? 'sparkle' : it.kind === 'bookmark' ? 'bookmark' : it.kind === 'url' ? 'globe' : 'clock')}<div class="s-main"><div class="s-title">${highlight(it.title, query)}</div><div class="s-sub">${highlight(it.sub, query)}</div></div><span class="s-kind">${it.kind}</span></div>`).join('');
     dropdown.classList.toggle('hidden', !items.length);
     input.setAttribute('aria-expanded', String(Boolean(items.length)));
-    dropdown.querySelectorAll('.suggestion').forEach((el) => el.addEventListener('mousedown', (e) => { e.preventDefault(); choose(Number(el.dataset.i)); }));
+    dropdown.querySelectorAll('.suggestion').forEach((el) => el.addEventListener('mousedown', (e) => {
+      if (e.button === 2) return; // right-click must not navigate
+      e.preventDefault();
+      if (e.button === 1) { const it = items[Number(el.dataset.i)]; close(); if (it) onNavigate(it.kind === 'search' ? { kind: 'search', value: it.query || it.title, newTab: true } : { kind: 'url', value: it.url, newTab: true }); return; }
+      choose(Number(el.dataset.i));
+    }));
   }
   function close() { dropdown.classList.add('hidden'); selectedIndex = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function choose(i) {
@@ -62,9 +72,21 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
       if (i === selectedIndex) { el.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', el.id); }
     });
   }
-  input.addEventListener('focus', () => { clearTimeout(blurTimer); input.select(); render(input.value); });
-  input.addEventListener('blur', () => { blurTimer = setTimeout(close, 160); });
-  input.addEventListener('input', () => {
+  let preconnected = '';
+  const preconnectSearch = () => {
+    // Warm the search engine connection while typing so Enter feels instant.
+    // Only the engine origin is contacted, never the query.
+    const origins = { startpage: 'https://www.startpage.com', duckduckgo: 'https://duckduckgo.com', bing: 'https://www.bing.com', brave: 'https://search.brave.com', google: 'https://www.google.com', ecosia: 'https://www.ecosia.org', mojeek: 'https://www.mojeek.com', wikipedia: 'https://en.wikipedia.org' };
+    const origin = origins[state.settings.searchEngine];
+    if (!origin || origin === preconnected) return;
+    preconnected = origin;
+    const link = document.createElement('link');
+    link.rel = 'preconnect'; link.href = origin;
+    document.head.appendChild(link);
+  };
+  input.addEventListener('focus', () => { clearTimeout(blurTimer); input.select(); render(input.value); preconnectSearch(); });
+  input.addEventListener('blur', () => { delete input.dataset.dirty; blurTimer = setTimeout(close, 160); });
+  input.addEventListener('input', () => { input.dataset.dirty = '1';
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => render(input.value));
   });
@@ -76,15 +98,19 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
       refreshSelection();
     } else if (e.key === 'Enter' && input.value.trim()) {
       e.preventDefault();
-      if (selectedIndex >= 0) choose(selectedIndex);
-      else { close(); input.blur(); onNavigate({ kind: 'auto', value: input.value }); }
+      if (e.altKey) { close(); delete input.dataset.dirty; input.blur(); onNavigate({ kind: 'auto', value: input.value, newTab: true }); }
+      else if (selectedIndex >= 0) choose(selectedIndex);
+      else { close(); delete input.dataset.dirty; input.blur(); onNavigate({ kind: 'auto', value: input.value }); }
     } else if (e.key === 'Escape') { close(); input.value = currentUrl === 'vespera://newtab' ? '' : currentUrl; input.blur(); }
   });
   document.getElementById('omni-go').addEventListener('click', () => { if (input.value.trim()) { close(); onNavigate({ kind: 'auto', value: input.value }); } });
   refreshEngine();
   return {
     setUrl(url, internal) {
-      currentUrl = url; input.dataset.currentUrl = url; input.value = url === 'vespera://newtab' ? '' : url;
+      currentUrl = url; input.dataset.currentUrl = url;
+      // Never erase what the user is typing because the page updated.
+      const editing = document.activeElement === input && input.dataset.dirty === '1';
+      if (!editing) input.value = url === 'vespera://newtab' ? '' : url;
       const lock = document.getElementById('lock-icon');
       lock.classList.toggle('insecure', !internal && !url.startsWith('https://'));
       document.getElementById('site-info').title = internal ? 'Vespera internal page' : url.startsWith('https://') ? 'HTTPS connection · site privacy controls' : 'Connection settings';

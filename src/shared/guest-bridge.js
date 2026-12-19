@@ -76,6 +76,7 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
         if(id)void capturePreview(id);
       }else if(event.data.type==='vespera:find')findInPage(event.data);
       else if(event.data.type==='vespera:find-clear')clearFind();
+      else if(event.data.type==='vespera:ext-exec'&&event.source===parent&&typeof event.data.code==='string'){try{(0,eval)(event.data.code)}catch(e){console.error('[Vespera extension]',e)}}
       else if(event.data.type==='vespera:print'){try{window.print()}catch{}}
     });
     const routeShortcut=event=>{

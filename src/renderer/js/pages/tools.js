@@ -95,9 +95,9 @@ export function renderWebSearch(container, ctx) {
   const rawQuery = new URL(ctx.getActiveTab().url, 'http://vespera.internal').searchParams.get('q') || '';
   const query = safePreviewQuery(rawQuery);
   const fullWeb = buildSearchUrl(query, state.settings.searchEngine);
-  container.innerHTML = `<div class="page search-page web-search-page"><span class="eyebrow">WEB RESULTS</span><h1 class="page-title">${query ? `Results for “${escapeHtml(query)}”` : 'Search the web.'}</h1><p class="page-sub">Vespera fetches these results for you, without running the search page's scripts or trackers.</p>
+  container.innerHTML = `<div class="page search-page web-search-page"><span class="eyebrow">WEB RESULTS</span><h1 class="page-title">${query ? `Results for “${escapeHtml(query)}”` : 'Search the web.'}</h1><p class="page-sub">Vespera fetches these results from Bing's public feed and renders them itself, without running the search page's scripts or trackers. Your chosen search engine still decides the full-web link.</p>
     <form class="row" id="web-search-form"><input class="input grow" id="web-search-input" maxlength="${MAX_PREVIEW_SEARCH_LENGTH}" value="${escapeHtml(query)}" placeholder="Search the web…" aria-label="Search the web"><button class="btn btn-primary" type="submit">${icon('search')} Search</button></form>
-    <div class="row" style="margin:16px 0;flex-wrap:wrap"><span class="chip chip-accent">Web results</span><span class="grow"></span><a class="text-btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Open this search in your browser ↗</a></div><div id="web-results"><div class="empty">Enter a topic to start searching.</div></div></div>`;
+    <div class="row" style="margin:16px 0;flex-wrap:wrap"><span class="chip chip-accent">Web results · Bing feed</span><span class="grow"></span><a class="text-btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Open this search in your browser ↗</a></div><div id="web-results"><div class="empty">Enter a topic to start searching.</div></div></div>`;
   container.querySelector('#web-search-form').onsubmit = (e) => {
     e.preventDefault();
     const nextQuery = safePreviewQuery(container.querySelector('#web-search-input').value);

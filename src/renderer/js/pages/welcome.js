@@ -14,6 +14,7 @@ function starfield(n = 26) {
 }
 
 export function renderWelcome(container, ctx) {
+  const initialVersion = String((typeof ctx?.version === 'function' && ctx.version()) || '1.0.0').replace(/[^0-9A-Za-z.+-]/g, '') || '1.0.0';
   container.innerHTML = `
     <div class="page">
       <div class="welcome-hero">
@@ -21,7 +22,7 @@ export function renderWelcome(container, ctx) {
         <div class="hero-kicker">${icon('sparkle')} A calmer corner of the internet</div>
         <h1>Welcome to <span class="grad">Vespera.</span><br>The web, on your terms.</h1>
         <p class="hero-sub">
-          Vespera is a free, open-source desktop browser built on your system’s web engine: no usage telemetry,
+          Vespera is a free, open-source desktop browser built on Chromium: no usage telemetry,
           built-in tracker and ad blocking, tracking-link cleanup, and a calm interface that stays out of your way.
         </p>
         <div class="hero-actions">
@@ -90,6 +91,15 @@ export function renderWelcome(container, ctx) {
       </div>
 
       <div class="section">
+        <div class="card welcome-footer">
+          <div class="setting-row" style="border:none;background:transparent;padding:10px 0">
+            <div><div class="s-label">Vespera <span id="w-version">${initialVersion}</span></div><div class="s-desc" id="w-update-status">You’re on this build. Check any time for a newer one.</div></div>
+            <div class="s-control"><button class="btn" id="w-check-update">${icon('update')} Check for updates</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
         <div class="pledge">
           ${icon('heart')}
           <div>
@@ -103,6 +113,35 @@ export function renderWelcome(container, ctx) {
       </div>
     </div>`;
 
+  // Fill in the real build version when the desktop bridge answers.
+  Promise.resolve(window.vespera?.app?.version?.()).then((v) => {
+    const version = typeof v === 'string' ? v : v?.version;
+    const el = container.querySelector('#w-version');
+    if (version && el) el.textContent = version;
+  }).catch(() => {});
+  container.querySelector('#w-check-update').onclick = async (event) => {
+    const button = event.currentTarget;
+    const status = container.querySelector('#w-update-status');
+    if (!window.vespera?.app?.checkUpdate) {
+      status.textContent = 'The web preview can’t check for desktop updates — opening release notes instead.';
+      ctx.navigate('vespera://updates');
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Checking…';
+    try {
+      const result = await window.vespera.app.checkUpdate();
+      if (!result?.ok) status.textContent = result?.message || 'Could not check for updates. Try again in a moment.';
+      else if (result.updateAvailable || result.hasUpdate) {
+        status.textContent = `Vespera ${result.latest} is available. Opening release notes…`;
+        ctx.navigate('vespera://updates');
+      } else status.textContent = `You’re up to date · v${result.latest || result.current || initialVersion}`;
+    } catch (err) {
+      status.textContent = err.message || 'Could not check for updates.';
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  };
   container.querySelector('#w-start').onclick = () => ctx.navigate('vespera://newtab');
   container.querySelector('#w-customize').onclick = () => ctx.navigate('vespera://settings#appearance');
   container.querySelector('#w-explore').onclick = () => ctx.navigate('vespera://privacy');

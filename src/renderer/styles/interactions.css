@@ -1,4 +1,8 @@
-/* Shared interaction polish: consistent, restrained motion across Vespera UI. */
+/* Shared interaction polish: calm, consistent motion across the Vespera UI.
+   Only real buttons lift, and only a little. Dense rows (menu items, tabs,
+   list rows) never move under the pointer — shifting rows feel jittery and
+   make targets harder to hit. Icons do not get a second transform on top of
+   their button; toolbar icons keep their own action keyframes in chrome.css. */
 
 :where(button, [role="button"], [role="menuitem"], .btn) {
   -webkit-tap-highlight-color: transparent;
@@ -18,37 +22,39 @@ button:not(:disabled),
     filter var(--med);
 }
 
-:where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):hover {
-  transform: translateY(-1px) scale(1.015);
+/* Subtle lift for standalone controls only. */
+:where(.btn, .icon-btn):not(:disabled):hover {
+  transform: translateY(-1px);
 }
 
-:where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):active {
-  transform: translateY(0) scale(.965);
-}
-
-button:not(:disabled):active,
-[role="button"]:not([aria-disabled="true"]):active,
-[role="menuitem"]:active,
-.btn:active {
+:where(.btn, .icon-btn):not(:disabled):active {
+  transform: translateY(0) scale(.97);
   transition-duration: 90ms;
 }
 
-/* Every inline icon gets the same quick lift; toolbar-specific keyframes remain
-   in charge where an icon already has a distinct action animation. */
+/* Menu items and other dense rows: colour feedback only, no movement. */
+:where([role="menuitem"], .menu-item):hover,
+:where([role="menuitem"], .menu-item):active {
+  transform: none;
+}
+
 button:not(:disabled) svg,
 [role="button"]:not([aria-disabled="true"]) svg,
 [role="menuitem"] svg,
 .btn svg {
   transform-origin: center;
-  transition: transform var(--med), color var(--fast), filter var(--med), opacity var(--fast);
+  transition: color var(--fast), filter var(--med), opacity var(--fast);
 }
 
-:where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):hover svg {
-  transform: translateY(-1px) scale(1.07);
+/* Lite effects: no lift, no press scale, no icon motion. */
+html[data-effects="lite"] :where(.btn, .icon-btn):not(:disabled):hover,
+html[data-effects="lite"] :where(.btn, .icon-btn):not(:disabled):active {
+  transform: none !important;
 }
 
-:where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):active svg {
-  transform: scale(.9);
+html[data-effects="lite"] button svg,
+html[data-effects="lite"] .btn svg {
+  animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -72,7 +78,7 @@ button:not(:disabled) svg,
 
   :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):hover,
   :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], .btn):active {
-    transform: none;
+    transform: none !important;
     box-shadow: none;
   }
 

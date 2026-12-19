@@ -5,6 +5,7 @@ import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
 import { isPreviewPrivate, isPrivateSession } from './private-window.js';
 
 const previewPrivate = isPreviewPrivate();
+const privateSession = isPrivateSession();
 const SETTINGS_KEY = 'vespera.settings';
 const BOOKMARKS_KEY = 'vespera.bookmarks';
 const HISTORY_KEY = 'vespera.history';
@@ -37,12 +38,19 @@ export const DEFAULT_SETTINGS = {
   reduceEffects: 'auto',         // auto | on | off — turns off blur and background animation
   shields: {
     enabled: true,
+    mode: 'standard',            // standard | aggressive (first-party ads too)
     blockTrackers: true,
     blockAds: true,
-    blockAnnoyances: false,
+    blockAnnoyances: true,
     cleanLinks: true,
     httpsOnly: true,
     gpc: true,                   // Global Privacy Control + DNT headers
+    cookies: 'third-party',      // third-party | all | off
+    fingerprinting: true,        // canvas/audio noise + reduced signals
+    blockScripts: false,
+    blockAutoplay: true,
+    blockSocial: false,
+    customFilters: '',           // user filter rules, one per line
   },
   allowlist: {},                 // hostname -> true (shields off for that site)
   wallpaper: { type: 'builtin', id: 'twilight' },
@@ -82,7 +90,10 @@ function normalizedTabBehavior(value = {}) {
 }
 
 function save(key, value) {
+  // Private windows share the renderer origin, so guard every write here:
+  // only an explicitly created bookmark may persist (Chrome behavior).
   if (previewPrivate) return true;
+  if (privateSession && key !== BOOKMARKS_KEY) return true;
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { queueMicrotask(() => bus.emit('storage-error', 'Device storage is full or unavailable. This change could not be saved.')); return false; }
 }
@@ -104,18 +115,51 @@ class Emitter {
 
 export const bus = new Emitter();
 
-const initialSettings = load(SETTINGS_KEY, DEFAULT_SETTINGS);
+// Native private windows run in their own in-memory UI partition, so their
+// localStorage is empty (or holds only earlier private-session leftovers).
+// Seed settings read-only from the normal profile's prefs instead; changes
+// made in private are kept in memory only (see save()/saveSettings()).
+const prefsSeed = (!previewPrivate && privateSession
+  && window.vespera?.prefs?.seed && typeof window.vespera.prefs.seed === 'object'
+  && !Array.isArray(window.vespera.prefs.seed))
+  ? structuredClone(window.vespera.prefs.seed)
+  : null;
+const initialSettings = prefsSeed
+  ? { ...structuredClone(DEFAULT_SETTINGS), ...prefsSeed }
+  : load(SETTINGS_KEY, DEFAULT_SETTINGS);
 initialSettings.shields = { ...DEFAULT_SETTINGS.shields, ...(initialSettings.shields || {}) };
-delete initialSettings.shields.antiFingerprint; // Older builds stored a protection toggle that was not implemented.
+delete initialSettings.shields.antiFingerprint; // legacy key; fingerprinting is the implemented setting now
 initialSettings.tabBehavior = normalizedTabBehavior(initialSettings.tabBehavior);
+initialSettings.extensions = { ...DEFAULT_SETTINGS.extensions, ...(initialSettings.extensions || {}) };
+initialSettings.allowlist = (initialSettings.allowlist && typeof initialSettings.allowlist === 'object' && !Array.isArray(initialSettings.allowlist)) ? initialSettings.allowlist : {};
+// Mirror normal settings into main-process prefs so a private window opened
+// later can seed from them even if no setting changed this session.
+if (!privateSession) {
+  try { window.vespera?.prefs?.save(structuredClone(initialSettings)); } catch { /* preview */ }
+}
+
+const validItems = (value, check) => (Array.isArray(value) ? value.filter(check) : []);
+const cleanTombstones = (value) => {
+  const out = {};
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [url, at] of Object.entries(value)) if (typeof url === 'string' && Number.isFinite(at)) out[url] = at;
+  }
+  return out;
+};
+const initialBookmarks = load(BOOKMARKS_KEY, { items: [], deleted: {} });
+const initialHistory = privateSession ? { items: [], deleted: {} } : load(HISTORY_KEY, { items: [], deleted: {} });
+const initialStats = privateSession ? { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {} } : load(STATS_KEY, { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {} });
 
 export const state = {
   private: isPrivateSession(),
   settings: initialSettings,
-  bookmarks: load(BOOKMARKS_KEY, { items: [] }).items || [],
-  history: load(HISTORY_KEY, { items: [] }).items || [],
-  stats: load(STATS_KEY, { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {} }),
-  user: api.getToken() ? api.getCachedUser() : null,
+  bookmarks: validItems(initialBookmarks.items, (b) => b && typeof b.url === 'string' && /^https?:/.test(b.url)),
+  deletedBookmarks: cleanTombstones(initialBookmarks.deleted),
+  history: validItems(initialHistory.items, (h) => h && typeof h.url === 'string' && /^https?:/.test(h.url)),
+  deletedHistory: cleanTombstones(initialHistory.deleted),
+  stats: { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {}, ...initialStats,
+    bySite: (initialStats.bySite && typeof initialStats.bySite === 'object' && !Array.isArray(initialStats.bySite)) ? initialStats.bySite : {} },
+  user: !privateSession && api.getToken() ? api.getCachedUser() : null,
 
   saveSettings() {
     // Deep-merge shields so partial objects don't drop keys.
@@ -133,7 +177,7 @@ export const state = {
     };
     this.settings = merged;
     const saved = save(SETTINGS_KEY, merged);
-    window.vespera?.prefs?.save(merged);
+    if (!this.private) window.vespera?.prefs?.save(merged);
     bus.emit('settings', merged);
     // Developer mode is a local security control; never enable it on another
     // device just because that account syncs ordinary appearance preferences.
@@ -154,19 +198,23 @@ export const state = {
   },
 
   // ---- bookmarks ----
-  addBookmark({ title, url }) {
-    if (this.bookmarks.some((b) => b.url === url)) return false;
-    this.bookmarks.unshift({ id: 'b_' + Math.random().toString(36).slice(2, 10), title, url, createdAt: Date.now() });
-    save(BOOKMARKS_KEY, { items: this.bookmarks });
+  saveBookmarks() {
+    save(BOOKMARKS_KEY, { items: this.bookmarks, deleted: this.deletedBookmarks });
     bus.emit('bookmarks', this.bookmarks);
-    this.pushSync('bookmarks', { items: this.bookmarks });
+    this.pushSync('bookmarks', { items: this.bookmarks, deleted: this.deletedBookmarks });
+  },
+  addBookmark({ title, url, favicon }) {
+    if (this.bookmarks.some((b) => b.url === url)) return false;
+    delete this.deletedBookmarks[url];
+    this.bookmarks.unshift({ id: 'b_' + Math.random().toString(36).slice(2, 10), title, url, favicon: favicon || '', createdAt: Date.now() });
+    this.saveBookmarks();
     return true;
   },
   removeBookmark(id) {
+    const removed = this.bookmarks.find((b) => b.id === id);
     this.bookmarks = this.bookmarks.filter((b) => b.id !== id);
-    save(BOOKMARKS_KEY, { items: this.bookmarks });
-    bus.emit('bookmarks', this.bookmarks);
-    this.pushSync('bookmarks', { items: this.bookmarks });
+    if (removed) this.deletedBookmarks[removed.url] = Date.now(); // tombstone: sync must not resurrect it
+    this.saveBookmarks();
   },
   isBookmarked(url) {
     return this.bookmarks.some((b) => b.url === url);
@@ -177,36 +225,46 @@ export const state = {
     if (this.private || url.startsWith('vespera://') || !/^https?:/.test(url)) return;
     const previous = this.history.find((h) => h.url === url);
     this.history = this.history.filter((h) => h.url !== url);
+    delete this.deletedHistory[url];
     this.history.unshift({ title: title && title !== url ? title : (previous?.title || url), url, visitedAt: Date.now() });
     if (this.history.length > 500) this.history.length = 500;
-    save(HISTORY_KEY, { items: this.history });
+    save(HISTORY_KEY, { items: this.history, deleted: this.deletedHistory });
     bus.emit('history', this.history);
-    this.pushSync('history', { items: this.history.slice(0, 200) });
+    this.pushSync('history', { items: this.history.slice(0, 200), deleted: this.deletedHistory });
   },
   removeHistory(url) {
     this.history = this.history.filter((h) => h.url !== url);
-    save(HISTORY_KEY, { items: this.history });
+    this.deletedHistory[url] = Date.now();
+    save(HISTORY_KEY, { items: this.history, deleted: this.deletedHistory });
     bus.emit('history', this.history);
-    this.pushSync('history', { items: this.history });
+    this.pushSync('history', { items: this.history, deleted: this.deletedHistory });
   },
   clearHistory() {
+    for (const h of this.history) this.deletedHistory[h.url] = Date.now();
     this.history = [];
-    save(HISTORY_KEY, { items: [] });
+    save(HISTORY_KEY, { items: [], deleted: this.deletedHistory });
     bus.emit('history', []);
-    this.pushSync('history', { items: [] });
+    this.pushSync('history', { items: [], deleted: this.deletedHistory });
   },
 
   // ---- privacy stats (session lifetime, per browser) ----
-  recordBlock(kind, host) {
-    if (kind === 'tracker') this.stats.trackers++;
-    else if (kind === 'ad') this.stats.ads++;
-    else if (kind === 'link') this.stats.linksCleaned++;
-    else if (kind === 'https') this.stats.httpsUpgrades++;
+  recordBlock(kind, host, count = 1) {
+    const n = Math.max(1, Number(count) || 1);
+    if (kind === 'tracker') this.stats.trackers += n;
+    else if (kind === 'ad') this.stats.ads += n;
+    else if (kind === 'link') this.stats.linksCleaned += n;
+    else if (kind === 'https') this.stats.httpsUpgrades += n;
     if (host && (kind === 'tracker' || kind === 'ad')) {
-      this.stats.bySite[host] = (this.stats.bySite[host] || 0) + 1;
+      this.stats.bySite[host] = (this.stats.bySite[host] || 0) + n;
     }
-    if (!this.private) save(STATS_KEY, this.stats);
-    bus.emit('stats', this.stats);
+    // Throttle disk writes + UI events: busy pages block hundreds of requests.
+    if (!this._statsTimer) {
+      this._statsTimer = setTimeout(() => {
+        this._statsTimer = null;
+        if (!this.private) save(STATS_KEY, this.stats);
+        bus.emit('stats', this.stats);
+      }, 400);
+    }
   },
 
   // ---- account sync (last-write-wins) ----
@@ -245,20 +303,25 @@ export const state = {
         allowlist: { ...(settings.allowlist || {}) },
       };
       save(SETTINGS_KEY, this.settings);
+      if (!this.private) { try { window.vespera?.prefs?.save(structuredClone(this.settings)); } catch { /* preview */ } }
       bus.emit('settings', this.settings);
     }
     if (bookmarks && Array.isArray(bookmarks.items)) {
-      const remote = bookmarks.items.filter((b) => b && typeof b.url === 'string');
+      this.deletedBookmarks = { ...cleanTombstones(bookmarks.deleted), ...this.deletedBookmarks };
+      const alive = (b) => !(this.deletedBookmarks[b.url] && this.deletedBookmarks[b.url] >= (b.createdAt || 0));
+      const remote = bookmarks.items.filter((b) => b && typeof b.url === 'string' && alive(b));
       const seen = new Set(remote.map((b) => b.url));
-      this.bookmarks = [...remote, ...this.bookmarks.filter((b) => !seen.has(b.url))];
-      save(BOOKMARKS_KEY, { items: this.bookmarks });
+      this.bookmarks = [...remote, ...this.bookmarks.filter((b) => !seen.has(b.url) && alive(b))];
+      save(BOOKMARKS_KEY, { items: this.bookmarks, deleted: this.deletedBookmarks });
       bus.emit('bookmarks', this.bookmarks);
     }
     if (history && Array.isArray(history.items)) {
-      const remote = history.items.filter((h) => h && typeof h.url === 'string' && Number.isFinite(h.visitedAt));
-      this.history = [...remote, ...this.history.filter((h) => !remote.some((r2) => r2.url === h.url))]
+      this.deletedHistory = { ...cleanTombstones(history.deleted), ...this.deletedHistory };
+      const alive = (h) => !(this.deletedHistory[h.url] && this.deletedHistory[h.url] >= (h.visitedAt || 0));
+      const remote = history.items.filter((h) => h && typeof h.url === 'string' && Number.isFinite(h.visitedAt) && alive(h));
+      this.history = [...remote, ...this.history.filter((h) => alive(h) && !remote.some((r2) => r2.url === h.url))]
         .sort((a, b) => b.visitedAt - a.visitedAt).slice(0, 500);
-      save(HISTORY_KEY, { items: this.history });
+      save(HISTORY_KEY, { items: this.history, deleted: this.deletedHistory });
       bus.emit('history', this.history);
     }
     return { ok: true };
@@ -270,8 +333,8 @@ export const state = {
     if (!pulled.ok) return pulled;
     const parts = [
       ['settings', this.settings],
-      ['bookmarks', { items: this.bookmarks }],
-      ['history', { items: this.history.slice(0, 200) }],
+      ['bookmarks', { items: this.bookmarks, deleted: this.deletedBookmarks }],
+      ['history', { items: this.history.slice(0, 200), deleted: this.deletedHistory }],
     ];
     for (const [part, value] of parts) {
       clearTimeout(this.syncTimers[part]);
@@ -285,6 +348,14 @@ export const state = {
   },
 
   async setUser(user) {
+    if (this.private && user) {
+      // Sign-in is paused in private windows: drop any token a caller just
+      // stored and never load/sync account data here.
+      api.setSession(null, null);
+      this.user = null;
+      bus.emit('user', null);
+      return { ok: false, skipped: true, message: 'Sign-in is paused in private windows.' };
+    }
     this.user = user;
     api.setSession(api.getToken(), user);
     if (!user) {
