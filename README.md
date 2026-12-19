@@ -1,14 +1,30 @@
 # Vespera Browser 🚀
 
 > **A community-first privacy browser built for speed and a calm interface.**
-> Tauri v2 shell · Twilight UI · zero telemetry · local-first accounts + sync · community-voted roadmap.
+> Chromium (Electron) · Twilight UI · zero telemetry · local-first accounts + sync · community-voted roadmap.
 
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v0.2.12** — A short product tour greets you on the first launch and never comes back, preview pages load faster from an in-memory asset cache, every link inside Vespera stays inside Vespera, and the preview's default-browser row now points at the real desktop installers. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers; release builds use the manual, tested Actions path.
+**v1.0.0** — Vespera is remade on Chromium (Electron): real browser tabs, Chrome-like extensions with popups, options and background contexts, a default-browser flow that actually turns on, and the same Twilight identity, privacy tools and features. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
+
+![Vespera 1.0.0](docs/screenshots/hero.png)
 
 ---
+
+## ✨ What's new in 1.0.0
+
+* **Chromium everywhere** — Vespera now runs on Electron/Chromium on Windows, macOS and Linux, so pages, sign-ins, media and site features behave like a real browser instead of a system-webview preview. Every feature stayed: tabs and groups, Shields, Reader View, downloads, history, bookmarks, accounts/sync, community voting, themes and wallpapers.
+* **Extensions like Chrome** — install from the Chrome Web Store link, a .zip/.crx package, or an unpacked folder in Developer mode. Cards show icon, version, permissions, site access and compatibility warnings; enable/disable, remove, reload, pin to the toolbar, and open the real popup and options pages. Content scripts, storage, runtime messaging, tabs, scripting and action badges run through Chromium's extension host. Honest limits: `webRequest` blocking, native messaging, debugger and proxy APIs are not supported, and extensions using them say so on their card.
+* **Default browser that turns on** — Settings registers Vespera for HTTP, HTTPS and HTML files, opens the exact Windows Default Apps / macOS Desktop & Dock / Linux default-apps flow, and re-checks when you come back. It only claims success when the OS confirms it. Links from other apps open in Vespera.
+* **Privacy in the engine** — Shields block trackers/ads at the network layer with per-site counters and allowlist, strip tracking parameters, upgrade HTTP to HTTPS, and send GPC/DNT. Private windows use a separate in-memory session.
+* **Icons, motion, details** — icons match their actions (puzzle, book, history, logs, update, real star), menus stay still under the pointer, restored background tabs load on first click instead of at startup, and search says plainly where results come from.
+
+## ✨ What's new in 0.2.13
+
+* **Async streaming updater** — update checks and downloads run asynchronously without a 120-second timeout cap and validate HTTP status before installing.
+* **Reliable platform installers** — spawn/exit handling is safer across platforms, Linux `.AppImage` files receive `+x` permissions, and Windows falls back by architecture or to `.msi` installers.
+* **Cleaner temp files & retries** — downloaded installer temp files are cleaned up, and update-check timestamps only advance on successful checks so failed checks retry reliably.
 
 ## ✨ What's new in 0.2.12
 
@@ -68,6 +84,22 @@ Earlier desktop highlights—including the v0.2.5 extension runtime, default-bro
 
 ---
 
+## 📸 Screenshots
+
+| Home | Privacy Hub |
+|---|---|
+| ![Vespera home](docs/screenshots/home.png) | ![Vespera Privacy Hub](docs/screenshots/privacy.png) |
+
+| Settings | Extensions |
+|---|---|
+| ![Vespera Settings](docs/screenshots/settings.png) | ![Vespera Extensions](docs/screenshots/extensions.png) |
+
+| Shields panel |
+|---|
+| ![Vespera Shields panel](docs/screenshots/shields.png) |
+
+---
+
 ## ✨ Why Vespera
 
 * **🔒 Privacy by default** — no telemetry, no data harvesting, no usage profiles. Your browsing belongs to you.
@@ -84,8 +116,8 @@ Earlier desktop highlights—including the v0.2.5 extension runtime, default-bro
 | Tracking links (`utm_*`, `fbclid`, `gclid`) | **Stripped automatically** | Kept and profiled |
 | Vertical tabs, tab groups, command palette | **Built in** | Extensions or nothing |
 | Feature roadmap | **Voted in-app by the community** | Decided in a boardroom |
-| Sync accounts | **Your own server, scrypt-hashed passwords** | Corporate identity lock-in |
-| Global Privacy Control + DNT | **Sent on every request** | Off by default |
+| Sync accounts | **Local-first, scrypt-hashed passwords; sync is not end-to-end encrypted yet** | Corporate identity lock-in |
+| Global Privacy Control + DNT | **Sent on proxied requests when enabled** (sites may still ignore it) | Off by default |
 | Per-site Shields | **One click, live counters** | Buried settings |
 
 ---
@@ -130,7 +162,7 @@ and the browser launches right away.
 | Command palette | `Ctrl+K` |
 | New tab / close tab / reopen closed | `Ctrl+T` / `Ctrl+W` / `Ctrl+Shift+T` |
 | Switch to tab 1–9 | `Ctrl+1` … `Ctrl+9` |
-| Move the current tab | `Ctrl+Shift+PageUp` / `PageDown`, or `Shift+←/→` |
+| Move the current tab | `Ctrl+Shift+PageUp` / `PageDown` |
 | Find in page | `Ctrl+F` |
 | Bookmarks bar / History | `Ctrl+Shift+B` / `Ctrl+H` |
 | Hide the sidebar | browser menu → **Hide sidebar** |
@@ -143,31 +175,34 @@ status, errors with stack traces):
 
 - **Inside the app:** menu (⋮) → **View logs**, or type `vespera://logs`
   in the address bar.
-- **On disk:** `%APPDATA%\vespera-browser\logs\vespera.log` on Windows,
-  `~/Library/Application Support/vespera-browser/logs/vespera.log` on macOS,
-  `~/.config/vespera-browser/logs/vespera.log` on Linux.
+- **On disk:** under the app data folder for `app.vespera.browser` —
+  `%APPDATA%\app.vespera.browser\logs\vespera.log` on Windows,
+  `~/Library/Application Support/app.vespera.browser/logs/vespera.log` on macOS,
+  `~/.local/share/app.vespera.browser/logs/vespera.log` on Linux.
 - If the app can't start at all, it shows a dialog that includes the exact
   log path — attach that file when reporting a problem.
 
-### 🗑️ Uninstalling — leaves nothing behind
+### 🗑️ Uninstalling
 
 - **Windows:** Settings → Apps → Installed apps → **Vespera → Uninstall**
-  (or Start Menu → Vespera → Uninstall). The uninstaller removes the program,
-  its Start Menu/Desktop shortcuts, **all registry entries**, and — since
-  v0.1.1 — all local Vespera data too (accounts, history, settings).
+  (or Start Menu → Vespera → Uninstall). The uninstaller removes the program
+  and its shortcuts.
 - **macOS:** drag Vespera from Applications to the Trash.
 - **Linux:** delete the `.AppImage` file, or `sudo apt remove vespera` for the `.deb`.
+- Removing the app does not automatically delete your local Vespera data
+  (settings, history, bookmarks). Delete the `app.vespera.browser` app-data
+  folder above as well if you want that gone too.
 
 ---
 
 ## 🛠️ Build from source (for developers)
 
 ```bash
-# 1. Install (Node dependencies for the UI and the Tauri CLI)
+# 1. Install (Node dependencies, Electron, electron-builder)
 npm install
 
-# 2. Run the desktop browser (needs the Rust toolchain)
-npm start            # = tauri dev
+# 2. Run the desktop browser
+npm start            # = electron .
 
 # …or run the web preview of the same UI (browser-in-browser demo)
 npm run preview     # then open http://localhost:4600
@@ -178,15 +213,11 @@ npm test
 # Run real Chromium UI checks (after npx playwright install chromium)
 npm run test:ui
 
-# Build installers for your current platform (Tauri bundles in src-tauri/target)
+# Build installers for your current platform (electron-builder output in dist/)
 npm run dist
 ```
 
-**Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
-On Linux you also need the webview development packages (see the release
-workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v0.2.12**
-— see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
+**Requirements:** Node.js 20.19+ (GitHub checks use Node 22) and npm. **Current release source: v1.0.0** — see [RELEASING.md](RELEASING.md) for the tagged publishing path.
 
 ### Live web preview / installable app
 
@@ -203,7 +234,7 @@ The preview includes a manifest and app-shell cache, so supported browsers can o
 - [x] **Built-in tracker and ad blocking** — bundled tracker/ad/annoyance blocklists enforced at the network layer, live per-site shield counters, one-click site allowlist, Privacy Hub with real statistics.
 - [x] **Community feature voting** — in-app board: post ideas, upvote/downvote, comment, track statuses (open → planned → in-progress → shipped).
 - [x] **Tab groups with colors** — drag-to-group, group rename, tinted tabs, context-menu join/leave.
-- [x] **Extensions and built-in tools** — the desktop app supports a subset of extension page scripts and styles, with permission review, pinning and per-site access. The hosted preview focuses on Vespera's built-in tools because it has no extension runtime.
+- [x] **Extensions and built-in tools** — the desktop app runs Chrome-like extensions (Web Store/package/unpacked installs, popups, options, background contexts) with permission review, pinning and per-site access. The hosted preview focuses on Vespera's built-in tools because it has no extension runtime.
 
 ### What's next (vote on these in `vespera://community`!)
 
@@ -217,42 +248,32 @@ The preview includes a manifest and app-shell cache, so supported browsers can o
 
 ```
 Vespera/
-├── src-tauri/          The Tauri v2 shell (Rust)
-│   ├── src/
-│   │   ├── main.rs / lib.rs       App setup, IPC commands, window creation
-│   │   ├── server.rs               Local UI + /proxy + /api server (127.0.0.1)
-│   │   ├── proxy.rs                Preview proxy: fetch, rewrite, block, guest bridge
-│   │   ├── filters.rs              EasyList-subset filter engine (ported from JS)
-│   │   ├── update.rs               GitHub Releases updater
-│   │   ├── downloads.rs            Background download manager
-│   │   ├── extensions.rs           Local extension registry
-│   │   ├── permissions.rs          Site permission policy
-│   │   ├── prefs.rs / logs.rs / window.rs / default_browser.rs
-│   ├── assets/         Generated blocklists + extension catalog
-│   └── icons/          Generated app icons
 ├── src/
+│   ├── main/           Electron main process (Chromium shell)
+│   │   ├── main.js       Windows, sessions, Shields engine, extensions host,
+│   │   │                 downloads, permissions, default browser, updater, IPC
+│   │   └── preload.js    Allowlisted bridge (contextIsolation, no Node in UI)
 │   ├── shared/         Privacy + tab logic shared by every layer
 │   │   ├── filter-engine.js    EasyList-subset matcher (optimized core)
 │   │   ├── blocklists.js       Bundled tracker/ad/annoyance lists
-│   │   ├── guest-bridge.js     Bridge script injected into proxied pages
-│   │   ├── permissions.js      Site permission policy (pure functions)
+│   │   ├── guest-bridge.js     Bridge script injected into proxied preview pages
 │   │   ├── extensions.mjs      Built-in extensions + store catalog
 │   │   ├── tab-order.mjs       Pure drag-and-drop ordering (unit tested)
 │   │   └── privacy-utils.mjs   Link cleaning, search engines, omnibox logic
 │   └── renderer/       The Vespera chrome UI (vanilla ESM, zero frameworks)
 │       ├── styles/     Twilight design system (tokens, chrome, pages)
-│       └── js/         Tabs, omnibox, shields, palette, state, tauri-bridge, Settings + all pages
-├── server/             Local service for the web preview (zero dependencies)
-│   ├── routes/         Accounts, sync, community voting API
-│   └── lib/            Auth (scrypt+HMAC), atomic JSON store, preview proxy
-├── scripts/            Icon generator, UI checks, friendly postinstall
-├── .github/workflows/release.yml   Automated multi-OS Tauri build & release
+│       └── js/         Tabs, omnibox, shields, palette, state, Settings + all pages
+├── server/             Local service: UI, accounts/sync/community API, preview proxy
+├── build/              Installer assets (icons, NSIS registration hooks)
+├── fixtures/           Sample extension used by the Electron smoke test
+├── scripts/            UI checks, Electron smoke test, icon generator
+├── .github/workflows/  CI (tests, Electron smoke on 3 OSes, UI) + tagged release
 └── test/               Unit/service tests: engine semantics, auth, store, tab ordering
 ```
 
-* **Accounts** — scrypt-hashed passwords, HMAC-signed stateless tokens, rate limiting. Nothing leaves your machine.
+* **Accounts** — scrypt-hashed passwords, HMAC-signed stateless tokens, rate limiting. Account and sync data goes to the Vespera service you sign in to; sync is not end-to-end encrypted yet.
 * **Sync** — per-user collections (settings, bookmarks, history) with last-write-wins merging; works against any Vespera service URL.
-* **A small native core.** The browser UI is plain ESM with zero frameworks; the only runtime dependency is the Tauri webview on each platform.
+* **Chromium core, plain UI.** The browser UI is vanilla ESM with zero frameworks; pages run in real Chromium tabs with separate normal/private sessions, and web content gets no Node or preload access.
 
 ---
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0
+
+- Changed: Vespera is remade on Electron/Chromium for Windows, macOS and Linux — real browser tabs and sessions instead of a system-webview proxy. Identity and every feature kept.
+- New: Chrome-like extensions — Web Store/.zip/.crx/unpacked installs, manager cards with permissions, site access and compatibility warnings, enable/disable/remove/reload, toolbar pinning, real popup/options pages, background contexts, content scripts, storage, messaging, tabs/scripting/action APIs via Chromium. Unsupported: webRequest blocking, native messaging, debugger, proxy APIs (flagged on the card).
+- Fixed: default browser end-to-end — HTTP/HTTPS/HTML registration in installers and Settings, accurate OS detection, opens the correct Windows/macOS/Linux flow, re-checks on return, external links open in Vespera. Never fakes the OS confirmation.
+- Improved: Shields at the network layer (tracker/ad blocking, counters, allowlist, tracking-parameter stripping, HTTPS upgrade, GPC/DNT); private windows use a separate in-memory session; permission prompts for camera/mic/location/notifications.
+- Improved: icons match actions, calmer motion, restored background tabs sleep until clicked, honest search labelling, version notes agree everywhere.
+
+## 0.2.13
+
+- Improved: update checks and downloads run asynchronously without a 120-second timeout cap and validate HTTP status before installing.
+- Fixed: installer spawn/exit handling is safer across platforms, Linux `.AppImage` files receive `+x` permissions, and Windows falls back by architecture or to `.msi` installers.
+- Fixed: downloaded installer temp files are cleaned up, and update-check timestamps only advance on successful checks so failed checks retry reliably.
+
 ## 0.2.12
 
 - New: a short product tour runs the first time Vespera opens and then never returns. It shows the search engine in use, shields, memory saver and the main shortcuts, and Settings has a Product tour button to replay it.
