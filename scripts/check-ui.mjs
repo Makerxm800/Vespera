@@ -175,7 +175,7 @@ try {
     const secondHeader = page.locator('.tab-group-header').nth(1);
     const secondGroupId = await secondHeader.getAttribute('data-group-header');
     const targetBox = await secondHeader.boundingBox();
-    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
+    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { sourcePosition: { x: 4, y: targetBox.height / 2 }, targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
     assert.deepEqual(await page.locator('.tab-group-header').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [secondGroupId, groupId]);
 
     await go('vespera://settings#tabs');
