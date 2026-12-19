@@ -241,9 +241,17 @@ export function internalPageKey(url) {
 export function safeTabUrl(value, { allowFile = false } = {}) {
   const text = String(value || '').trim();
   if (/^vespera:\/\//i.test(text)) return text;
+  if (/^view-source:/i.test(text)) {
+    const inner = safeTabUrl(text.slice('view-source:'.length), { allowFile });
+    return inner && !/^vespera:/i.test(inner) ? 'view-source:' + inner : null;
+  }
   try {
     const u = new URL(text);
-    if (['https:', 'http:'].includes(u.protocol)) return u.href;
+    if (['https:', 'http:'].includes(u.protocol)) {
+      // Never persist or display embedded credentials in tabs/history.
+      u.username = ''; u.password = '';
+      return u.href;
+    }
     // Reject UNC/network shares and ambiguous encoded separators as well as
     // non-canonical forms. A local file must be explicitly requested by a
     // trusted desktop navigation path.
