@@ -377,7 +377,8 @@ function buildRail() {
   $('rail').innerHTML = items.map(([url, ic, title]) => `<button class="icon-btn" data-nav="${url}" title="${title}" aria-label="${title}">${icon(ic)}</button>`).join('')
     + `<div class="rail-sep"></div><button class="icon-btn" data-vtabs title="Show tabs on the side" aria-label="Show tabs on the side">${icon('panel')}</button>`
     + `<button class="icon-btn rail-collapse" data-rail-collapse title="Hide sidebar" aria-label="Hide sidebar">${icon('x')}</button>`;
-  $('vtabs-foot').innerHTML = [...items.slice(1), ['vespera://settings', 'gear', 'Settings']].map(([url, ic, title]) => `<button class="vtab-nav" data-nav="${url}">${icon(ic)} ${title}</button>`).join('');
+  // Settings lives in the browser menu (and Ctrl+,) — not duplicated here.
+  $('vtabs-foot').innerHTML = items.slice(1).map(([url, ic, title]) => `<button class="vtab-nav" data-nav="${url}">${icon(ic)} ${title}</button>`).join('');
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.nav));
     btn.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); tabs.add(btn.dataset.nav); } });
