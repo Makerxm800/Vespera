@@ -13,6 +13,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const VERSION = require('../../package.json').version;
@@ -28,7 +29,7 @@ function launchUrlFromArgs(argv) {
       try { return new URL(value).href; } catch { /* keep looking */ }
     }
     if (/\.html?$/i.test(value) && fs.existsSync(value)) {
-      return 'file://' + path.resolve(value).split(path.sep).map(encodeURIComponent).join('/');
+      return pathToFileURL(path.resolve(value)).href;
     }
   }
   return null;
@@ -1218,29 +1219,48 @@ app.whenReady().then(async () => {
     await probe('mouseFixture', async () => {
       const fixturePath = path.join(dataDir, 'mouse-fixture.html');
       fs.writeFileSync(fixturePath, '<title>Mouse fixture</title><button id="b" style="position:absolute;left:40px;top:40px;width:160px;height:60px" onclick="document.title=\'mouse-clicked\';this.textContent=\'clicked\'">Click me</button>');
-      const fixture = 'file://' + fixturePath;
-      // Omnibox deliberately refuses file: (search instead); OS file-open
-      // arrives through browser:new-tab, which is the path under test.
+      // pathToFileURL, not 'file://' + path: on Windows the raw path is
+      // C:\... and 'file://C:\...' is not a valid URL, so the tab never
+      // opened there. Omnibox deliberately refuses file: (search instead);
+      // OS file-open arrives through browser:new-tab, the path under test.
+      const fixture = pathToFileURL(fixturePath).href;
       win.webContents.send('browser:new-tab', { url: fixture, foreground: true });
-      await wait(2500);
-      extra.debug.mouseFixture = { views: await js(`[...document.querySelectorAll('webview')].map((v) => v.getAttribute('src'))`), omni: await js(`document.getElementById('omni-input').value`), tabs: await js(`[...document.querySelectorAll('.tab')].map((t) => t.innerText)`) };
-      const point = await js(`(async () => {
-        const view = [...document.querySelectorAll('webview')].find((v) => (v.getAttribute('src') || '').includes('mouse-fixture'));
-        if (!view) return null;
-        const rect = view.getBoundingClientRect();
-        const inner = await view.executeJavaScript("(() => { const el = document.getElementById('b'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, title: document.title }; })()");
-        if (!inner) return null;
-        return { x: Math.round(rect.left + inner.x), y: Math.round(rect.top + inner.y), guestX: Math.round(inner.x), guestY: Math.round(inner.y), guestTitle: inner.title };
-      })()`);
-      extra.debug.mouseFixture.point = point; if (!point) return false;
+      // Poll for the guest view + button instead of one fixed sleep: slower
+      // Windows CI runners may take longer to create/paint the webview.
+      let point = null;
+      for (let attempt = 0; attempt < 24 && !point; attempt++) {
+        await wait(500);
+        point = await js(`(async () => {
+          const view = [...document.querySelectorAll('webview')].find((v) => (v.getAttribute('src') || '').includes('mouse-fixture'));
+          if (!view) return null;
+          const rect = view.getBoundingClientRect();
+          if (rect.width < 50 || rect.height < 50) return null;
+          try {
+            const inner = await view.executeJavaScript("(() => { const el = document.getElementById('b'); if (!el) return null; el.scrollIntoView(); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, title: document.title }; })()");
+            if (!inner) return null;
+            return { x: Math.round(rect.left + inner.x), y: Math.round(rect.top + inner.y), guestX: Math.round(inner.x), guestY: Math.round(inner.y), guestTitle: inner.title };
+          } catch { return null; }
+        })()`).catch(() => null);
+      }
+      extra.debug.mouseFixture = { views: await js(`[...document.querySelectorAll('webview')].map((v) => v.getAttribute('src'))`), omni: await js(`document.getElementById('omni-input').value`), tabs: await js(`[...document.querySelectorAll('.tab')].map((t) => t.innerText)`), point };
+      if (!point) return false;
       const guest = webContents.getAllWebContents().find((wc) => wc.getURL().includes('mouse-fixture'));
       if (!guest) return false;
-      guest.focus();
-      guest.sendInputEvent({ type: 'mouseMove', x: point.guestX, y: point.guestY });
-      guest.sendInputEvent({ type: 'mouseDown', x: point.guestX, y: point.guestY, button: 'left', clickCount: 1 });
-      guest.sendInputEvent({ type: 'mouseUp', x: point.guestX, y: point.guestY, button: 'left', clickCount: 1 });
-      await wait(700);
-      const title = await js(`(async () => { const view = [...document.querySelectorAll('webview')].find((v) => (v.getAttribute('src') || '').includes('mouse-fixture')); return view ? view.executeJavaScript('document.title') : ''; })()`); extra.debug.mouseFixture.title = title; return title === 'mouse-clicked';
+      // Real input events only; retry the click (with focus + settle delays)
+      // because a single synthetic press can race webview focus on Windows.
+      let title = '';
+      for (let attempt = 0; attempt < 3 && title !== 'mouse-clicked'; attempt++) {
+        win.focus(); guest.focus();
+        await wait(250);
+        guest.sendInputEvent({ type: 'mouseMove', x: point.guestX, y: point.guestY });
+        await wait(120);
+        guest.sendInputEvent({ type: 'mouseDown', x: point.guestX, y: point.guestY, button: 'left', clickCount: 1 });
+        await wait(80);
+        guest.sendInputEvent({ type: 'mouseUp', x: point.guestX, y: point.guestY, button: 'left', clickCount: 1 });
+        await wait(700);
+        title = await guest.executeJavaScript('document.title').catch(() => '');
+      }
+      extra.debug.mouseFixture.title = title; return title === 'mouse-clicked';
     });
     await probe('incognitoIsolation', async () => {
       const priv = createWindow({ privateMode: true });
