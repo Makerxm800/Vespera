@@ -1,16 +1,31 @@
 /** "What's new" slideshow: shown once after an update, and any time from the Updates page. */
 import { icon } from './icons.js';
 import { escapeHtml } from './toasts.js';
+import { isPrivateSession } from './private-window.js';
 
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
 export const SLIDES = [
-  { icon: 'update', title: 'Async streaming updater', body: 'Update checks and downloads now run asynchronously without a 120s timeout cap and validate HTTP status before installing.' },
-  { icon: 'download', title: 'Reliable platform installers', body: 'Windows installers open interactively with arch and .msi fallback, while macOS and Linux open the downloaded package (with +x permissions on .AppImage) without auto-restarting.' },
-  { icon: 'check', title: 'Cleaner temp files & retries', body: 'Installer temp files are cleaned up cleanly and update check timestamps only advance on successful checks so failed checks retry reliably.' },
+  { icon: 'sparkle', title: 'Chromium everywhere', body: 'Vespera 1.0 is remade on Chromium — real browser tabs on Windows, macOS and Linux, same Twilight identity and every feature kept.' },
+  { icon: 'puzzle', title: 'Extensions like Chrome', body: 'Web Store, package and unpacked installs with real popups, options and background contexts — and honest warnings where an API is not supported.' },
+  { icon: 'shield', title: 'Shields like Brave', body: 'Per-site counters and blocked domains, aggressive mode, cookie/fingerprinting controls, custom filters and an element picker.' },
 ];
 
-export function showWhatsNew({ version = '', slides = SLIDES } = {}) {
+/** Numeric dotted-version compare: >0 when a is newer than b. */
+export function compareVersions(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+/** Only a version increase triggers the slideshow — never same/downgrade. */
+export function shouldShowWhatsNew(seenVersion, version) {
+  return Boolean(seenVersion && version && compareVersions(version, seenVersion) > 0);
+}
+
+export function showWhatsNew({ version = '', slides = SLIDES, suppressTourOnDismiss = false } = {}) {
   if (document.querySelector('dialog.whats-new')) return;
   let index = 0;
   const dialog = document.createElement('dialog');
@@ -31,27 +46,58 @@ export function showWhatsNew({ version = '', slides = SLIDES } = {}) {
       </div>`;
     dialog.querySelector('[data-wn="next"]').focus({ preventScroll: true });
   }
+  let dismissed = false;
+  function dismiss() {
+    if (dismissed) return;
+    dismissed = true;
+    // Seen is recorded on dismiss, not before, and never from a private
+    // window (that would consume the normal profile's update notice).
+    if (version && !isPrivateSession()) {
+      try {
+        const seen = localStorage.getItem(SEEN_KEY);
+        if (!seen || compareVersions(version, seen) >= 0) localStorage.setItem(SEEN_KEY, version);
+        if (suppressTourOnDismiss) localStorage.setItem('vespera.tourSeen', '1');
+      } catch { /* storage unavailable */ }
+    }
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+    else { dialog.removeAttribute('open'); dialog.remove(); }
+  }
   dialog.addEventListener('click', (event) => {
     const dot = event.target.closest('[data-wn-dot]');
     if (dot) { index = Number(dot.dataset.wnDot); paint(); return; }
     const act = event.target.closest('[data-wn]')?.dataset.wn;
-    if (act === 'close') dialog.close();
+    if (act === 'close') dismiss();
     else if (act === 'back') { index = Math.max(0, index - 1); paint(); }
-    else if (act === 'next') { if (index >= slides.length - 1) dialog.close(); else { index++; paint(); } }
+    else if (act === 'next') { if (index >= slides.length - 1) dismiss(); else { index++; paint(); } }
   });
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowRight' && index < slides.length - 1) { index++; paint(); }
     else if (event.key === 'ArrowLeft' && index > 0) { index--; paint(); }
   });
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', () => { dismiss(); dialog.remove(); });
   paint();
-  dialog.showModal();
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
 }
 
-/** Show the slideshow once per version. A first install only records the version (the welcome page covers it). */
-export function maybeShowWhatsNew(version) {
-  if (!version) return;
+/**
+ * Show the slideshow once per version increase. A first install only records
+ * the baseline version (the welcome page covers it). Seen/tour-suppression
+ * are recorded when the user dismisses, not before, and private windows
+ * never trigger or consume the notice.
+ */
+export function maybeShowWhatsNew(version, { delay = 900 } = {}) {
+  if (!version || isPrivateSession()) return;
   let seen = null;
-  try { seen = localStorage.getItem(SEEN_KEY); localStorage.setItem(SEEN_KEY, version); } catch { return; }
-  if (seen && seen !== version) setTimeout(() => showWhatsNew({ version }), 900);
+  try { seen = localStorage.getItem(SEEN_KEY); } catch { return; }
+  if (!seen) {
+    try { localStorage.setItem(SEEN_KEY, version); } catch { /* storage unavailable */ }
+    return;
+  }
+  if (!shouldShowWhatsNew(seen, version)) return; // same version or downgrade
+  setTimeout(() => {
+    if (isPrivateSession() || document.querySelector('dialog.whats-new')) return;
+    // An update slideshow replaces the first-run tour; never show both.
+    showWhatsNew({ version, suppressTourOnDismiss: true });
+  }, delay);
 }

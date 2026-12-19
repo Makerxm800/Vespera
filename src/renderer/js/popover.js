@@ -32,17 +32,26 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
   place();
   const controller = new AbortController();
   const opts = { signal: controller.signal };
-  const close = () => {
+  const previouslyFocused = document.activeElement;
+  const close = (restoreFocus = true) => {
     controller.abort(); el.remove(); anchor.setAttribute('aria-expanded', 'false');
     if (current?.el === el) current = null;
     onClose?.();
+    if (restoreFocus && previouslyFocused?.isConnected && el.contains(document.activeElement) === false && document.activeElement === document.body) previouslyFocused.focus?.({ preventScroll: true });
   };
   current = { el, anchor, close };
   document.addEventListener('pointerdown', (e) => {
     if (!e.composedPath().includes(el) && !e.composedPath().includes(anchor)) close();
   }, opts);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); close(); anchor.focus(); }
+    if (e.key === 'Escape') { e.preventDefault(); close(); anchor.focus?.({ preventScroll: true }); }
+    if (e.key === 'Tab') {
+      const buttons = [...el.querySelectorAll('button:not(:disabled),input,select,a[href]')].filter((n) => n.offsetParent !== null);
+      if (!buttons.length) return;
+      const first = buttons[0], last = buttons[buttons.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const buttons = [...el.querySelectorAll('button:not(:disabled),input,select')];
       if (!buttons.length) return;

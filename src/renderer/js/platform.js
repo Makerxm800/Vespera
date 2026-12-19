@@ -32,6 +32,11 @@ export const platform = {
   close() { window.vespera?.window?.close(); },
   inner(view) { return view?.querySelector('.content-frame') || null; },
   isWebview(view) { return this.inner(view)?.tagName === 'WEBVIEW'; },
+  contentsId(view) {
+    const frame = this.inner(view);
+    if (!frame || typeof frame.getWebContentsId !== 'function') return null;
+    try { return frame.getWebContentsId(); } catch { return null; }
+  },
   setAudioMuted(view, muted) {
     const frame = this.inner(view);
     if (frame?.tagName === 'WEBVIEW') {
@@ -142,7 +147,7 @@ export const platform = {
         if (typeof audible !== 'boolean') audible = hint;
         if (typeof audible === 'boolean') handlers.onAudioState?.({ audible });
       };
-      frame.addEventListener('dom-ready', () => { if (tab.muted) this.setAudioMuted(view, true); reportAudio(false); }, options);
+      frame.addEventListener('dom-ready', () => { frame.dataset.domReady = '1'; if (tab.muted) this.setAudioMuted(view, true); reportAudio(false); }, options);
       frame.addEventListener('audio-state-changed', (e) => reportAudio(typeof e.audible === 'boolean' ? e.audible : e.detail?.audible), options);
       frame.addEventListener('media-started-playing', () => reportAudio(true), options);
       frame.addEventListener('media-paused', () => reportAudio(false), options);
@@ -208,20 +213,25 @@ export const platform = {
   navigateView(view, url) {
     const frame = this.inner(view);
     if (!frame) return;
-    if (frame.tagName === 'WEBVIEW') frame.loadURL(url).catch(() => {});
+    if (frame.tagName === 'WEBVIEW') {
+      // Electron throws if loadURL is called before dom-ready; the src
+      // attribute is the supported way to start the first navigation.
+      if (frame.dataset.domReady) { try { frame.loadURL(url).catch(() => {}); } catch { frame.setAttribute('src', url); } }
+      else frame.setAttribute('src', url);
+    }
     else frame.src = proxyUrl(url, url);
   },
-  canGoBack(view) { const f = this.inner(view); return f?.tagName === 'WEBVIEW' && f.canGoBack(); },
-  canGoForward(view) { const f = this.inner(view); return f?.tagName === 'WEBVIEW' && f.canGoForward(); },
+  canGoBack(view) { const f = this.inner(view); try { return f?.tagName === 'WEBVIEW' && Boolean(f.dataset.domReady) && f.canGoBack(); } catch { return false; } },
+  canGoForward(view) { const f = this.inner(view); try { return f?.tagName === 'WEBVIEW' && Boolean(f.dataset.domReady) && f.canGoForward(); } catch { return false; } },
   reload(view) {
     const frame = this.inner(view);
     if (!frame) return;
-    if (frame.tagName === 'WEBVIEW') frame.reload();
+    if (frame.tagName === 'WEBVIEW') { try { if (frame.dataset.domReady) frame.reload(); else frame.setAttribute('src', frame.getAttribute('src') || 'about:blank'); } catch {} }
     else frame.src = frame.getAttribute('src'); // Actually reload; never synthesize a load event.
   },
   /** Give the page keyboard focus so site shortcuts (YouTube's F, Space, arrows) work without an extra click. */
   focus(view) { try { this.inner(view)?.focus(); } catch { /* view not attached yet */ } },
-  stop(view) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') f.stop(); else f?.setAttribute('src', 'about:blank'); },
+  stop(view) { const f = this.inner(view); if (f?.tagName === 'WEBVIEW') { try { if (f.dataset.domReady) f.stop(); } catch {} } else f?.setAttribute('src', 'about:blank'); },
   async injectCss(view, css, key = '__vespera_cosmetic') {
     const f = this.inner(view);
     if (f?.tagName !== 'WEBVIEW') return;
@@ -232,7 +242,7 @@ export const platform = {
   },
   async setZoom(view, factor) {
     const f = this.inner(view);
-    if (f?.tagName === 'WEBVIEW') { f.setZoomFactor?.(factor); return; }
+    if (f?.tagName === 'WEBVIEW') { try { if (f.dataset.domReady) f.setZoomFactor?.(factor); } catch {} return; }
     else if (view) {
       view.style.setProperty('--page-zoom', factor);
       if (f) { f.style.width = `${100 / factor}%`; f.style.height = `${100 / factor}%`; f.style.transform = `scale(${factor})`; }
@@ -242,22 +252,25 @@ export const platform = {
   find(view, text, opts = {}) {
     const f = this.inner(view);
     if (f?.tagName === 'WEBVIEW') {
-      if (text) f.findInPage?.(text, opts);
-      else f.stopFindInPage?.('clearSelection');
+      try {
+        if (!f.dataset.domReady) return;
+        if (text) f.findInPage?.(text, opts);
+        else f.stopFindInPage?.('clearSelection');
+      } catch {}
     } else if (f?.tagName === 'IFRAME' && f.contentWindow) {
       try { f.contentWindow.postMessage({ type: 'vespera:find', text: String(text || '').slice(0, 250), forward: opts.forward !== false, findNext: Boolean(opts.findNext) }, '*'); } catch {}
     }
   },
   stopFind(view) {
     const f = this.inner(view);
-    if (f?.tagName === 'WEBVIEW') f.stopFindInPage?.('clearSelection');
+    if (f?.tagName === 'WEBVIEW') { try { if (f.dataset.domReady) f.stopFindInPage?.('clearSelection'); } catch {} }
     else if (f?.tagName === 'IFRAME' && f.contentWindow) { try { f.contentWindow.postMessage({ type: 'vespera:find-clear' }, '*'); } catch {} }
   },
   print(view) {
     const f = this.inner(view);
-    if (f?.tagName === 'WEBVIEW') f.print?.();
+    if (f?.tagName === 'WEBVIEW') { try { if (f.dataset.domReady) f.print?.(); } catch {} }
     else if (f?.tagName === 'IFRAME' && f.contentWindow) { try { f.contentWindow.postMessage({ type: 'vespera:print' }, '*'); } catch {} }
   },
-  download(url) { const f = this.inner(viewOrCurrent()); if (f?.tagName === 'WEBVIEW') f.downloadURL?.(url); },
+  download(url) { const f = this.inner(viewOrCurrent()); if (f?.tagName === 'WEBVIEW') { try { if (f.dataset.domReady) f.downloadURL?.(url); } catch {} } },
 };
 function viewOrCurrent() { return document.querySelector('.web-frame:not(.hidden)'); }
