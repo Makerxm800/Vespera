@@ -229,7 +229,7 @@ export function renderSettings(container, ctx) {
   const sectionsInPage = [...container.querySelectorAll('.settings-content .section[id]')];
   let activeSection = '';
   const syncSettingsNav = () => {
-    const edge = container.getBoundingClientRect().top + 66;
+    const edge = container.getBoundingClientRect().top + 112;
     let current = sectionsInPage[0]?.id || 'appearance';
     for (const section of sectionsInPage) if (section.getBoundingClientRect().top <= edge) current = section.id;
     for (const link of navLinks) {
