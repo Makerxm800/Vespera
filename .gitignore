@@ -3,8 +3,9 @@ node_modules/
 /src/renderer/vendor/html2canvas.min.js
 /src/renderer/vendor/html2canvas.LICENSE
 
-# Generated icons (recreated by `npm run icons`)
-build/
+# Generated icons (recreated by `npm run icons`); installer script is source
+build/*
+!build/installer.nsh
 
 # Local build / packaging output
 dist/
