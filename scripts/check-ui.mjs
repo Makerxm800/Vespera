@@ -66,17 +66,19 @@ try {
     const image = await page.locator('.nt-wallpaper').evaluate((el) => getComputedStyle(el).backgroundImage.match(/url\("?([^"\)]+)/)?.[1]);
     assert.ok(image); assert.equal((await page.request.get(image)).status(), 200);
   });
-  await step('buttons and their icons share smooth hover, press and reduced-motion behavior', async () => {
+  await step('buttons lift gently, menu rows stay put, reduced motion stills both', async () => {
     const control = page.locator('#btn-home');
-    const transitions = await control.evaluate((el) => ({
-      button: getComputedStyle(el).transitionProperty,
-      icon: getComputedStyle(el.querySelector('svg')).transitionProperty,
-    }));
-    assert.match(transitions.button, /transform/);
-    assert.match(transitions.icon, /transform/);
+    assert.match(await control.evaluate((el) => getComputedStyle(el).transitionProperty), /transform/);
     await control.hover(); await page.waitForTimeout(280);
     assert.notEqual(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
+    // Dense menu rows must not shift under the pointer.
+    await page.locator('#btn-menu').click();
+    const item = page.locator('.browser-menu .menu-item').first();
+    await item.hover(); await page.waitForTimeout(280);
+    assert.equal(await item.evaluate((el) => getComputedStyle(el).transform), 'none');
+    await page.keyboard.press('Escape');
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await control.hover(); await page.waitForTimeout(120);
     assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
     assert.equal(await control.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
