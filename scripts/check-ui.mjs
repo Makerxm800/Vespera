@@ -75,6 +75,7 @@ try {
     await page.evaluate(() => { document.documentElement.dataset.effects = 'lite'; });
     await control.hover(); await page.waitForTimeout(280);
     assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none', 'lite effects disable the hover lift');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('canvas')].every((el) => getComputedStyle(el).display === 'none')), true, 'lite effects hide decorative canvas elements');
     await page.mouse.move(0, 0);
     await page.evaluate(() => { document.documentElement.dataset.effects = 'full'; });
     await control.hover(); await page.waitForTimeout(280);
@@ -258,8 +259,8 @@ try {
     await page.locator('#btn-menu').click(); assert.equal(await page.locator('.browser-menu').count(), 0);
     await menu('settings'); assert.equal(await page.locator('.settings-layout').count(), 1);
     assert.equal(await page.locator('.settings-layer').count(), 0);
-    assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /Appearance/);
-    assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 10);
+    assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /You & sync/);
+    assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 9);
     const navBox = await page.locator('.settings-layout .settings-nav').boundingBox();
     assert.ok(navBox.height < 450, 'section navigation hugs its links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
@@ -269,7 +270,7 @@ try {
     assert.match(await page.locator('#download-desktop').getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases\/latest/);
     assert.match(await page.locator('.default-browser-row').textContent(), /installed desktop app/i);
     assert.doesNotMatch(await page.locator('.default-browser-row').textContent(), /now your default/i);
-    assert.equal(await page.locator('#replay-tour').count(), 1, 'the tour can be replayed from Settings');
+    assert.equal(await page.locator('#replay-tour-2').count(), 1, 'the tour can be replayed from Settings');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
@@ -648,7 +649,7 @@ try {
     await go('vespera://updates'); await page.waitForSelector('.updates-page');
     assert.ok(await page.locator('#update-check').count(), 'the updates page has a check-for-updates button');
     assert.equal(await page.locator('#update-check').isDisabled(), true, 'the web preview cannot install desktop builds');
-    await go('vespera://settings#updates'); await page.waitForSelector('#settings-check-update');
+    await go('vespera://settings#about'); await page.waitForSelector('#settings-check-update');
     assert.equal(await page.locator('#settings-check-update').isDisabled(), true, 'settings exposes the same update button');
   });
   await step('tab controls live in Settings, the menu offers updates and right-click inspect', async () => {
