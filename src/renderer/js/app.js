@@ -47,6 +47,7 @@ let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
 let extensionActionRequest = 0;
+let updateAvailable = false;
 let installPrompt = null;
 let storeDismissed = null;
 /** id -> extension details, kept fresh for the toolbar menu and page "Open" buttons. */
@@ -158,7 +159,7 @@ function openInTab(tab, url, { push = true } = {}) {
   tab._internal = isInternal(url);
   tab.audible = false;
   tab.error = null; tab.favicon = null; tab.reader ||= null;
-  tab.shields = { blocked: 0, ads: 0, trackers: 0, cleaned: tab.shields?.cleaned || 0 };
+  tab.shields = { blocked: 0, ads: 0, trackers: 0, cleaned: tab.shields?.cleaned || 0, domains: {} };
   if (tab._internal) {
     tab.title = INTERNAL_PAGES[internalPageKey(url)]?.title || 'Page not found';
     tab.loading = false;
@@ -270,8 +271,6 @@ function updateChromeFor(tab) {
   $('btn-bookmark').classList.toggle('is-active', marked);
   $('btn-bookmark').title = marked ? 'Remove bookmark' : 'Bookmark this page (Ctrl+D)';
   document.title = (tab.title || 'New Tab') + ' — Vespera' + (state.private ? ' (Private)' : '');
-  $('page-status').textContent = tab.error ? 'Page unavailable' : tab.loading ? 'Loading ' + (hostOf(tab.url) || 'page') + '…' : tab._internal ? 'Vespera · Ready' : hostOf(tab.url) || 'Ready';
-  $('zoom-status').textContent = Math.round(tab.zoom * 100) + '%';
   $('open-original').classList.toggle('hidden', tab._internal);
   if (!tab._internal) $('open-original').href = tab.url;
   document.querySelectorAll('[data-nav]').forEach((el) => el.classList.toggle('active',
@@ -366,16 +365,19 @@ function positionTabUI() {
   else $('app').insertBefore(toolbar, $('main-row'));
 }
 function buildRail() {
+  // Slim rail: only quick actions that are not already in the toolbar/menu.
+  // Extensions, downloads, account and community live in the toolbar, profile
+  // menu and browser menu — duplicating them here was clutter.
   const items = [
-    ['vespera://newtab', 'sparkle', 'Home'], ['vespera://extensions', 'split', 'Extensions'],
-    ['vespera://privacy', 'shield', 'Privacy Hub'], ['vespera://community', 'users', 'Community'],
-    ['vespera://history', 'clock', 'History'], ['vespera://bookmarks', 'bookmark', 'Bookmarks'],
-    ['vespera://downloads', 'download', 'Downloads'],
-    ['vespera://account', 'user', 'Account'],
+    ['vespera://newtab', 'sparkle', 'Home'],
+    ['vespera://bookmarks', 'bookmark', 'Bookmarks'],
+    ['vespera://history', 'history', 'History'],
+    ['vespera://privacy', 'shield', 'Privacy Hub'],
   ];
-  $('rail').innerHTML = items.map(([url, ic, title], i) => `${i === 4 || i === 7 ? '<div class="rail-sep"></div>' : ''}<button class="icon-btn" data-nav="${url}" title="${title}" aria-label="${title}">${icon(ic)}</button>${i === 1 ? `<button class="icon-btn" data-vtabs title="Tab sidebar" aria-label="Toggle tab sidebar">${icon('panel')}</button>` : ''}`).join('')
-    + `<div class="rail-sep"></div><button class="icon-btn" data-rail-collapse title="Hide sidebar" aria-label="Hide sidebar">${icon('panel')}</button>`;
-  $('vtabs-foot').innerHTML = items.filter(([url]) => !['vespera://newtab', 'vespera://community'].includes(url)).map(([url, ic, title]) => `<button class="vtab-nav" data-nav="${url}">${icon(ic)} ${title}</button>`).join('');
+  $('rail').innerHTML = items.map(([url, ic, title]) => `<button class="icon-btn" data-nav="${url}" title="${title}" aria-label="${title}">${icon(ic)}</button>`).join('')
+    + `<div class="rail-sep"></div><button class="icon-btn" data-vtabs title="Show tabs on the side" aria-label="Show tabs on the side">${icon('panel')}</button>`
+    + `<button class="icon-btn rail-collapse" data-rail-collapse title="Hide sidebar" aria-label="Hide sidebar">${icon('x')}</button>`;
+  $('vtabs-foot').innerHTML = [...items.slice(1), ['vespera://settings', 'gear', 'Settings']].map(([url, ic, title]) => `<button class="vtab-nav" data-nav="${url}">${icon(ic)} ${title}</button>`).join('');
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.nav));
     btn.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); tabs.add(btn.dataset.nav); } });
@@ -385,8 +387,12 @@ function buildRail() {
 function renderBookmarksBar() {
   const bar = $('bookmarks-bar');
   bar.classList.toggle('hidden', !state.settings.showBookmarksBar);
-  bar.innerHTML = state.bookmarks.length ? state.bookmarks.slice(0, 20).map((b) => `<button class="bookmark-chip" data-bookmark-url="${escapeHtml(b.url)}" title="${escapeHtml(b.url)}">${icon('globe')}<span>${escapeHtml(b.title || b.url)}</span></button>`).join('') : '<span class="small muted">Your bookmarks bar is ready. Save a page with the bookmark button or Ctrl+D.</span><button class="text-btn" data-open-bookmarks>Manage bookmarks</button>';
-  bar.querySelectorAll('[data-bookmark-url]').forEach((b) => b.onclick = () => navigate(b.dataset.bookmarkUrl));
+  bar.innerHTML = state.bookmarks.length ? state.bookmarks.map((b) => `<button class="bookmark-chip" data-bookmark-url="${escapeHtml(b.url)}" data-bookmark-id="${escapeHtml(b.id || '')}" title="${escapeHtml(b.title || b.url)}\n${escapeHtml(b.url)}">${b.favicon ? `<img class="bookmark-favicon" src="${escapeHtml(b.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : icon('globe')}<span>${escapeHtml(b.title || b.url)}</span></button>`).join('') : '<button class="text-btn" data-open-bookmarks>Manage bookmarks</button>';
+  bar.querySelectorAll('[data-bookmark-url]').forEach((b) => {
+    b.onclick = (e) => { if (e.ctrlKey || e.metaKey) tabs.add(b.dataset.bookmarkUrl, { activate: false }); else navigate(b.dataset.bookmarkUrl); };
+    b.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); tabs.add(b.dataset.bookmarkUrl, { activate: false }); } };
+    b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openBookmarkMenu(b.dataset.bookmarkUrl, b.dataset.bookmarkId, e.clientX, e.clientY); };
+  });
   bar.querySelector('[data-open-bookmarks]')?.addEventListener('click', () => navigate('vespera://bookmarks'));
 }
 function goBack(tab = tabs.active) {
@@ -477,7 +483,7 @@ function inspectTab(tab = tabs.active, x, y) {
   if (!platform.isElectron) return toast('The page inspector is available in the desktop app.', 'info');
   if (tab._internal) return toast('The page inspector opens for websites, not Vespera pages.', 'info');
   const frame = platform.inner(tab.view);
-  const contentsId = frame?.getWebContentsId?.();
+  const contentsId = platform.contentsId(tab.view);
   if (!contentsId) return toast('That page has no inspectable content yet.', 'info');
   // Coordinates are page-relative for the guest web contents.
   const rect = frame?.getBoundingClientRect?.();
@@ -608,7 +614,7 @@ function showContextMenu(tab, x, y, info = {}) {
       case 'copy-image': copyText(info.image); break;
       case 'save-image': downloadUrl(info.image); break;
       case 'copy-selection': copyText(info.selection); break;
-      case 'search-selection': navigate(info.selection, { kind: 'search', tab }); break;
+      case 'search-selection': tabs.add(buildSearchUrl(info.selection, state.settings.searchEngine)); break;
       case 'back': goBack(tab); break;
       case 'forward': goForward(tab); break;
       case 'reload': reload(tab); break;
@@ -680,11 +686,60 @@ function wireInAppLinks() {
 }
 function wireContextMenus() {
   document.addEventListener('contextmenu', (e) => {
+    const omni = e.target.closest('#omni-input');
+    if (omni) {
+      e.preventDefault();
+      const item = (act, ic, label, disabled = false) => `<button class="menu-item" data-omni-act="${act}" ${disabled ? 'disabled' : ''}>${icon(ic)} ${label}</button>`;
+      const hasSelection = omni.selectionStart !== omni.selectionEnd;
+      const pop = openMenuAtCursor(e.clientX, e.clientY,
+        item('cut', 'copy', 'Cut', !hasSelection) + item('copy', 'copy', 'Copy', !hasSelection)
+        + item('paste', 'copy', 'Paste') + item('paste-go', 'search', 'Paste and go')
+        + '<div class="menu-sep"></div>' + item('select-all', 'check', 'Select all')
+        + item('edit-engines', 'gear', 'Manage search engines'), 'Address bar menu');
+      pop?.el.addEventListener('click', async (ev) => {
+        const act = ev.target.closest('[data-omni-act]')?.dataset.omniAct; if (!act) return;
+        pop.close(); omni.focus();
+        if (act === 'cut') document.execCommand('cut');
+        else if (act === 'copy') document.execCommand('copy');
+        else if (act === 'select-all') omni.select();
+        else if (act === 'edit-engines') navigate('vespera://settings#search');
+        else if (act === 'paste' || act === 'paste-go') {
+          try {
+            const text = await navigator.clipboard.readText();
+            if (act === 'paste-go' && text.trim()) navigate(text.trim(), { kind: 'auto' });
+            else { document.execCommand('insertText', false, text); }
+          } catch { toast('Clipboard access was blocked. Press Ctrl+V instead.', 'info'); }
+        }
+      });
+      return;
+    }
+    const extAction = e.target.closest('.extension-toolbar-action');
+    if (extAction) {
+      e.preventDefault();
+      const extId = extAction.dataset.extensionAction;
+      const item = (act, ic, label) => `<button class="menu-item" data-ext-act="${act}">${icon(ic)} ${label}</button>`;
+      const pop = openMenuAtCursor(e.clientX, e.clientY,
+        item('unpin', 'x', 'Unpin from toolbar') + item('manage', 'puzzle', 'Manage extensions') + item('remove', 'trash', 'Remove extension'), 'Extension menu');
+      pop?.el.addEventListener('click', async (ev) => {
+        const act = ev.target.closest('[data-ext-act]')?.dataset.extAct; if (!act) return;
+        pop.close();
+        if (act === 'unpin') { state.set('extensions.pinnedIds', (state.settings.extensions.pinnedIds || []).filter((id) => id !== extId)); updateExtensionActions(); }
+        else if (act === 'manage') navigate('vespera://extensions');
+        else if (act === 'remove' && window.vespera?.extensions) { const r = await window.vespera.extensions.remove(extId); if (r?.extensions) bus.emit('extensions', r.extensions); toast('Extension removed', 'ok'); }
+      });
+      return;
+    }
     if (e.target.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
     if (e.target.closest('#tabstrip,#vtabs-list')) return; // tab-specific menu
     if (!e.target.closest('#content')) return;
     e.preventDefault();
-    showContextMenu(tabs.active, e.clientX, e.clientY, { selection: String(window.getSelection() || '').slice(0, 2000) });
+    const linkEl = e.target.closest('a[href],[data-url],[data-bookmark-url]');
+    const imgEl = e.target.closest('img[src]');
+    showContextMenu(tabs.active, e.clientX, e.clientY, {
+      selection: String(window.getSelection() || '').slice(0, 2000),
+      link: linkEl ? (linkEl.getAttribute('href') || linkEl.dataset.url || linkEl.dataset.bookmarkUrl || '') : '',
+      image: imgEl ? imgEl.src : '',
+    });
   });
 }
 function openMenu(anchor) {
@@ -696,21 +751,28 @@ function openMenu(anchor) {
     ${!platform.isElectron ? item('download-desktop', 'download', 'Download Vespera for desktop') : ''}
     ${!platform.isElectron ? `<button class="menu-item ${installPrompt ? '' : 'hidden'}" data-act="install">${icon('download')} Install this preview as an app</button>` : ''}
     <div class="menu-sep"></div>
-    ${item('history', 'clock', 'History')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('downloads', 'download', 'Downloads')}${item('extensions', 'split', 'Extensions')}
+    ${item('history', 'history', 'History')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('downloads', 'download', 'Downloads')}${item('extensions', 'puzzle', 'Extensions')}
     <div class="menu-sep"></div>
     <div class="zoom-row"><span>Zoom</span><button class="icon-btn" data-act="zoom-out" title="Zoom out">−</button><b id="zoom-value">${Math.round(tabs.active.zoom * 100)}%</b><button class="icon-btn" data-act="zoom-in" title="Zoom in">+</button><button class="icon-btn" data-act="zoom-reset" title="Reset zoom">${icon('refresh')}</button></div>
-    ${item('find', 'search', 'Find in page', 'Ctrl+F')}${item('print', 'download', 'Print page', 'Ctrl+P')}
+    ${item('find', 'search', 'Find in page', 'Ctrl+F')}${item('print', 'reader', 'Print page', 'Ctrl+P')}
     <div class="menu-sep"></div>
     <div class="menu-label">Tabs</div>
-    ${s.tabBehavior.tabGroupsEnabled ? item('new-group', 'plus', 'Group current tab') : ''}
     ${item('tab-settings', 'split', 'Tab settings')}
     <div class="menu-sep"></div>
     ${item('customize', 'palette', 'Customize Vespera')}${item('theme', s.theme === 'dark' ? 'sun' : 'moon', s.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme')}
     ${item('vertical', 'split', (s.tabLayout === 'vertical' ? '✓ ' : '') + 'Vertical tabs')}${item('railhide', 'panel', (s.railHidden && s.tabLayout !== 'vertical' ? '✓ ' : '') + 'Hide sidebar')}${item('bookbar', 'bookmark', (s.showBookmarksBar ? '✓ ' : '') + 'Bookmarks bar')}${item('focus', 'eye', (s.extensions.focusMode ? '✓ ' : '') + 'Focus mode')}
     <div class="menu-sep"></div>
-    ${item('palette', 'keyboard', 'Command palette', 'Ctrl+K')}${item('privacy', 'shield', 'Privacy Hub')}${item('account', 'user', state.user ? 'Account · ' + escapeHtml(state.user.displayName) : 'Sign in / create account')}${item('settings', 'gear', 'Settings')}${item('check-update', 'update', 'Check for updates')}<span class="menu-update-flag hidden" id="menu-update-flag" title="New Vespera version available" aria-label="Update available">${icon('update')}</span>${item('updates', 'sparkle', 'What’s new')}${item('tour', 'sparkle', 'Product tour')}${item('logs', 'flask', 'View logs')}${item('welcome', 'sparkle', 'Welcome & about')}
+    ${item('palette', 'keyboard', 'Command palette', 'Ctrl+K')}${item('privacy', 'shield', 'Privacy Hub')}${item('community', 'users', 'Community')}${item('account', 'user', state.user ? 'Account · ' + escapeHtml(state.user.displayName) : 'Sign in / create account')}${item('settings', 'gear', 'Settings')}
+    <div class="menu-sep"></div>
+    <div class="menu-label">About Vespera <span id="menu-version">${escapeHtml(serviceVersion || '1.0.0')}</span></div>
+    ${item('check-update', 'update', 'Check for updates')}<span class="menu-update-flag ${updateAvailable ? '' : 'hidden'}" id="menu-update-flag" title="New Vespera version available" aria-label="Update available">${icon('update')}</span>${item('updates', 'sparkle', 'What’s new')}${item('welcome', 'info', 'Welcome & help')}${item('tour', 'sparkle', 'Product tour')}${item('logs', 'logs', 'View logs')}
   `, { label: 'Toggle Menu', className: 'menu browser-menu' });
   if (!pop) return;
+  Promise.resolve(window.vespera?.app?.version?.()).then((v) => {
+    const version = typeof v === 'string' ? v : v?.version;
+    const el = pop.el.querySelector('#menu-version');
+    if (version && el?.isConnected) el.textContent = version;
+  }).catch(() => {});
   if (!platform.isElectron && typeof window.open !== 'function') pop.el.querySelector('[data-act="private"]').disabled = true;
   pop.el.addEventListener('click', async (e) => {
     const pref = e.target.closest('[data-pref]');
@@ -724,19 +786,13 @@ function openMenu(anchor) {
     if (!act) return;
     if (!act.startsWith('zoom')) pop.close();
     switch (act) {
-      case 'newtab': tabs.add('vespera://newtab'); break;
-      case 'new-group': {
-        const group = tabs.createGroup('New group', tabs.activeId);
-        if (group) requestAnimationFrame(() => openGroupEditor(group.id, document.querySelector(`[data-group-header="${CSS.escape(group.id)}"]`)));
-        else toast('Turn on Tab groups to create a group.', 'info');
-        break;
-      }
+      case 'newtab': tabs.add('vespera://newtab', { besideId: null }); break;
       case 'tab-settings': navigate('vespera://settings#tabs'); break;
       case 'download-desktop': tabs.add(DESKTOP_RELEASES); break;
       case 'tour': showTour(); break;
       case 'install': if (installPrompt) { installPrompt.prompt(); const choice = await installPrompt.userChoice; if (choice.outcome === 'accepted') toast('Vespera is installing as an app.', 'ok'); installPrompt = null; } break;
       case 'private': createPrivateSession(); break;
-      case 'history': case 'bookmarks': case 'downloads': case 'extensions': case 'privacy': case 'account': case 'logs': case 'welcome': case 'updates': tabs.add('vespera://' + act); break;
+      case 'history': case 'bookmarks': case 'downloads': case 'extensions': case 'privacy': case 'community': case 'account': case 'logs': case 'welcome': case 'updates': tabs.add('vespera://' + act); break;
       case 'settings': openSettingsPage(); break;
       case 'check-update': navigate('vespera://updates'); break;
       case 'customize': navigate('vespera://settings#appearance'); break;
@@ -762,10 +818,8 @@ function toggleFullscreen() {
 }
 function wireWindowControls() {
   document.body.classList.add(platform.isElectron ? 'electron' : 'web-preview');
-  if (state.private) { document.body.classList.add('private-mode'); $('runtime-status').textContent = 'Private · not saved'; }
-  else $('runtime-status').textContent = platform.hasWebview
-    ? 'Desktop · Chromium'
-    : platform.isElectron ? 'Desktop · System webview' : 'Live preview';
+  if (state.private) document.body.classList.add('private-mode');
+  $('private-badge')?.classList.toggle('hidden', !state.private);
   const min = $('wc-min'), max = $('wc-max'), close = $('wc-close');
   if (platform.isElectron) {
     // Windows-style window buttons: a squared maximize glyph that becomes the
@@ -854,7 +908,7 @@ async function showExtensionsMenu(anchor) {
   const devMode = Boolean(state.settings.extensions.developerMode);
   const hasExtensionRuntime = extensionRuntimeAvailable();
   const extensionMenuNote = hasExtensionRuntime
-    ? 'Only load code from sources you trust. Unpacked folders require a permission review. Vespera supports a subset of Chrome extension APIs; background pages, toolbar popups and request blocking are not supported.'
+    ? 'Only load code from sources you trust. Unpacked folders require a permission review. Vespera supports a subset of Chrome extension APIs; popups, options and background contexts run; webRequest blocking is not supported.'
     : platform.isElectron
       ? 'This desktop build does not expose third-party extension management. Vespera’s built-in tools are available in Manage extensions.'
       : 'Third-party extensions are unavailable in this hosted preview. Manage Vespera’s built-in tools from the Extensions page.';
@@ -863,7 +917,7 @@ async function showExtensionsMenu(anchor) {
   const syncRows = async () => {
     items = await window.vespera.extensions.list().catch(() => items);
     updateExtensionActions(items);
-    if (pop.el.isConnected) showExtensionsMenu(anchor);
+    if (pop.el.isConnected) { pop.close(); showExtensionsMenu(anchor); }
   };
   pop.el.querySelector('[data-ext-manage]')?.addEventListener('click', () => { pop.close(); tabs.add('vespera://extensions'); });
   pop.el.querySelector('[data-ext-load]')?.addEventListener('click', async () => {
@@ -888,7 +942,7 @@ async function showExtensionsMenu(anchor) {
     if (!state.set('extensions.pinnedIds', [...pinned])) return;
     toast(pinned.has(id) ? 'Extension pinned to the toolbar' : 'Extension unpinned', 'ok');
     updateExtensionActions(items);
-    showExtensionsMenu(anchor);
+    pop.close(); showExtensionsMenu(anchor);
   });
   pop.el.querySelectorAll('[data-ext-details]').forEach((button) => button.onclick = () => {
     const ext = items.find((item) => item.id === button.dataset.extDetails);
@@ -896,37 +950,128 @@ async function showExtensionsMenu(anchor) {
   });
 }
 
+const extensionBadges = new Map();
+function extensionPageUrl(ext, rel) {
+  const safe = String(rel || '').split('/').filter((part) => part && part !== '..').map(encodeURIComponent).join('/');
+  return `/ext-page/${encodeURIComponent(ext.id)}/${safe}`;
+}
 function showExtensionAction(anchor, ext) {
   if (!extensionRuntimeAvailable()) return toast('Third-party extensions are unavailable in this runtime.', 'info');
   if (!ext?.enabled) return toast('Enable this extension before opening it.', 'info');
-  const safePath = (value) => typeof value === 'string' && value.split('/').every((part) => part && part !== '..') ? value : '';
-  const extId = String(ext.id || '');
-  if (!/^[a-p]{32}$/i.test(extId)) return toast('This extension has an invalid identifier.', 'error');
-  // Prefer the toolbar popup; extensions that only ship an options page (or
-  // neither) still open something useful instead of silently doing nothing.
-  const popupUrl = safePath(ext.popup) ? `chrome-extension://${extId}/${safePath(ext.popup).split('/').map((part) => encodeURIComponent(part)).join('/')}` : '';
-  if (!popupUrl) {
-    if (safePath(ext.options)) {
-      // chrome-extension:// pages can't go through the public omnibox
-      // sanitizer, so load the options page in a webview popover like a popup.
-      const optionsUrl = `chrome-extension://${extId}/${safePath(ext.options).split('/').map((part) => encodeURIComponent(part)).join('/')}`;
-      openPopover(anchor, `<div class="extension-action-popup-head"><span>${icon('puzzle')}</span><b>${escapeHtml(ext.name || 'Extension')} · Options</b><span class="grow"></span><button class="icon-btn" data-dismiss aria-label="Close extension options" title="Close">${icon('x')}</button></div><webview class="extension-action-frame" src="${escapeHtml(optionsUrl)}" partition="persist:vespera" allowpopups></webview>`, { className: 'popover extension-action-popover', label: `${ext.name || 'Extension'} options` });
-      return;
-    }
-    extensionPermissionsPopover(anchor, ext);
-    return;
-  }
-  const popup = openPopover(anchor, `<div class="extension-action-popup-head"><span>${icon('puzzle')}</span><b>${escapeHtml(ext.name || 'Extension')}</b><span class="grow"></span><button class="icon-btn" data-dismiss aria-label="Close extension popup" title="Close">${icon('x')}</button></div><webview class="extension-action-frame" src="${escapeHtml(popupUrl)}" partition="persist:vespera" allowpopups></webview>`, { className: 'popover extension-action-popover', label: `${ext.name || 'Extension'} popup` });
-  if (!popup) return;
-  const frame = popup.el.querySelector('webview');
-  frame?.addEventListener('did-fail-load', (event) => {
-    if (event.errorCode === -3 || !frame.isConnected) return;
+  if (!/^[a-z0-9_-]{1,64}$/i.test(String(ext.id || ''))) return toast('This extension has an invalid identifier.', 'error');
+  const rel = ext.popup || ext.options;
+  if (!rel) { extensionPermissionsPopover(anchor, ext); return; }
+  const isOptions = !ext.popup;
+  const label = `${ext.name || 'Extension'}${isOptions ? ' · Options' : ''}`;
+  // Electron runs the real extension page; other shells use the sandboxed copy.
+  const frameHtml = platform.hasWebview && ext.electronId
+    ? `<webview class="extension-action-frame${isOptions ? ' is-options' : ''}" src="chrome-extension://${escapeHtml(ext.electronId)}/${rel.split('/').map(encodeURIComponent).join('/')}" partition="persist:vespera" allowpopups></webview>`
+    : `<iframe class="extension-action-frame${isOptions ? ' is-options' : ''}" src="${escapeHtml(extensionPageUrl(ext, rel))}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" title="${escapeHtml(label)}"></iframe>`;
+  const pop = openPopover(anchor, `<div class="extension-action-popup-head"><span>${icon('puzzle')}</span><b>${escapeHtml(label)}</b><span class="grow"></span><button class="icon-btn" data-dismiss aria-label="Close extension ${isOptions ? 'options' : 'popup'}" title="Close">${icon('x')}</button></div>${frameHtml}`, { className: 'popover extension-action-popover', label });
+  if (!pop) return;
+  const frame = pop.el.querySelector('iframe, webview');
+  frame?.addEventListener('error', () => {
     frame.replaceWith(Object.assign(document.createElement('div'), {
       className: 'tab-hovercard-placeholder',
-      textContent: 'This extension popup could not be opened. Vespera may not support one of its APIs.',
+      textContent: 'This extension page could not be opened. Vespera may not support one of its APIs.',
     }));
   });
 }
+
+/* Hidden background contexts: MV2 background pages/scripts and MV3
+   service-worker scripts run in sandboxed iframes for enabled extensions. */
+function syncExtensionBackgrounds(items) {
+  let host = document.getElementById('extension-backgrounds');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'extension-backgrounds';
+    host.hidden = true;
+    host.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(host);
+  }
+  const wanted = new Map((Array.isArray(items) ? items : [])
+    .filter((ext) => ext?.enabled && ext.hasBackground && !state.private)
+    .map((ext) => [ext.id, ext]));
+  for (const frame of [...host.querySelectorAll('iframe')]) {
+    if (!wanted.has(frame.dataset.extId)) frame.remove();
+  }
+  for (const ext of wanted.values()) {
+    if (!host.querySelector(`iframe[data-ext-id="${CSS.escape(ext.id)}"]`)) {
+      const frame = document.createElement('iframe');
+      frame.dataset.extId = ext.id;
+      frame.src = extensionPageUrl(ext, '__background.html');
+      frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-modals');
+      frame.title = `${ext.name || 'Extension'} background`;
+      host.appendChild(frame);
+    }
+  }
+}
+
+/* chrome.* bridge requests from extension contexts (popup/background/content). */
+window.addEventListener('message', async (event) => {
+  const data = event.data;
+  if (!data?.__vxBridge || !data.cid) return;
+  const reply = (value) => { try { event.source?.postMessage({ __vxBridgeResp: true, cid: data.cid, value }, '*'); } catch {} };
+  const ext = extensionCache.get(String(data.extId || ''))?.ext;
+  if (!ext?.enabled || state.private) return reply(undefined);
+  const tabInfo = (tab, index) => ({ id: index + 1, index, windowId: 1, active: tab.id === tabs.activeId, pinned: Boolean(tab.pinned), highlighted: tab.id === tabs.activeId, url: tab.url, title: tab.title, favIconUrl: tab.favicon || '', status: 'complete', incognito: Boolean(state.private) });
+  try {
+    switch (data.action) {
+      case 'tabsQuery': {
+        let list = tabs.tabs.map(tabInfo);
+        if (data.data?.active) list = list.filter((t) => t.active);
+        if (data.data?.currentWindow) list = list;
+        return reply(list);
+      }
+      case 'tabsGet': return reply(tabs.tabs.map(tabInfo).find((t) => t.id === data.data?.id));
+      case 'tabsCurrent': return reply(tabs.active ? tabInfo(tabs.active, tabs.tabs.indexOf(tabs.active)) : undefined);
+      case 'tabsCreate': {
+        const tab = tabs.add(data.data?.url || 'vespera://newtab', { activate: data.data?.active !== false, pinned: Boolean(data.data?.pinned) });
+        return reply(tab ? tabInfo(tab, tabs.tabs.indexOf(tab)) : undefined);
+      }
+      case 'tabsUpdate': {
+        const tab = data.data?.id ? tabs.tabs[data.data.id - 1] : tabs.active;
+        if (!tab) return reply(undefined);
+        if (data.data.props?.url) { if (tab.id === tabs.activeId) navigate(data.data.props.url); else tabs.add(data.data.props.url, { activate: false }); }
+        if (data.data.props?.active) tabs.activate(tab.id);
+        return reply(tabInfo(tab, tabs.tabs.indexOf(tab)));
+      }
+      case 'tabsRemove': {
+        for (const id of data.data?.ids || []) { const tab = tabs.tabs[id - 1]; if (tab) tabs.close(tab.id); }
+        return reply(undefined);
+      }
+      case 'tabsReload': return reply(undefined);
+      case 'badge': {
+        extensionBadges.set(ext.id, String(data.data?.text || '').slice(0, 4));
+        updateExtensionActions();
+        return reply(undefined);
+      }
+      case 'badgeColor': return reply(undefined);
+      case 'notify': toast([data.data?.title, data.data?.message].filter(Boolean).join(' — ') || ext.name, 'info', 6000); return reply(undefined);
+      case 'openOptions': case 'openPopup': {
+        const anchor = $('btn-extensions') || document.body;
+        showExtensionAction(anchor, data.action === 'openOptions' && ext.options ? { ...ext, popup: null } : ext);
+        return reply(undefined);
+      }
+      case 'contextMenu': return reply(data.data?.id);
+      case 'scriptingCSS': case 'scriptingExec': {
+        const frame = document.querySelector('.web-frame:not(.hidden) iframe, .web-frame:not(.hidden)');
+        let code = '';
+        if (data.action === 'scriptingCSS') {
+          let css = String(data.data?.css || '');
+          for (const file of data.data?.files || []) css += await fetch(extensionPageUrl(ext, file)).then((r) => r.text()).catch(() => '');
+          code = `(()=>{const s=document.createElement('style');s.dataset.vesperaExt=${JSON.stringify(ext.id)};s.textContent=${JSON.stringify(css)};document.documentElement.appendChild(s)})()`;
+        } else {
+          for (const file of data.data?.files || []) code += await fetch(extensionPageUrl(ext, file)).then((r) => r.text()).catch(() => '') + '\n;\n';
+          if (data.data?.func) code += `(${data.data.func}).apply(null, ${JSON.stringify(data.data.args || [])})`;
+        }
+        frame?.contentWindow?.postMessage({ type: 'vespera:ext-exec', code }, '*');
+        return reply([{ frameId: 0, result: null }]);
+      }
+      default: return reply(undefined);
+    }
+  } catch { return reply(undefined); }
+});
 
 async function updateExtensionActions(items = null) {
   const host = $('extension-actions');
@@ -940,10 +1085,12 @@ async function updateExtensionActions(items = null) {
     for (const ext of available) if (ext?.id) extensionCache.set(ext.id, { ext, pinned: pinned.has(ext.id) });
     for (const id of [...extensionCache.keys()]) if (!available.some((ext) => ext?.id === id)) extensionCache.delete(id);
     const actions = (Array.isArray(available) ? available : []).filter((ext) => ext?.enabled && pinned.has(ext.id));
+    syncExtensionBackgrounds(available);
     host.innerHTML = actions.map((ext) => {
       const visual = typeof ext.icon === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(ext.icon)
         ? `<img src="${ext.icon}" alt="" referrerpolicy="no-referrer">` : icon('puzzle');
-      return `<button class="extension-toolbar-action" type="button" data-extension-action="${escapeHtml(ext.id)}" title="${escapeHtml(ext.name || 'Extension')}" aria-label="Open ${escapeHtml(ext.name || 'extension')}">${visual}</button>`;
+      const badge = extensionBadges.get(ext.id);
+      return `<button class="extension-toolbar-action" type="button" data-extension-action="${escapeHtml(ext.id)}" title="${escapeHtml(ext.actionTitle || ext.name || 'Extension')}" aria-label="Open ${escapeHtml(ext.name || 'extension')}">${visual}${badge ? `<span class="extension-badge">${escapeHtml(badge)}</span>` : ''}</button>`;
     }).join('');
     host.querySelectorAll('[data-extension-action]').forEach((button) => button.addEventListener('click', () => {
       const extension = actions.find((ext) => ext.id === button.dataset.extensionAction);
@@ -962,6 +1109,96 @@ function openMenuAtCursor(x, y, html, label, className = 'menu context-menu') {
   if (!pop) anchor.remove();
   return pop;
 }
+
+/* ---- Saved tab groups (Chrome-style): saved explicitly, restored after restart ---- */
+const SAVED_GROUPS_KEY = 'vespera.savedGroups';
+function savedGroups() {
+  if (state.private) return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SAVED_GROUPS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((g) => g?.group && Array.isArray(g.tabs) && g.tabs.length) : [];
+  } catch { return []; }
+}
+function writeSavedGroups(list) {
+  if (state.private) return;
+  try { localStorage.setItem(SAVED_GROUPS_KEY, JSON.stringify(list.slice(0, 30))); } catch { /* storage full */ }
+}
+function isGroupSaved(groupId) {
+  const group = tabs.getGroup(groupId);
+  return Boolean(group) && savedGroups().some((g) => g.group.title === group.title && g.group.color === group.color);
+}
+function toggleSavedGroup(groupId) {
+  const group = tabs.getGroup(groupId);
+  if (!group) return;
+  const list = savedGroups();
+  const at = list.findIndex((g) => g.group.title === group.title && g.group.color === group.color);
+  if (at >= 0) { list.splice(at, 1); writeSavedGroups(list); toast(`Removed “${group.title}” from saved groups.`, 'info'); return; }
+  list.unshift({ group: { title: group.title, color: group.color }, tabs: tabs.groupTabs(groupId).map((t) => ({ url: t.url, title: t.title, muted: t.muted })) });
+  writeSavedGroups(list);
+  toast(`Saved group “${group.title}” — reopen it from Search tabs or right-click the tab strip.`, 'ok');
+}
+function reopenSavedGroup(index) {
+  const saved = savedGroups()[index];
+  if (!saved?.tabs?.length) return;
+  const first = saved.tabs[0];
+  const seed = tabs.add(first.url, { title: first.title, muted: first.muted, activate: true, besideId: null });
+  if (!seed) return;
+  const group = tabs.createGroup(saved.group.title, seed.id, saved.group.color);
+  saved.tabs.slice(1).forEach((t) => tabs.add(t.url, { title: t.title, muted: t.muted, activate: false, besideId: null, ...(group ? { groupId: group.id } : {}) }));
+  tabs.activate(seed.id);
+}
+function openTabSearch(anchor) {
+  const saved = savedGroups();
+  const rows = tabs.tabs.map((t) => {
+    const group = t.groupId ? tabs.getGroup(t.groupId) : null;
+    return `<div class="tab-search-row ${t.id === tabs.activeId ? 'active' : ''}">
+      <button class="tab-search-open" data-tab-open="${escapeHtml(t.id)}">${t.favicon ? `<img src="${escapeHtml(t.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : icon(t._internal ? 'sparkle' : 'globe')}<span class="grow ellipsis">${escapeHtml(t.title)}</span>${group ? `<span class="group-dot" data-group-color="${group.color}" title="${escapeHtml(group.title)}"></span>` : ''}${t.sleeping ? icon('moon') : ''}</button>
+      <button class="icon-btn" data-tab-close="${escapeHtml(t.id)}" title="Close tab" aria-label="Close ${escapeHtml(t.title)}">${icon('x')}</button>
+    </div>`;
+  }).join('');
+  const savedHtml = saved.length ? `<div class="menu-sep"></div><div class="menu-label">Saved groups</div>` + saved.map((g, i) => `<div class="tab-search-row"><button class="tab-search-open" data-saved-open="${i}"><span class="group-dot" data-group-color="${g.group.color}"></span><span class="grow ellipsis">${escapeHtml(g.group.title)}</span><span class="small muted">${g.tabs.length} tabs</span></button><button class="icon-btn" data-saved-delete="${i}" title="Delete saved group" aria-label="Delete saved group ${escapeHtml(g.group.title)}">${icon('trash')}</button></div>`).join('') : '';
+  const pop = openPopover(anchor, `<div class="menu-label">Search tabs</div><input class="input tab-search-input" placeholder="Filter tabs…" aria-label="Filter tabs"><div class="tab-search-list">${rows}</div>${savedHtml}`, { className: 'menu tab-search-menu', label: 'Search tabs' });
+  if (!pop) return;
+  const input = pop.el.querySelector('.tab-search-input');
+  input?.addEventListener('input', () => {
+    const q = input.value.toLowerCase();
+    pop.el.querySelectorAll('[data-tab-open]').forEach((btn) => {
+      btn.closest('.tab-search-row').classList.toggle('hidden', q && !btn.textContent.toLowerCase().includes(q));
+    });
+  });
+  pop.el.addEventListener('click', (e) => {
+    const open = e.target.closest('[data-tab-open]');
+    const close = e.target.closest('[data-tab-close]');
+    const savedOpen = e.target.closest('[data-saved-open]');
+    const savedDelete = e.target.closest('[data-saved-delete]');
+    if (open) { pop.close(); tabs.activate(open.dataset.tabOpen); focusPageSoon(); }
+    else if (close) { tabs.close(close.dataset.tabClose); close.closest('.tab-search-row')?.remove(); }
+    else if (savedOpen) { pop.close(); reopenSavedGroup(Number(savedOpen.dataset.savedOpen)); }
+    else if (savedDelete) { const list = savedGroups(); list.splice(Number(savedDelete.dataset.savedDelete), 1); writeSavedGroups(list); savedDelete.closest('.tab-search-row')?.remove(); }
+  });
+}
+function openBookmarkMenu(url, id, x, y) {
+  const item = (act, ic, label) => `<button class="menu-item" data-bm-act="${act}">${icon(ic)} ${label}</button>`;
+  const pop = openMenuAtCursor(x, y, item('open', 'globe', 'Open') + item('newtab', 'plus', 'Open in new tab') + item('private', 'eyeOff', 'Open in private window') + item('copy', 'copy', 'Copy link address') + '<div class="menu-sep"></div>' + item('edit', 'edit', 'Edit bookmark') + item('delete', 'trash', 'Delete bookmark'), 'Bookmark menu');
+  pop?.el.addEventListener('click', async (e) => {
+    const act = e.target.closest('[data-bm-act]')?.dataset.bmAct; if (!act) return;
+    pop.close();
+    if (act === 'open') navigate(url);
+    else if (act === 'newtab') tabs.add(url);
+    else if (act === 'private') {
+      if (window.vespera?.window?.openUrl) window.vespera.window.openUrl(url, true);
+      else createPrivateSession();
+    }
+    else if (act === 'copy') copyText(url);
+    else if (act === 'delete') { const b = state.bookmarks.find((item) => item.id === id || item.url === url); if (b) { state.removeBookmark(b.id); toast('Bookmark removed', 'ok'); } }
+    else if (act === 'edit') {
+      const b = state.bookmarks.find((item) => item.id === id || item.url === url);
+      if (!b) return;
+      navigate('vespera://bookmarks');
+    }
+  });
+}
+
 function openGroupEditor(groupId, anchor) {
   const group = tabs.getGroup(groupId);
   if (!group || !anchor) return;
@@ -971,13 +1208,16 @@ function openGroupEditor(groupId, anchor) {
     <div class="group-colors" role="group" aria-label="Group color">${colors}</div>
     <div class="menu-sep"></div>
     <button class="menu-item" data-group-action="newtab">${icon('plus')} New tab in group</button>
+    <button class="menu-item" data-group-action="save">${icon('bookmark')} ${isGroupSaved(groupId) ? 'Remove from saved groups' : 'Save group'}</button>
     <button class="menu-item" data-group-action="collapse">${icon('split')} ${group.collapsed ? 'Expand group' : 'Collapse group'}</button>
     <div class="menu-sep"></div>
     <button class="menu-item danger" data-group-action="close">${icon('x')} Close group</button>
     <button class="menu-item" data-group-action="ungroup">${icon('panel')} Ungroup tabs</button>
   </div>`;
   let nameField = null;
+  let cancelled = false;
   const commitName = () => {
+    if (cancelled) return;
     const input = nameField;
     if (!input) return;
     const title = input.value.trim();
@@ -990,9 +1230,10 @@ function openGroupEditor(groupId, anchor) {
   if (!pop) return;
   const nameInput = pop.el.querySelector('[data-group-name]');
   nameField = nameInput;
+  requestAnimationFrame(() => nameInput.select());
   nameInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commitName(); pop.close(); }
-    if (e.key === 'Escape') { e.preventDefault(); pop.close(); }
+    if (e.key === 'Escape') { e.preventDefault(); cancelled = true; pop.close(); }
   });
   pop.el.addEventListener('click', (e) => {
     const color = e.target.closest('[data-group-color-choice]');
@@ -1007,7 +1248,8 @@ function openGroupEditor(groupId, anchor) {
     commitName();
     const name = tabs.getGroup(groupId)?.title || group.title;
     pop.close();
-    if (action === 'newtab') tabs.add('vespera://newtab', { groupId, besideId: tabs.activeId });
+    if (action === 'newtab') { if (group.collapsed) tabs.updateGroup(groupId, { collapsed: false }); tabs.add('vespera://newtab', { groupId, besideId: tabs.activeId }); }
+    if (action === 'save') toggleSavedGroup(groupId);
     if (action === 'collapse') tabs.toggleGroup(groupId);
     if (action === 'ungroup') tabs.ungroup(groupId);
     if (action === 'close') {
@@ -1023,10 +1265,15 @@ function openTabContextMenu(id, x, y) {
   const canReopen = tabs.closedStack.length > 0;
   if (!tab) {
     const vertical = state.settings.tabLayout === 'vertical';
-    const pop = openMenuAtCursor(x, y, item('newtab', 'plus', 'New tab', { kbd: 'Ctrl+T' }) + item('reopen', 'history', 'Reopen closed tab', { kbd: 'Ctrl+Shift+T', disabled: !canReopen }) + sep + item('layout', 'split', vertical ? 'Show tabs on top' : 'Show tabs on the side') + item('bookbar', 'bookmark', state.settings.showBookmarksBar ? 'Hide bookmarks bar' : 'Show bookmarks bar', { kbd: 'Ctrl+Shift+B' }), 'Tab strip menu');
+    const saved = savedGroups();
+    const pop = openMenuAtCursor(x, y, item('newtab', 'plus', 'New tab', { kbd: 'Ctrl+T' }) + item('reopen', 'history', 'Reopen closed tab', { kbd: 'Ctrl+Shift+T', disabled: !canReopen })
+      + (saved.length ? sep + '<div class="menu-label">Saved groups</div>' + saved.map((g, i) => `<button class="menu-item" data-tab-act="saved-group" data-saved-index="${i}"><span class="group-dot" data-group-color="${g.group.color}"></span> ${escapeHtml(g.group.title)} <span class="kbd">${g.tabs.length}</span></button>`).join('') : '')
+      + sep + item('bookmark-all', 'bookmark', 'Bookmark all tabs') + item('layout', 'split', vertical ? 'Show tabs on top' : 'Show tabs on the side') + item('bookbar', 'bookmark', state.settings.showBookmarksBar ? 'Hide bookmarks bar' : 'Show bookmarks bar', { kbd: 'Ctrl+Shift+B' }), 'Tab strip menu');
     pop?.el.addEventListener('click', (e) => {
       const act = e.target.closest('[data-tab-act]')?.dataset.tabAct; if (!act) return; pop.close();
-      if (act === 'newtab') tabs.add('vespera://newtab');
+      if (act === 'newtab') tabs.add('vespera://newtab', { besideId: null });
+      else if (act === 'saved-group') reopenSavedGroup(Number(e.target.closest('[data-saved-index]')?.dataset.savedIndex));
+      else if (act === 'bookmark-all') { let added = 0; for (const t of tabs.tabs) if (!t._internal && state.addBookmark({ title: t.title, url: t.url, favicon: t.favicon })) added++; toast(added ? `Bookmarked ${added} tabs.` : 'Those tabs are already bookmarked.', 'ok'); }
       else if (act === 'reopen') tabs.reopenClosed();
       else if (act === 'layout') state.set('tabLayout', vertical ? 'horizontal' : 'vertical');
       else if (act === 'bookbar') tabShortcut('bookmarks-bar');
@@ -1039,17 +1286,18 @@ function openTabContextMenu(id, x, y) {
   const groupsEnabled = state.settings.tabBehavior.tabGroupsEnabled !== false;
   const group = tab.groupId ? tabs.getGroup(tab.groupId) : null;
   const otherGroups = groupsEnabled ? tabs.groups.filter((g) => g.id !== tab.groupId) : [];
-  const groupItems = groupsEnabled
-    ? (group ? item('ungroup', 'split', 'Remove from group') : item('group', 'split', 'Add to new group', { attrs: 'data-action="new-group"' }))
-      + otherGroups.map((g) => item('join', 'split', `Add to “${escapeHtml(g.title)}”`, { attrs: `data-group="${escapeHtml(g.id)}" data-group-move="${escapeHtml(g.id)}"` })).join('')
+  const groupItems = groupsEnabled && !tab.pinned
+    ? (group ? item('ungroup', 'split', 'Remove from group') : item('group', 'split', 'Add tab to new group', { attrs: 'data-action="new-group"' }))
+      + otherGroups.map((g) => `<button class="menu-item" data-tab-act="join" data-group="${escapeHtml(g.id)}" data-group-move="${escapeHtml(g.id)}"><span class="group-dot" data-group-color="${g.color}"></span> Add to “${escapeHtml(g.title)}”</button>`).join('')
     : '';
   const rename = group ? `<div class="menu-label">Group name</div><input class="input tab-group-name-input" data-group-name value="${escapeHtml(group.title)}" maxlength="40" aria-label="Tab group name"><button class="menu-item" data-tab-act="rename">${icon('check')} Save group name</button>` : '';
   const pop = openMenuAtCursor(x, y,
-    item('newright', 'plus', 'New tab to the right') + item('reload', 'refresh', 'Reload') + item('duplicate', 'copy', 'Duplicate')
+    item('newright', 'plus', 'New tab to the right') + item('reload', 'refresh', 'Reload', { kbd: 'Ctrl+R' }) + item('duplicate', 'copy', 'Duplicate')
     + (tab._internal ? '' : item('mute', tab.muted ? 'volume' : 'volumeOff', tab.muted ? 'Unmute tab' : 'Mute tab', { attrs: 'data-action="mute"' }))
     + item('pin', 'star', tab.pinned ? 'Unpin tab' : 'Pin tab') + (tab._internal ? '' : item('copy-address', 'link', 'Copy page address') + item('inspect', 'inspect', 'Inspect', { disabled: !platform.isElectron }))
     + sep + groupItems + (rename ? sep + rename : '')
-    + sep + item('reopen', 'history', 'Reopen closed tab', { kbd: 'Ctrl+Shift+T', disabled: !canReopen })
+    + sep + item('bookmark-all', 'bookmark', 'Bookmark all tabs') + (platform.isElectron && tabs.tabs.length > 1 ? item('new-window', 'external', 'Move tab to new window') : '')
+    + item('reopen', 'history', 'Reopen closed tab', { kbd: 'Ctrl+Shift+T', disabled: !canReopen })
     + item('close', 'x', 'Close tab', { kbd: 'Ctrl+W' }) + item('others', 'x', 'Close other tabs', { disabled: !hasOthers }) + item('right', 'x', 'Close tabs to the right', { disabled: !hasRight }),
     'Tab actions', 'menu context-menu tab-actions-menu');
   if (!pop) return;
@@ -1075,6 +1323,8 @@ function openTabContextMenu(id, x, y) {
       case 'ungroup': tabs.ungroupTab(id); break;
       case 'join': tabs.moveToGroup(id, target.dataset.group); break;
       case 'inspect': inspectTab(tab); break;
+      case 'bookmark-all': { let added = 0; for (const t of tabs.tabs) if (!t._internal && state.addBookmark({ title: t.title, url: t.url, favicon: t.favicon })) added++; toast(added ? `Bookmarked ${added} tab${added === 1 ? '' : 's'}.` : 'Those tabs are already bookmarked.', 'ok'); break; }
+      case 'new-window': window.vespera?.window?.openUrl?.(tab.url); tabs.close(id); break;
       case 'reopen': tabs.reopenClosed(); break;
       case 'close': tabs.close(id); break;
       case 'others': tabs.closeOthers(id); break;
@@ -1115,7 +1365,7 @@ function wireKeyboard() {
     else if (e.key === 'F6' || (e.altKey && key === 'd')) { e.preventDefault(); omnibox?.focus(); }
     else if (mod && key === 'k') { e.preventDefault(); openPalette({ actions: paletteActions() }); }
     else if (mod && key === 'l') { e.preventDefault(); omnibox?.focus(); }
-    else if (mod && key === 't') { e.preventDefault(); tabs.add('vespera://newtab'); }
+    else if (mod && key === 't') { e.preventDefault(); tabs.add('vespera://newtab', { besideId: null }); }
     else if (mod && key === 'w' && !field) { e.preventDefault(); tabs.close(tabs.activeId); }
     else if (mod && key === 'd') { e.preventDefault(); bookmarkActive(); }
     else if (mod && key === 'r') { e.preventDefault(); reload(); }
@@ -1138,6 +1388,7 @@ function persistSession() {
   try { localStorage.setItem('vespera.session', JSON.stringify({
     tabs: tabs.tabs.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, muted: t.muted, groupId: t.groupId || null })),
     groups: tabs.groups.map((group) => ({ ...group })),
+    closed: tabs.closedStack.slice(-20),
     activeIndex: tabs.tabs.findIndex((t) => t.id === tabs.activeId),
   })); } catch { /* Storage errors are reported by state saves. */ }
 }
@@ -1158,8 +1409,9 @@ function scheduleUpdateCheck() {
     .then((result) => {
       if (!result?.ok) return;
       try { localStorage.setItem(KEY, String(Date.now())); } catch { /* ignore */ }
-      if (result.hasUpdate) {
+      if (result.hasUpdate || result.updateAvailable) {
         toast(`Vespera ${result.latest} is available — open What's new to install it.`, 'info', 8000);
+        updateAvailable = true;
         $('menu-update-flag')?.classList.remove('hidden');
       }
     })
@@ -1175,7 +1427,7 @@ function boot() {
     refreshChrome: (rebuild) => { applyAppearance(); omnibox?.refreshEngine(); if (rebuild) { positionTabUI(); tabs.render(); } },
     reader: () => openReader(),
     download: downloadUrl,
-    openExtensionAction: async (id, anchorEl) => {
+    openExtensionAction: async (id, anchorEl, optionsOnly = false) => {
       let entry = extensionCache.get(String(id));
       if (!entry && extensionRuntimeAvailable() && !state.private) {
         const list = await window.vespera.extensions.list().catch(() => []);
@@ -1189,7 +1441,7 @@ function boot() {
       anchor.style.left = Math.max(0, rect.left) + 'px';
       anchor.style.top = Math.max(0, rect.bottom + 6) + 'px';
       document.body.appendChild(anchor);
-      showExtensionAction(anchor, entry.ext);
+      showExtensionAction(anchor, optionsOnly && entry.ext.options ? { ...entry.ext, popup: null } : entry.ext);
       setTimeout(() => anchor.remove(), 60000);
     },
   });
@@ -1210,7 +1462,7 @@ function boot() {
   });
   tabHover = initTabHover(tabs, () => state.settings);
   buildRail(); positionTabUI(); renderBookmarksBar();
-  omnibox = initOmnibox({ onNavigate: (target) => { navigate(target.value, { kind: target.kind }); focusPageSoon(); }, isPreviewSearch: isPreviewSearchRestricted });
+  omnibox = initOmnibox({ onNavigate: (target) => { if (target.newTab) tabs.add(target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine) : target.value); else navigate(target.value, { kind: target.kind }); focusPageSoon(); }, isPreviewSearch: isPreviewSearchRestricted });
   window.__vesperaPaletteSearch = (value) => {
     const query = String(value || '').trim();
     if (!query) return;
@@ -1224,12 +1476,9 @@ function boot() {
   $('btn-back').onclick = () => { goBack(); focusPageSoon(); }; $('btn-forward').onclick = () => { goForward(); focusPageSoon(); };
   $('btn-reload').onclick = () => { if (tabs.active?.loading) { platform.stop(tabs.active.view); tabs.update(tabs.active, { loading: false }); } else { reload(); focusPageSoon(); } };
   $('btn-home').onclick = () => navigate(state.settings.homepage || 'vespera://newtab');
-  $('btn-newtab').onclick = $('btn-newtab-vt').onclick = () => tabs.add('vespera://newtab');
-  $('btn-new-group').onclick = () => {
-    const group = tabs.createGroup('New group', tabs.activeId);
-    if (group) requestAnimationFrame(() => openGroupEditor(group.id, document.querySelector(`[data-group-header="${CSS.escape(group.id)}"]`)));
-    else toast('Turn on Tab groups to create a group.', 'info');
-  };
+  const newTabAtEnd = () => tabs.add('vespera://newtab', { besideId: null });
+  $('btn-newtab').onclick = $('btn-newtab-vt').onclick = newTabAtEnd;
+  $('btn-tab-search').onclick = (e) => openTabSearch(e.currentTarget);
   // Tab sidebar toggle: rail button when tabs are on top, header button when on the side.
   const toggleTabLayout = () => state.set('tabLayout', state.settings.tabLayout === 'vertical' ? 'horizontal' : 'vertical');
   $('rail').querySelector('[data-vtabs]')?.addEventListener('click', toggleTabLayout);
@@ -1251,7 +1500,8 @@ function boot() {
     e.preventDefault(); setZoom(e.deltaY < 0 ? .1 : -.1);
   }, { passive: false });
   $('preview-details').onclick = (e) => openPopover(e.currentTarget, `<div class="menu-label">How Vespera loads websites</div><p class="popover-copy">Tabs, back and forward, bookmarks, history, downloads, Reader View, Find, print and built-in privacy tools are available here. Website pages are fetched and rendered inside Vespera’s built-in privacy sandbox rather than a full browser tab, so sign-ins, cookies, complex sites, streaming and third-party extensions may not work.</p><p class="popover-copy">Some destinations can’t be reached through the sandbox. “Open original” opens them in your default browser. Use your browser’s own private mode if you need to keep a site out of this app’s history.</p><p class="popover-copy">Right-click pages, links and images for browser actions. Use the menu to install Vespera as an app when your browser offers it.</p><button class="btn" data-dismiss>Got it</button>`, { className: 'popover info-popover', label: 'About this browser' });
-  $('dismiss-preview').onclick = () => $('preview-banner').classList.add('hidden');
+  try { if (localStorage.getItem('vespera.previewBannerSeen')) $('preview-banner').classList.add('hidden'); } catch {}
+  $('dismiss-preview').onclick = () => { $('preview-banner').classList.add('hidden'); try { localStorage.setItem('vespera.previewBannerSeen', '1'); } catch {} };
   $('store-install').onclick = () => installFromStorePage();
   $('store-dismiss').onclick = () => { storeDismissed = storeExtId(tabs.active?.url); $('store-banner').classList.add('hidden'); };
   $('open-original').target = '_blank'; $('open-original').rel = 'noopener noreferrer';
@@ -1302,12 +1552,14 @@ function boot() {
           color: TAB_GROUP_COLORS.includes(group.color) ? group.color : (legacyColor[String(group.color || '').toLowerCase()] || 'blue'),
           collapsed: Boolean(group.collapsed),
         }));
-        for (const [index, t] of session.tabs.slice(0, 60).entries()) if (safeTabUrl(t.url, { allowFile: platform.isElectron })) tabs.add(t.url, { title: t.title, pinned: t.pinned, muted: t.muted, groupId: t.groupId, index, activate: false });
+        const activeIndex = Math.max(0, Math.min(session.activeIndex || 0, session.tabs.length - 1));
+        for (const [index, t] of session.tabs.slice(0, 60).entries()) if (safeTabUrl(t.url, { allowFile: platform.isElectron })) tabs.add(t.url, { title: t.title, pinned: t.pinned, muted: t.muted, groupId: t.groupId, index, activate: false, sleeping: index !== activeIndex && !String(t.url).startsWith('vespera://') });
         tabs.pruneGroups();
+        if (Array.isArray(session.closed)) tabs.closedStack = session.closed.filter((entry) => entry && (entry.kind === 'group' ? Array.isArray(entry.tabs) : typeof entry.url === 'string')).slice(-20);
         if (tabs.tabs.length) {
           const keep = tabs.tabs[Math.max(0, Math.min(session.activeIndex || 0, tabs.tabs.length - 1))];
           // Only the tab you left open loads at startup; the rest wake when you click them.
-          for (const t of tabs.tabs) if (t !== keep && !t._internal && t.view) { disposeView(t); t.sleeping = true; t.lastActiveAt = Date.now(); }
+          for (const t of tabs.tabs) if (t !== keep && !t._internal) { t.sleeping = true; t.lastActiveAt = Date.now(); }
           tabs.activate(keep.id); restored = true;
         }
       }
@@ -1327,7 +1579,7 @@ function boot() {
       // A background webview can open a link too. Keep the new tab beside the
       // page that actually opened it instead of whichever tab is active now.
       const source = request?.sourceWebContentsId
-        ? tabs.tabs.find((item) => platform.inner(item.view)?.getWebContentsId?.() === request.sourceWebContentsId)
+        ? tabs.tabs.find((item) => platform.contentsId(item.view) === request.sourceWebContentsId)
         : null;
       const opener = source || tabs.active;
       if (request?.gesture === 'middle' && state.settings.tabBehavior.middleClickOpensTab === false) {
@@ -1343,16 +1595,34 @@ function boot() {
       if (state.settings.tabBehavior.middleClickOpensTab === false) { navigate(url, { tab: active, kind: 'url' }); return; }
       tabs.add(url, { activate: false, besideId: active?.id, groupId: active?.groupId || null });
     });
+    // Batch shield events: a busy page can block hundreds of requests, and
+    // re-rendering the tab strip per request is what made sites feel slow.
+    const shieldQueue = [];
+    let shieldFlushTimer = null;
+    const flushShieldQueue = () => {
+      shieldFlushTimer = null;
+      const touched = new Set();
+      for (const event of shieldQueue.splice(0)) {
+        const tab = tabs.tabs.find((t) => { try { return platform.inner(t.view)?.getWebContentsId?.() === event.webContentsId; } catch { return false; } });
+        if (!tab) continue;
+        const count = Math.max(1, Number(event.count) || 1);
+        if (event.kind === 'reset') tab.shields = { blocked: 0, ads: 0, trackers: 0, cleaned: 0, domains: {} };
+        else if (['tracker', 'ad'].includes(event.kind)) {
+          tab.shields[event.kind === 'tracker' ? 'trackers' : 'ads'] += count; tab.shields.blocked += count;
+          tab.shields.domains = tab.shields.domains || {};
+          if (event.domain) tab.shields.domains[event.domain] = (tab.shields.domains[event.domain] || 0) + count;
+          state.recordBlock(event.kind, event.host, count);
+        } else if (event.kind === 'link') { tab.shields.cleaned += count; state.recordBlock('link', event.host, count); }
+        touched.add(tab);
+      }
+      for (const tab of touched) { updateShieldBadge(tab); if (tab.id === tabs.activeId) tabs.render(); }
+    };
     window.vespera.on('shield:stat', (event) => {
-      const tab = tabs.tabs.find((t) => { try { return platform.inner(t.view)?.getWebContentsId?.() === event.webContentsId; } catch { return false; } });
-      if (!tab) return;
-      if (event.kind === 'reset') tab.shields = { blocked: 0, ads: 0, trackers: 0, cleaned: 0 };
-      else if (['tracker', 'ad'].includes(event.kind)) { tab.shields[event.kind === 'tracker' ? 'trackers' : 'ads']++; tab.shields.blocked++; state.recordBlock(event.kind, event.host); }
-      else if (event.kind === 'link') { tab.shields.cleaned += event.count || 1; state.recordBlock('link', event.host); }
-      tabs.update(tab);
+      shieldQueue.push(event);
+      if (!shieldFlushTimer) shieldFlushTimer = setTimeout(flushShieldQueue, 200);
     });
     window.vespera.on('browser:shortcut', (action) => {
-      const actions = { newtab: () => tabs.add('vespera://newtab'), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), palette: () => openPalette({ actions: paletteActions() }), fullscreen: () => window.vespera.window.toggleFullscreen() };
+      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), fullscreen: () => window.vespera.window.toggleFullscreen() };
       if (actions[action]) actions[action]();
       else if (!tabShortcut(action) && INTERNAL_PAGES['vespera://' + action]) navigate('vespera://' + action);
     });
@@ -1360,14 +1630,14 @@ function boot() {
     window.vespera.on('browser:search-selection', (query) => { if (String(query || '').trim()) tabs.add(buildSearchUrl(String(query).trim(), state.settings.searchEngine)); });
     window.vespera.on('browser:zoom-changed', (detail) => {
       if (!detail || !Number.isFinite(detail.factor)) return;
-      const tab = tabs.tabs.find((item) => platform.inner(item.view)?.getWebContentsId?.() === detail.webContentsId);
+      const tab = tabs.tabs.find((item) => platform.contentsId(item.view) === detail.webContentsId);
       if (!tab) return;
       tab.zoom = Math.max(.5, Math.min(2, detail.factor));
       if (tab.id === tabs.activeId) updateChromeFor(tab);
       tabs.onChange();
     });
     window.vespera.on('menu:action', (action) => {
-      const actions = { newtab: () => tabs.add('vespera://newtab'), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), home: () => navigate(state.settings.homepage), palette: () => openPalette({ actions: paletteActions() }) };
+      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), home: () => navigate(state.settings.homepage), palette: () => openPalette({ actions: paletteActions() }) };
       if (actions[action]) actions[action]();
       else if (INTERNAL_PAGES['vespera://' + action]) navigate('vespera://' + action);
     });
