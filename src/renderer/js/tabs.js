@@ -701,7 +701,7 @@ export class TabManager {
     const countLabel = `${count} ${count === 1 ? 'tab' : 'tabs'}`;
     return `<div class="${vertical ? 'vtab-group-header' : 'tab-group-header'} ${active ? 'active' : ''}" data-group-header="${escapeHtml(group.id)}" data-group-color="${group.color}" draggable="true" role="group" aria-label="${escapeHtml(group.title)}, ${countLabel}. Drag to reorder; right-click for group actions." title="Drag to reorder · Right-click for group actions">
       <span class="tab-group-grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <button class="tab-group-toggle" data-group-toggle="${escapeHtml(group.id)}" type="button" aria-expanded="${!group.collapsed}" aria-label="${group.collapsed ? 'Expand' : 'Collapse'} ${escapeHtml(group.title)}, ${countLabel}" title="${escapeHtml(group.title)} · ${countLabel}">
+      <button class="tab-group-toggle" data-group-toggle="${escapeHtml(group.id)}" type="button" draggable="false" aria-expanded="${!group.collapsed}" aria-label="${group.collapsed ? 'Expand' : 'Collapse'} ${escapeHtml(group.title)}, ${countLabel}" title="${escapeHtml(group.title)} · ${countLabel}">
         <span class="tab-group-dot"></span><span class="tab-group-title">${escapeHtml(group.title)}</span><span class="tab-group-count" aria-hidden="true">${count}</span><span class="tab-group-chevron" aria-hidden="true">${group.collapsed ? '›' : '⌄'}</span>
       </button>
     </div>`;
