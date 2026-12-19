@@ -69,6 +69,14 @@ try {
   await step('buttons lift gently, menu rows stay put, reduced motion stills both', async () => {
     const control = page.locator('#btn-home');
     assert.match(await control.evaluate((el) => getComputedStyle(el).transitionProperty), /transform/);
+    // CI runners have <=4 cores, so auto effects correctly selects lite mode
+    // (no lift). Verify lite stills the button, then force full effects to
+    // verify the lift itself — both behaviours are intentional.
+    await page.evaluate(() => { document.documentElement.dataset.effects = 'lite'; });
+    await control.hover(); await page.waitForTimeout(280);
+    assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none', 'lite effects disable the hover lift');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => { document.documentElement.dataset.effects = 'full'; });
     await control.hover(); await page.waitForTimeout(280);
     assert.notEqual(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
     // Dense menu rows must not shift under the pointer.
