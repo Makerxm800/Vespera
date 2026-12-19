@@ -43,7 +43,7 @@ const calls = { inspectTab: [], checkUpdate: 0, installUpdate: 0 };
 function makeVespera() {
   return {
     app: {
-      checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '0.1.9', latest: '0.2.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
+      checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '1.0.0', latest: '1.1.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
       installUpdate: async (release) => { calls.installUpdate++; return { ok: true, latest: release.latest, message: 'Downloaded and launching the installer.' }; },
       inspectTab: async (contentsId, x, y) => { calls.inspectTab.push({ contentsId, x, y }); return { ok: true }; },
       tabMemory: async () => ({ ok: true, bytes: 512 * 1024 * 1024 }),
@@ -77,7 +77,7 @@ async function boot() {
   // Lightweight rAF that doesn't keep the event loop alive like pretendToBeVisual.
   window.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
   window.cancelAnimationFrame = (id) => clearTimeout(id);
-  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ previewRestricted: false, version: '0.1.9' }) });
+  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ previewRestricted: false, version: '1.0.0' }) });
   // The Tauri shell injects __TAURI_INTERNALS__; the renderer bridge turns it
   // into window.vespera. The smoke test simulates the desktop the same way.
   window.__TAURI_INTERNALS__ = {
@@ -137,6 +137,7 @@ async function boot() {
 
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const click = (el) => el?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+const setSwitch = (el, checked) => { el.checked = checked; el.dispatchEvent(new window.Event('change', { bubbles: true })); };
 const contextMenuAt = (el, x = 100, y = 100) => el?.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
 const pointer = (type, el) => el?.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 120, clientY: 40 }));
 const menuOpen = () => document.querySelector('.browser-menu');
@@ -204,7 +205,7 @@ test('a fast hosted-proxy rejection shows an actionable error instead of a perma
   const error = view.querySelector('.load-error');
   assert.ok(error, 'the browser displays the proxy error in the tab');
   assert.match(error.textContent, /not reachable from this hosted preview/i);
-  assert.equal(document.querySelector('#page-status').textContent, 'Page unavailable');
+  assert.equal(document.querySelector('#page-status'), null, 'no bottom status bar narrates page state');
   assert.equal(error.querySelector('a[href]').href, url, 'Open original keeps the requested site address');
   bridge.navigate('vespera://newtab');
   await tick();
@@ -217,10 +218,21 @@ test('browser menu: tab toggles are gone, check-for-updates is present', async (
   assert.equal(menu.querySelectorAll('[data-pref]').length, 0, 'no tab toggles remain in the menu');
   assert.match(menu.textContent, /Check for updates/);
   assert.match(menu.textContent, /Tab settings/);
+  assert.ok(menu.querySelector('[data-act="community"]'), 'Community is reachable from the main menu');
+  const appSource = readFileSync(fileURLToPath(new URL('../src/renderer/js/app.js', import.meta.url)), 'utf8');
+  assert.match(appSource, /item\('history', 'history', 'History'\)/, 'History uses the history icon');
+  assert.match(appSource, /item\('extensions', 'puzzle', 'Extensions'\)/, 'Extensions uses the puzzle icon');
+  assert.match(appSource, /item\('community', 'users', 'Community'\)/, 'Community uses the users icon');
   // Opening Check for updates navigates to the updates page.
   click([...menu.querySelectorAll('[data-act]')].find((b) => b.dataset.act === 'check-update'));
   await tick();
   assert.ok(activePage('.updates-page'), 'navigates to the updates page');
+  closePopovers();
+  click(document.querySelector('#btn-menu'));
+  const menuAgain = menuOpen();
+  click(menuAgain.querySelector('[data-act="community"]'));
+  await tick(60);
+  assert.match(activePage('.page .page-title')?.textContent || document.body.textContent, /Community/, 'Community menu entry opens the Community page');
   closePopovers();
 });
 
@@ -405,7 +417,8 @@ test('extensions page renders sections, cards and controls', async () => {
   assert.equal(cards.length, 4, 'one card per installed extension');
   assert.ok(cards[0].querySelector('[data-enable-ext]'), 'enable switch present');
   assert.ok(cards[0].querySelector('[data-pin-toggle]'), 'pin switch present');
-  assert.ok(cards[0].querySelector('[data-pin-ext]'), 'pin star button present');
+  assert.equal(cards[0].querySelector('[data-pin-ext]'), null, 'no duplicate pin button beside the pin switch');
+  assert.equal(cards[0].querySelectorAll('[data-pin-toggle]').length, 1, 'exactly one pin control per card');
   assert.ok(cards[0].querySelector('[data-details-ext]'), 'details button present');
   assert.match(cards[0].textContent, /On all sites/, 'all-sites access label');
   assert.match(cards[0].textContent, /Sees and changes every website/, 'capability line from host permissions');
@@ -430,14 +443,14 @@ test('extension details popover lists permissions and site access', async () => 
 test('pinning an extension from a card pins it and adds its toolbar action', async () => {
   const page = activePage('.extensions-page');
   const card = page.querySelector('#ext-external .extension-manager-card');
-  click(card.querySelector('[data-pin-ext]'));
+  setSwitch(card.querySelector('[data-pin-toggle]'), true);
   await tick(40);
   assert.deepEqual(state.settings.extensions.pinnedIds, [EXT_ALL], 'pinned id is stored');
   const action = document.querySelector('#extension-actions [data-extension-action]');
   assert.ok(action, 'pinned extension action appears in the toolbar');
   // Unpinning removes it again.
   const cardAgain = document.querySelector('#ext-external .extension-manager-card');
-  click(cardAgain.querySelector('[data-pin-ext]'));
+  setSwitch(cardAgain.querySelector('[data-pin-toggle]'), false);
   await tick(40);
   assert.deepEqual(state.settings.extensions.pinnedIds, [], 'unpin clears the id');
   assert.equal(document.querySelectorAll('#extension-actions [data-extension-action]').length, 0, 'toolbar action removed');
@@ -446,7 +459,7 @@ test('pinning an extension from a card pins it and adds its toolbar action', asy
 test('extension toolbar actions open popup, options or details — never nothing', async () => {
   // ext-site has no popup but ships an options page → opens it in a popover.
   const page = activePage('.extensions-page');
-  click(page.querySelectorAll('#ext-external .extension-manager-card')[1].querySelector('[data-pin-ext]'));
+  setSwitch(page.querySelectorAll('#ext-external .extension-manager-card')[1].querySelector('[data-pin-toggle]'), true);
   await tick(40);
   const action = [...document.querySelectorAll('#extension-actions [data-extension-action]')].find((b) => b.dataset.extensionAction === EXT_SITE);
   assert.ok(action, 'site tools is pinned to the toolbar');
@@ -457,7 +470,7 @@ test('extension toolbar actions open popup, options or details — never nothing
   assert.match(optionsPop.textContent, /Options/);
   closePopovers();
   // ext-bare has neither popup nor options → falls back to its details view.
-  click(page.querySelectorAll('#ext-external .extension-manager-card')[2].querySelector('[data-pin-ext]'));
+  setSwitch(page.querySelectorAll('#ext-external .extension-manager-card')[2].querySelector('[data-pin-toggle]'), true);
   await tick(40);
   const bareAction = [...document.querySelectorAll('#extension-actions [data-extension-action]')].find((b) => b.dataset.extensionAction === EXT_BARE);
   assert.ok(bareAction, 'bare worker is pinned to the toolbar');
@@ -466,9 +479,9 @@ test('extension toolbar actions open popup, options or details — never nothing
   assert.ok(document.querySelector('.extension-perms-popover'), 'extension with no popup or options opens its details');
   closePopovers();
   // Unpin both to keep later tests clean.
-  for (const card of document.querySelectorAll('#ext-external .extension-manager-card')) {
-    const name = card.querySelector('h3')?.textContent;
-    if (name === 'Site Tools' || name === 'Bare Worker') click(card.querySelector('[data-pin-ext]'));
+  for (const name of ['Site Tools', 'Bare Worker']) {
+    const card = [...document.querySelectorAll('#ext-external .extension-manager-card')].find((c) => c.querySelector('h3')?.textContent === name);
+    if (card) setSwitch(card.querySelector('[data-pin-toggle]'), false);
     await tick(30);
   }
   assert.deepEqual(state.settings.extensions.pinnedIds, [], 'cleanup unpinned both');
@@ -623,15 +636,46 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
 });
 
 test('settings page renders every section and tab toggles live here', async () => {
+  window.vespera.app.version = async () => '9.9.9-bridge';
   bridge.navigate('vespera://settings');
   await tick(80);
-  assert.equal(document.querySelectorAll('.settings-layout .settings-nav a').length, 10, 'settings nav includes the new Updates section');
-  for (const id of ['appearance', 'tabs', 'search', 'browser', 'privacy', 'extensions', 'downloads', 'updates', 'account', 'about']) {
+  assert.equal(document.querySelectorAll('.settings-layout .settings-nav a').length, 9, 'settings nav: You first, About & updates last');
+  for (const id of ['account', 'appearance', 'tabs', 'search', 'privacy', 'extensions', 'downloads', 'browser', 'about']) {
     assert.ok(document.querySelector(`.settings-page .section#${id}`), `section ${id} rendered`);
   }
-  assert.ok(document.querySelector('#settings-check-update'), 'updates section has its check button');
-  const developerMode = document.querySelector('#extensions input[aria-label="Developer mode"]');
-  assert.ok(developerMode && !developerMode.disabled && !developerMode.checked, 'desktop developer mode is available and remains off by default');
+  const sectionOrder = [...document.querySelectorAll('.settings-content .section')].map((s) => s.id);
+  assert.deepEqual(sectionOrder, ['account', 'appearance', 'tabs', 'search', 'privacy', 'extensions', 'downloads', 'browser', 'about'], 'browser order with About & updates at the bottom');
+  assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
+  assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Electron app version bridge');
+  delete window.vespera.app.version;
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.0.0', 'package version stays 1.0.0');
+  assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
+  assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
+  assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');
+  assert.ok(document.querySelector('#account [data-setting="showProfileButton"]'), 'profile button lives in You & sync');
+  assert.match(document.querySelector('#account h2').textContent, /You & sync/, 'account heading matches its nav label');
+  assert.ok(document.querySelector('#browser [data-setting="tabBehavior.memoryUsageOnHover"]'), 'app memory on hover lives in System & performance');
+  assert.equal(document.querySelector('#tabs [data-setting="tabBehavior.memoryUsageOnHover"]'), null, 'memory readout is not in Tabs & groups');
+  assert.ok(document.querySelector('#browser #reset-settings'), 'Reset settings lives in System & performance');
+  assert.equal(document.querySelector('#about #reset-settings'), null, 'Reset settings is not in About & updates');
+  const shieldLabels = [...document.querySelectorAll('#privacy .s-label')].map((el) => el.textContent.trim());
+  assert.deepEqual(shieldLabels.slice(0, 4), ['Shields protection', 'Trackers and ads blocking mode', 'Cookie blocking', 'Block trackers'], 'mode and cookies sit directly under the Shields master switch');
+  assert.ok(document.querySelector('#settings-search'), 'settings search exists');
+  const search = document.querySelector('#settings-search');
+  search.value = 'wallpaper';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok(!document.querySelector('#appearance').classList.contains('hidden'), 'search keeps matching section');
+  assert.ok(document.querySelector('#downloads').classList.contains('hidden'), 'search hides non-matching sections');
+  search.value = 'zzzz-no-such-setting';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok(!document.querySelector('#settings-search-empty').classList.contains('hidden'), 'settings search shows an empty state');
+  assert.ok([...document.querySelectorAll('.settings-content .section')].every((section) => section.classList.contains('hidden')), 'no-match search hides every section');
+  click(document.querySelector('#settings-search-clear'));
+  assert.equal(search.value, '', 'clear search empties the query');
+  assert.ok(document.querySelector('#settings-search-empty').classList.contains('hidden'), 'empty state hides after clearing');
+  assert.ok(!document.querySelector('#appearance').classList.contains('hidden'), 'sections return after clearing');
+  assert.equal(document.querySelector('#extensions input[aria-label="Developer mode"]'), null, 'Developer mode toggle is not duplicated in Settings');
+  assert.match(document.querySelector('#extensions').textContent, /Developer mode[\s\S]*Extensions page/, 'Settings points at the canonical Developer mode control');
   assert.match(document.querySelector('#extensions').textContent, /compatible third-party extensions/i, 'settings describe the desktop extension runtime');
   const memoryToggle = document.querySelector('[data-setting="tabBehavior.memoryUsageOnHover"]');
   assert.match(memoryToggle.closest('.setting-row').textContent, /(resident process|native process)[\s\S]*per-tab measurement/i, 'memory wording is explicit about process scope');
@@ -642,4 +686,102 @@ test('settings page renders every section and tab toggles live here', async () =
   toggle.checked = !toggle.checked;
   toggle.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(state.settings.tabBehavior.scrollableTabStrip, !before, 'settings switch persists');
+});
+
+test('chrome pass: new-tab button beside tabs, slim rail, no status bar, tab search', async () => {
+  bridge.navigate('vespera://newtab');
+  await tick(60);
+  assert.equal(document.querySelector('.status-bar'), null, 'bottom info/status bar removed');
+  assert.equal(document.querySelector('#btn-group-tab'), null, 'no separate group button');
+  const strip = document.querySelector('#tabstrip');
+  const newTabBtn = document.querySelector('#btn-newtab');
+  assert.ok(newTabBtn && strip.compareDocumentPosition(newTabBtn) & 4 /* DOCUMENT_POSITION_FOLLOWING */, '+ sits after the tab strip');
+  assert.ok(document.querySelector('#btn-tab-search'), 'tab search chevron exists');
+  const railButtons = [...document.querySelectorAll('.rail .icon-btn')].map((b) => b.title);
+  assert.deepEqual(railButtons, ['Home', 'Bookmarks', 'History', 'Privacy Hub', 'Show tabs on the side', 'Hide sidebar'], 'rail keeps only quick actions');
+  click(document.querySelector('#btn-tab-search'));
+  await tick(30);
+  assert.ok(document.querySelector('.tab-search-menu'), 'tab search popover opens');
+  assert.ok(document.querySelector('.tab-search-input'), 'tab search filters');
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await tick(30);
+});
+
+test('saved groups persist and reopen; closed tabs survive in session payload', async () => {
+  const saved = JSON.parse(window.localStorage.getItem('vespera.savedGroups') || '[]');
+  assert.ok(Array.isArray(saved));
+  window.localStorage.setItem('vespera.savedGroups', JSON.stringify([{ group: { title: 'Research', color: 'blue' }, tabs: [{ url: 'https://example.com/', title: 'Example' }] }]));
+  click(document.querySelector('#btn-tab-search'));
+  await tick(30);
+  const row = document.querySelector('[data-saved-open="0"]');
+  assert.ok(row, 'saved group listed in tab search');
+  click(row);
+  await tick(80);
+  assert.ok([...document.querySelectorAll('#tabstrip .tab-group-header')].some((h) => h.textContent.includes('Research')), 'saved group reopened as a group');
+  window.localStorage.removeItem('vespera.savedGroups');
+});
+
+test('downloads search filters by name and status, logs copy is honest and copyable', async () => {
+  const { downloads } = await import('../src/renderer/js/downloads.js');
+  downloads.items = [
+    { id: 'dl-1', name: 'Quarterly Report.pdf', url: 'https://example.com/report.pdf', status: 'completed', received: 2048, size: 2048, at: Date.now() },
+    { id: 'dl-2', name: 'photo.png', url: 'https://images.example.org/photo.png', status: 'interrupted', received: 10, size: 100, at: Date.now(), error: 'Network lost' },
+  ];
+  bridge.navigate('vespera://downloads');
+  await tick(60);
+  const search = document.querySelector('#d-search');
+  assert.ok(search, 'downloads search exists');
+  assert.equal(document.querySelectorAll('.dl-row').length, 2, 'both downloads listed');
+  search.value = 'report';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(document.querySelectorAll('.dl-row').length, 1, 'name search filters downloads');
+  assert.match(document.querySelector('.dl-row').textContent, /Quarterly Report/);
+  search.value = 'failed';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.match(document.querySelector('.dl-row').textContent, /photo\.png/, 'status words are searchable');
+  search.value = 'zzzz-nothing';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.match(document.querySelector('#d-list').textContent, /No downloads match/, 'downloads search has a no-match state');
+  click(document.querySelector('#d-search-clear'));
+  assert.equal(document.querySelectorAll('.dl-row').length, 2, 'clearing downloads search restores the list');
+  downloads.items = [];
+
+  window.vespera.app.readLog = async () => '2026-12-19 Vespera ready\n2026-12-19 Shields on';
+  window.vespera.app.logPath = async () => '/home/user/.vespera/vespera.log';
+  window.vespera.app.openLogs = async () => ({ ok: true, path: '/home/user/.vespera' });
+  let copied = '';
+  Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied = text; } } });
+  bridge.navigate('vespera://logs');
+  await tick(60);
+  assert.match(document.body.textContent, /skim before sharing/i, 'logs page warns before sharing');
+  assert.match(document.querySelector('#log-body').textContent, /Vespera ready/, 'log lines render');
+  click(document.querySelector('#log-copy'));
+  await tick(30);
+  assert.match(copied, /Shields on/, 'Copy logs copies the log text');
+  delete window.vespera.app.readLog;
+  delete window.vespera.app.logPath;
+  delete window.vespera.app.openLogs;
+  bridge.navigate('vespera://newtab');
+  await tick(40);
+});
+
+test('extensions page order: installed first, developer controls last', async () => {
+  bridge.navigate('vespera://extensions');
+  await tick(80);
+  const order = [...document.querySelectorAll('.extensions-page .section')].filter((s) => !s.closest('.page-scroll')?.classList.contains('hidden')).map((s) => s.id);
+  assert.deepEqual(order, ['installed', 'built-in', 'catalog', 'access', 'general']);
+  assert.ok(document.querySelector('#ext-search'), 'extensions search exists');
+  const extPage = activePage('.extensions-page');
+  const navLabels = [...extPage.querySelectorAll('[data-section]')].map((a) => a.textContent.trim());
+  const headings = order.map((id) => extPage.querySelector(`#${id} h2`).textContent.trim());
+  assert.deepEqual(headings, navLabels, 'extensions headings match their nav labels');
+  assert.ok(extPage.querySelector('#general #store-url'), 'store link installer lives in Install & developer');
+  assert.ok(extPage.querySelector('#general #ext-store-install'), 'store install button lives in Install & developer');
+  assert.equal(extPage.querySelector('#installed #store-url'), null, 'Installed section has no install surface');
+  assert.equal(extPage.querySelectorAll('#ext-open-store').length, 1, 'one Chrome Web Store entry point');
+  assert.doesNotMatch(extPage.textContent, /Browse the store/, 'duplicate store button removed');
+  assert.equal(extPage.querySelectorAll('#ext-developer-mode').length, 1, 'Developer mode has one canonical toggle');
+  assert.ok(extPage.querySelector('#general #ext-developer-mode'), 'Developer mode toggle is on the Extensions page');
+  bridge.navigate('vespera://newtab');
+  await tick(40);
 });
