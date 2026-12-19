@@ -1198,6 +1198,9 @@ dialog.whats-new::backdrop { background: rgba(5, 7, 18, .62); }
 .tab.sleeping, .vtab.sleeping { opacity: .6; }
 html[data-effects="lite"] .starfield, html[data-effects="lite"] .starfield i, html[data-effects="lite"] .nt-wallpaper, html[data-effects="lite"] .menu-update-flag { animation: none !important; }
 html[data-effects="lite"] .starfield { display: none; }
+/* Decorative canvas layers cost GPU time; lite mode hides them outright.
+   Guest web content lives in its own document, so site canvas is unaffected. */
+html[data-effects="lite"] canvas { display: none !important; }
 html[data-effects="lite"] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 
 /* ---------- Extensions: plain-language notice ---------- */
