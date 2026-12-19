@@ -262,7 +262,7 @@ try {
     assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /You & sync/);
     assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 9);
     const navBox = await page.locator('.settings-layout .settings-nav').boundingBox();
-    assert.ok(navBox.height < 450, 'section navigation hugs its links instead of filling an oversized empty box');
+    assert.ok(navBox.height < 520, 'section navigation hugs its search and links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser');
     assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
