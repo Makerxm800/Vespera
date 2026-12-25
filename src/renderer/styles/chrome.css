@@ -1332,3 +1332,6 @@ html[data-effects="lite"] .menu-toggle-row .menu-switch i { transition: none; }
 .guest-unavailable{display:grid;place-items:center;padding:32px}
 .guest-unavailable-card{max-width:460px;text-align:center;color:var(--text-muted)}
 .guest-unavailable-card h1{color:var(--text);font-size:22px}
+
+.zoom-pill { flex:none; padding:2px 9px; border:none; border-radius:999px; background:var(--surface-3); color:var(--text); font-size:12px; font-weight:600; cursor:pointer; }
+.zoom-pill:hover { background:var(--accent-soft); }

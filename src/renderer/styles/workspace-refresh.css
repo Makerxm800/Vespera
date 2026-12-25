@@ -291,3 +291,24 @@ body.lite-effects *, body.lite-effects *::before, body.lite-effects *::after {
   animation-duration: .01ms !important; transition-duration: .01ms !important;
   backdrop-filter: none !important;
 }
+
+/* Search-tabs panel remake: compact modern rows, glyph-sized icons. */
+.tab-search-menu { width: 360px; max-width: calc(100vw - 24px); padding: 10px; }
+.tab-search-list { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow-y: auto; }
+.tab-search-row { padding: 2px 4px; }
+.tab-search-open {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;
+  padding: 8px 10px; border: none; border-radius: 10px;
+  background: transparent; color: var(--text); font: inherit; font-size: 13.5px;
+  cursor: pointer; text-align: left;
+}
+.tab-search-open:hover { background: var(--surface-2); }
+.tab-search-row.active .tab-search-open { background: var(--accent-soft); }
+.tab-search-open svg, .tab-search-open img { width: 18px; height: 18px; flex: none; border-radius: 4px; }
+.tab-search-row .icon-btn { flex: none; width: 28px; height: 28px; }
+.tab-search-row .icon-btn svg { width: 14px; height: 14px; }
+
+/* Chrome-style tab strip: + sits right after the last tab, spacer after. */
+.titlebar .tabstrip { flex: 0 1 auto; }
+.titlebar .titlebar-spacer { flex: 1 1 auto; min-width: 24px; }
+.titlebar .newtab-btn, .titlebar .tab-search-btn { flex: none; align-self: center; }

@@ -89,7 +89,7 @@ export function initTabHover(tabs, getSettings) {
     const preview = mode === 'preview'
       ? `<div class="tab-hovercard-preview" data-hover-preview>${cached
         ? `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`
-        : previewPlaceholder(tab._internal ? 'Vespera pages do not need a site snapshot.' : `<span class="favicon-letter big">${(()=>{try{return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase()}catch{return 'V'}})()}</span><span>${escapeHtml(siteLabel(tab.url))}</span>`)}</div>`
+        : previewPlaceholder(tab._internal ? 'Loading preview…' : `<span class="favicon-letter big">${(()=>{try{return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase()}catch{return 'V'}})()}</span><span>${escapeHtml(siteLabel(tab.url))}</span>`)}</div>`
       : '';
     const stateLabel = tab.muted ? 'Muted' : tab.audible ? 'Playing audio' : tab.sleeping ? 'Sleeping' : '';
     card.innerHTML = `<div class="tab-hovercard-head"><div class="tab-hovercard-favicon">${faviconHtml(tab)}</div><div class="tab-hovercard-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(siteLabel(tab.url))}</span></div></div>
@@ -107,7 +107,7 @@ export function initTabHover(tabs, getSettings) {
       target.innerHTML = `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
       return;
     }
-    if (tab._internal || !platform.isDesktop) return;
+    if (!tab._internal && platform.isDesktop && !tab.view?.querySelector?.('.preview-frame')) { /* native view: site card stays */ }
     // Capture on demand when no automatic snapshot exists yet; if the page
     // wasn't ready, retry once shortly after so hover previews still appear.
     try {

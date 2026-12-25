@@ -6,7 +6,7 @@
     "beforeDevCommand": "",
     "devUrl": "http://localhost:1430",
     "beforeBuildCommand": "",
-    "frontendDist": "../src/renderer"
+    "frontendDist": "../src"
   },
   "app": {
     "windows": [],
@@ -57,5 +57,5 @@
       }
     }
   },
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

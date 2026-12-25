@@ -1,83 +1,18 @@
 # Vespera Browser 🚀
 
+![Vespera home](docs/screenshots/home.png)
+
 > **A community-first privacy browser built for speed and a calm interface.**
 > Tauri v2 (native webview — no Electron) · Twilight UI · zero telemetry · local-first accounts + sync · community-voted roadmap.
 
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v1.1.0** — Vespera is back on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
+**v1.2.0** — Vespera is back on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
 
 ---
 
-## ✨ What's new in 1.1.0
-
-* **Back to Tauri, on purpose** — 1.0.0 tried Electron/Chromium; it worked, but it was big and heavy. 1.1.0 returns to the Tauri v2 native shell (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux): a much smaller installer, faster launch, lower memory, and the proper native app icon in the taskbar/Dock/installer.
-* **Sign-ins stay saved** — site sessions and cookies persist in the native webview profile, so you are not logged out every restart. Shields carries exceptions for sign-in/auth domains, so login pages (Google, Microsoft, …) are not broken by tracker blocking.
-* **Password manager built in** — save a login for a site, get it autofilled when you come back, manage saved logins in Settings. Matching is by exact origin (scheme + host + port), so a lookalike site never receives your password. Saved passwords stay on this device; they are never put in local backups or sync.
-* **Extensions: a subset, said plainly** — compatible extensions' page scripts and styles run with a basic `chrome.*` surface (storage, runtime, i18n), permission review, pinning and per-site access. Background pages/service workers, toolbar popups and `webRequest` blocking are **not** supported — that needs Chromium, and Vespera no longer bundles Chromium. Cards flag unsupported extensions instead of failing silently, and the built-in tools (Reader, Dark Pages, Focus, Shields) cover the common cases.
-* **Simpler downloads** — Windows: setup + portable EXEs for 64-bit (x64) and 32-bit (x86) (portable needs the WebView2 runtime already present; setup bundles it). macOS: DMG for Apple silicon and Intel. Linux: AppImage + .deb. No MSI, no pile of near-identical files.
-* **Everything else stayed** — Twilight identity, tabs/groups, Shields with per-site counters, Reader View, downloads, history, bookmarks, accounts/sync, community voting, themes/wallpapers, default-browser flow, first-run tour.
-
-## ✨ What's new in 1.0.0 (retired)
-
-* The Electron/Chromium remake: real Chromium tabs and Chrome-like extensions with popups/background contexts. Kept in the changelog for history; 1.1.0 supersedes it for size and speed, trading full extension support for the subset above.
-
-## ✨ What's new in 0.2.12
-
-* **A tour that only happens once** — opening Vespera for the first time shows a compact centred card with your search engine, shields, memory saver and the shortcuts worth knowing. It never reappears on its own, and Settings keeps a Product tour button if you want it again.
-* **Faster previews** — stylesheets, scripts and images are held in memory for a few minutes, so paging through a site or coming back to it stops refetching the same assets.
-* **Links stay in Vespera** — links on Vespera's own pages open in a Vespera tab, including ones that ask for a new window, instead of throwing you out of the app. Mail and phone links say plainly that they need another app.
-* **An honest default-browser row** — the hosted preview cannot become your default browser, so it now offers the desktop download instead of a greyed-out button that never worked.
-* **A familiar maximize button** — the desktop window uses the squared maximize glyph and switches to a restore icon when the window is maximized.
-* **Quieter, quicker builds** — the desktop app compiles without warnings, and macOS Intel releases reuse cached Rust dependencies instead of rebuilding them each time.
-
-## ✨ What's new in 0.2.11
-
-* **Settings, rebuilt** — a floating section index with a clear active marker, icon chips on every heading, roomier rows, and bigger segmented controls and colour swatches.
-* **Toggles that feel right** — larger switches with a raised thumb, a soft accent glow when on, a hover ring and a press animation.
-* **Startpage is back as the default** — the hosted preview renders its own results, so Startpage's JavaScript challenge no longer gets in the way.
-* **Groups that save themselves** — rename a group and press Enter, or tap a colour; there is no separate Save button any more.
-* **Closing a group is one step** — it saves the whole group, so Ctrl+Shift+T restores the name, colour and every tab together, and a toast tells you how many tabs were closed.
-* **No surprise fullscreen** — the hosted preview no longer enters fullscreen when you press maximize; F11 is the fullscreen shortcut, just like any browser.
-
-## ✨ What's new in 0.2.10
-
-* **Search that actually shows results** — search engines can't run their scripts inside the sandboxed preview, which left the tab blank. Vespera now fetches the results itself and draws readable cards with working links, plus a link to run the same search in your regular browser.
-* **One search path** — queries from the command palette now route exactly like the address bar, so they no longer open an empty page.
-* **Hover cards stay out of the way** — tab previews no longer paint over the tab strip or swallow clicks, and they close when you click elsewhere.
-* **Search engines updated** — DuckDuckGo is the default, Bing was added, and Startpage was dropped because its challenge page can't finish inside the preview.
-* **Windows dragging fixed** — the title bar and tab strip move the window again, and proxied requests identify as a desktop browser so sites stop serving mobile layouts.
-
-## ✨ What's new in 0.2.9
-
-* **The launch crash is gone** — loading the first proxied page no longer terminates the app; the page rewriter's patterns are now valid for the Rust engine.
-* **Previews rewrite correctly** — SRI `integrity` attributes are stripped (so rewritten scripts and styles load), `srcset` and inline `style` attributes keep proper quoting, and attribute matching is case-insensitive again.
-* **Accurate log timestamps** — startup log dates are computed correctly instead of overflowing.
-
-## ✨ What's new in 0.2.8
-
-* **More room for tabs** — removed only the Vespera brand mark beside the horizontal tab strip; website favicons, the app icon and branding elsewhere stay as they are.
-* **Smoother page changes** — switching tabs and opening a new app or website view gets a short, subtle fade and lift.
-* **More fluid previews** — hover cards glide between tabs and captured page snapshots fade in; the preview-capture behavior is unchanged.
-* **Motion stays yours** — reduced-motion and low-effects preferences disable the new transitions.
-
-## ✨ What's new in 0.2.7
-
-* **Search is more resilient** — queries are safely encoded and bounded; malformed preview responses and GitHub rate limits now produce an in-page explanation instead of an unhandled failure.
-* **Tab previews stay put** — hover cards remain visible during pointer handoff and stay within the window, with scrolling when the card is taller than the available space.
-* **Memory reporting works in Tauri** — hover details use the native process-memory command and clearly report an app-process estimate, not per-tab memory.
-* **A refreshed Vespera workspace** — new title-bar branding, a redesigned browser/home look, and a public AI-projects starting point. The browser remains Tauri-based; no model, external AI service, or paid provider is added.
-
-## ✨ What's new in 0.2.6
-
-* **More browser controls in the hosted preview** — website frames now support Vespera's in-page Find, Print and browser shortcuts instead of dropping those actions at the sandbox boundary. Reader View follows your latest website tab.
-* **Temporary private preview sessions** — open a separate session from the menu, profile or `Ctrl+Shift+N`; it doesn't load or save Vespera profile data or sync. It is not a replacement for your browser's own private mode.
-* **Extensions match the runtime** — the hosted preview shows working built-in tools instead of empty Chrome add-on controls. The desktop app retains its supported extension runtime for page scripts and styles; background pages, toolbar popups and request blocking are not supported.
-* **Safer preview TLS startup** — supported Node versions use the system certificate store, while Node 20 starts without an unsupported flag. The hosted preview uses its configured host allowlist; blocked destinations can still be opened in your regular browser.
-* **Account and sync fixes** — the native Rust server now handles account and sync APIs, and shared browser assets resolve correctly.
-
-Earlier desktop highlights—including the v0.2.5 extension runtime, default-browser support, parallel server and memory saver—are in [CHANGELOG.md](CHANGELOG.md) and in-app at **`vespera://updates`**.
+Update history lives in [CHANGELOG.md](CHANGELOG.md) and in-app at **`vespera://updates`**.
 
 ---
 
@@ -201,7 +136,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.1.0**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.2.0**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
@@ -260,7 +195,7 @@ Vespera/
 │       └── js/         Tabs, omnibox, shields, palette, state, tauri-bridge, Settings + all pages
 ├── server/             Local service for the web preview (zero dependencies)
 │   ├── routes/         Accounts, sync, community voting API
-│   └── lib/            Auth (scrypt+HMAC), atomic JSON store, preview proxy
+│   └── lib/            Preview proxy (fetch/rewrite/Shields block)
 ├── scripts/            Icon generator, UI checks, friendly postinstall
 ├── .github/workflows/release.yml   Automated multi-OS Tauri build & release
 └── test/               Unit/service tests: engine semantics, auth, store, tab ordering

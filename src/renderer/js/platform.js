@@ -6,13 +6,29 @@
  * (popover, menu, dialog, palette, settings popup) needs the space — a native
  * browser view always composites above the UI layer.
  *
- * There is no web preview: without the desktop shell the placeholder stays
- * empty and says websites open in the Vespera app.
+ * Web preview (browser-hosted, `npm run preview`): without the desktop
+ * shell, website tabs load in sandboxed iframes through the compatibility
+ * proxy (/proxy) with the guest bridge. Native views stay primary in app.
  */
 import { state } from './state.js';
 import { safeTabUrl } from '../../shared/privacy-utils.mjs';
 import { loginDetectionScript, pendingLoginScript, autofillScript } from './passwords.js';
 
+export function previewPrefsMask(docUrl) {
+  const sh = state.settings.shields || {};
+  let mask = (sh.enabled ? 1 : 0) | (sh.blockTrackers ? 2 : 0) | (sh.blockAds ? 4 : 0) | (sh.blockAnnoyances ? 8 : 0) | (sh.gpc ? 16 : 0);
+  try { if (state.settings.allowlist?.[new URL(docUrl).hostname]) mask |= 32; } catch {}
+  return mask;
+}
+export function proxyUrl(url, docUrl = url) {
+  const u = new URL('/proxy', location.origin);
+  u.searchParams.set('url', url);
+  if (state.settings.extensions?.darkPages) u.searchParams.set('vespera_dark', '1');
+  u.searchParams.set('vp', String(previewPrefsMask(docUrl)));
+  return u.href;
+}
+export const isPreviewMode = () => !guestApi() && (window.__VESPERA_PREVIEW__ === true
+  || new URLSearchParams(location.search).get('preview') === '1');
 const guestApi = () => {
   const guest = window.vespera?.guest;
   return guest && typeof guest.create === 'function' && typeof guest.navigate === 'function' ? guest : null;
@@ -235,18 +251,52 @@ function applyGuestMute(record) {
   evalGuest(record, `document.querySelectorAll('audio,video').forEach((m) => { m.muted = ${record.muted ? 'true' : 'false'}; })`).catch(() => {});
 }
 
+const previewHistory = new WeakMap();
+function previewHist(frame) {
+  let h = previewHistory.get(frame);
+  if (!h) { h = { entries: [], index: -1, url: '' }; previewHistory.set(frame, h); }
+  return h;
+}
+function bindPreview(view, tab, handlers) {
+  const frame = view.querySelector('.preview-frame');
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  frame.addEventListener('load', () => { handlers.onLoading?.(false); if (tab.muted) frame.contentWindow?.postMessage({ type: 'vespera:mute', muted: true }, '*'); }, options);
+  window.addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;
+    const d = e.data;
+    if (d.type === 'vespera:page') {
+      if (typeof d.title === 'string') handlers.onTitle?.(d.title.slice(0, 500));
+      if (typeof d.url === 'string' && /^https?:/.test(d.url)) {
+        const h = previewHist(frame);
+        if (h.entries[h.index] !== d.url) { h.entries = h.entries.slice(0, h.index + 1); h.entries.push(d.url); h.index = h.entries.length - 1; }
+        h.url = d.url; handlers.onUrl?.(d.url);
+      }
+      handlers.onLoading?.(false);
+      if (d.error) handlers.onError?.(String(d.error).slice(0, 300));
+    } else if (d.type === 'vespera:audio') handlers.onAudioState?.({ audible: Boolean(d.audible) });
+    else if (d.type === 'vespera:navigate' && typeof d.url === 'string' && /^https?:\/\//i.test(d.url)) handlers.onLink?.(d.url, Boolean(d.newTab), d.foreground !== false, d.gesture || '');
+    else if (d.type === 'vespera:context') { const r = frame.getBoundingClientRect(); const z = tab.zoom || 1; handlers.onContext?.({ link: d.link, image: d.image, selection: d.selection }, r.left + (Number(d.x) || 0) * z, r.top + (Number(d.y) || 0) * z); }
+    else if (d.type === 'vespera:shield' && ['tracker', 'ad'].includes(d.kind)) handlers.onShield?.(d.kind, Math.max(0, Math.min(1000, Number(d.count) || 0)));
+    else if (d.type === 'vespera:download') handlers.onDownload?.(d.url, d.name);
+    else if (d.type === 'vespera:found' && d.result) handlers.onFound?.({ matches: Math.max(0, Math.min(100000, Number(d.result.matches) || 0)), activeMatchOrdinal: Number(d.result.activeMatchOrdinal) || 0, query: typeof d.result.query === 'string' ? d.result.query.slice(0, 250) : undefined });
+    else if (d.type === 'vespera:shortcut' && typeof d.action === 'string' && /^[a-z0-9-]{1,32}$/.test(d.action)) handlers.onShortcut?.(d.action);
+  }, options);
+  return () => controller.abort();
+}
 export const platform = {
   /** Desktop app (Tauri shell exposes window.vespera). */
   get isDesktop() { return typeof window.vespera === 'object' && window.vespera !== null; },
   /** True when native child browser views exist (desktop app). */
   get hasGuest() { return Boolean(guestApi()); },
+  get isPreview() { return isPreviewMode(); },
   get isPrivate() { return Boolean(window.vespera?.window?.isPrivate); },
   minimize() { window.vespera?.window?.minimize(); },
   maximize() { window.vespera?.window?.maximize(); },
   close() { window.vespera?.window?.close(); },
   syncGuests,
   inner(view) { return view?.querySelector('.content-frame') || null; },
-  isGuestView(view) { return Boolean(view?.querySelector?.('.guest-placeholder')); },
+  isGuestView(view) { return Boolean(view?.querySelector?.('.guest-placeholder, .preview-frame')); },
   contentsId(view) {
     const record = recordForView(view);
     return record?.created ? record.id : null;
@@ -260,6 +310,8 @@ export const platform = {
     if (record.created) Promise.resolve(guestApi()?.close(record.id)).catch(() => {});
   },
   setAudioMuted(view, muted) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf?.contentWindow) { try { pf.contentWindow.postMessage({ type: 'vespera:mute', muted: Boolean(muted) }, '*'); return true; } catch { return false; } }
     const record = recordForView(view);
     if (record) {
       record.muted = Boolean(muted);
@@ -287,10 +339,34 @@ export const platform = {
     } catch { /* not exposed by this browser */ }
     return null;
   },
-  async capturePreview() {
-    // Native browser views cannot be snapshotted from the UI layer; tab
-    // hover shows its placeholder instead of a stale or fake image.
-    return null;
+  async capturePreview(view) {
+    // Real snapshot of what the UI layer can see: internal Vespera pages
+    // and web-preview frames are DOM, so clone the visible view with
+    // computed styles inlined into an SVG image. Native desktop browser
+    // views composite above the UI and cannot be snapshotted from here;
+    // those return null and hover shows the site card instead.
+    try {
+      const root = view?.querySelector?.('.content-frame') || view;
+      if (!root || root.classList?.contains('guest-placeholder')) return null;
+      const rect = root.getBoundingClientRect();
+      if (rect.width < 50 || rect.height < 50) return null;
+      const clone = root.cloneNode(true);
+      const srcEls = [root, ...root.querySelectorAll('*')].slice(0, 600);
+      const dstEls = [clone, ...clone.querySelectorAll('*')].slice(0, 600);
+      const props = ['display','position','width','height','margin','padding','background','background-color','background-image','color','font','font-size','font-weight','line-height','border','border-radius','flex','flex-direction','align-items','justify-content','gap','grid-template-columns','overflow','opacity','text-align','box-sizing'];
+      srcEls.forEach((el, i) => {
+        const dst = dstEls[i]; if (!dst) return;
+        try {
+          const cs = getComputedStyle(el);
+          dst.setAttribute('style', props.map(k => `${k}:${cs.getPropertyValue(k)}`).join(';'));
+          dst.removeAttribute('id');
+        } catch { /* skip element */ }
+      });
+      clone.querySelectorAll('script,iframe,video,canvas').forEach(el => el.remove());
+      const w = Math.round(rect.width), h = Math.round(rect.height);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden">${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    } catch { return null; }
   },
   createView(tab) {
     const wrapper = document.createElement('div');
@@ -303,14 +379,26 @@ export const platform = {
     frame.setAttribute('role', 'document');
     frame.setAttribute('aria-label', 'Website: ' + tab.title);
     frame.tabIndex = -1;
+    if (!this.hasGuest && isPreviewMode()) {
+      const iframe = document.createElement('iframe');
+      iframe.className = 'content-frame preview-frame';
+      iframe.dataset.guestId = tab.id;
+      iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads allow-modals');
+      iframe.setAttribute('referrerpolicy', 'no-referrer');
+      iframe.setAttribute('allow', 'fullscreen');
+      iframe.setAttribute('title', 'Website: ' + tab.title);
+      wrapper.appendChild(iframe);
+      return wrapper;
+    }
     if (!this.hasGuest) {
       frame.classList.add('guest-unavailable');
-      frame.innerHTML = '<div class="guest-unavailable-card"><h1>Websites open in the Vespera app</h1><p>This tab is a native browser view in the desktop app. There is no web preview.</p></div>';
+      frame.innerHTML = '<div class="guest-unavailable-card"><h1>Websites open in the Vespera app</h1><p>Open Vespera desktop for native browser views, or run the web preview (<code>npm run preview</code>) to browse here through the privacy proxy.</p></div>';
     }
     wrapper.appendChild(frame);
     return wrapper;
   },
   bindView(view, tab, handlers) {
+    if (view?.querySelector?.('.preview-frame')) return bindPreview(view, tab, handlers);
     const frame = this.inner(view);
     if (frame?.classList?.contains('guest-placeholder')) {
       installGuestListeners();
@@ -341,6 +429,14 @@ export const platform = {
     return () => {};
   },
   navigateView(view, url, { reuseIfSame = false } = {}) {
+    const preview = view?.querySelector?.('.preview-frame');
+    if (preview) {
+      const h = previewHist(preview);
+      if (reuseIfSame && h.url === url && preview.src) return;
+      h.url = url;
+      preview.src = proxyUrl(url, url);
+      return;
+    }
     const frame = this.inner(view);
     if (!frame) return;
     if (frame.classList.contains('guest-placeholder')) {
@@ -381,16 +477,22 @@ export const platform = {
     }
   },
   canGoBack(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf) return previewHist(pf).index > 0;
     const record = recordForView(view);
     if (!record?.created) return false;
     return record.canGoBack ?? record.historyIndex > 0;
   },
   canGoForward(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf) { const h = previewHist(pf); return h.index < h.entries.length - 1; }
     const record = recordForView(view);
     if (!record?.created) return false;
     return record.canGoForward ?? record.historyIndex < record.history.length - 1;
   },
   back(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf) { const h = previewHist(pf); if (h.index <= 0) return false; h.index -= 1; h.url = h.entries[h.index]; pf.src = proxyUrl(h.url, h.url); return true; }
     const record = recordForView(view);
     if (!record?.created || !this.canGoBack(view)) return false;
     record.handlers?.onLoading?.(true);
@@ -398,6 +500,8 @@ export const platform = {
     return true;
   },
   forward(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf) { const h = previewHist(pf); if (h.index >= h.entries.length - 1) return false; h.index += 1; h.url = h.entries[h.index]; pf.src = proxyUrl(h.url, h.url); return true; }
     const record = recordForView(view);
     if (!record?.created || !this.canGoForward(view)) return false;
     record.handlers?.onLoading?.(true);
@@ -405,6 +509,8 @@ export const platform = {
     return true;
   },
   reload(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf) { const h = previewHist(pf); if (h.url) pf.src = proxyUrl(h.url, h.url); return true; }
     const record = recordForView(view);
     if (record?.created) {
       record.handlers?.onLoading?.(true);
@@ -419,6 +525,8 @@ export const platform = {
     syncGuests();
   },
   stop(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf) { pf.src = 'about:blank'; return; }
     const record = recordForView(view);
     if (record?.created) { Promise.resolve(guestApi().stop(record.id)).catch(() => {}); return; }
   },
@@ -468,6 +576,8 @@ export const platform = {
     }
   },
   find(view, text, opts = {}) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf?.contentWindow) { try { pf.contentWindow.postMessage({ type: 'vespera:find', text: String(text || '').slice(0, 250), forward: opts.forward !== false, findNext: Boolean(opts.findNext) }, '*'); } catch {} return; }
     const record = recordForView(view);
     if (record?.created) {
       const query = String(text || '').slice(0, 250);
@@ -502,6 +612,8 @@ export const platform = {
     }
   },
   stopFind(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf?.contentWindow) { try { pf.contentWindow.postMessage({ type: 'vespera:find-clear' }, '*'); } catch {} return; }
     const record = recordForView(view);
     if (record?.created) {
       evalGuest(record, `window.getSelection()?.removeAllRanges?.()`).catch(() => {});
@@ -510,6 +622,8 @@ export const platform = {
     }
   },
   print(view) {
+    const pf = view?.querySelector?.('.preview-frame');
+    if (pf?.contentWindow) { try { pf.contentWindow.postMessage({ type: 'vespera:print' }, '*'); return true; } catch { return false; } }
     const record = recordForView(view);
     if (record?.created) {
       evalGuest(record, `window.print()`).catch(() => {});

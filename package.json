@@ -1,7 +1,7 @@
 {
   "name": "vespera-browser",
-  "version": "1.1.0",
-  "description": "Vespera \u2014 a private, community-first browser on Tauri v2 (native browser views).",
+  "version": "1.2.0",
+  "description": "Vespera \u2014 a private, community-first browser on Tauri v2 (native browser views) with a browser-hosted web preview.",
   "type": "commonjs",
   "scripts": {
     "start": "npm run tauri dev",
@@ -16,7 +16,8 @@
     "dist:win:portable": "npm run icons && tauri build --no-bundle",
     "dist:mac": "npm run icons && tauri build --bundles dmg",
     "dist:linux": "npm run icons && tauri build --bundles deb,appimage",
-    "postinstall": "node scripts/postinstall.js"
+    "postinstall": "node scripts/postinstall.js",
+    "preview": "node server/preview.js"
   },
   "repository": {
     "type": "git",
