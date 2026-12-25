@@ -112,7 +112,7 @@ try {
     await page.locator('#site-info').click();
     assert.match(await page.locator('.site-info-popover').textContent(), /Site privacy settings/, 'site-specific settings remain available');
     await page.locator('.site-info-popover [data-site-action="privacy"]').click();
-    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'privacy');
+    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'privacy', null, { timeout: 10000 });
     assert.match(await page.locator('#omni-input').inputValue(), /#privacy$/, 'the site privacy control opens its Settings section');
     await go('vespera://newtab'); await page.waitForSelector('.nt-hero');
     await page.locator('#omni-input').blur();
@@ -277,7 +277,16 @@ try {
     const navBox = await page.locator('.settings-layout .settings-nav').boundingBox();
     assert.ok(navBox.height < 560, 'section navigation (search + 10 links) hugs its links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
-    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser');
+    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser', null, { timeout: 10000 });
+    // The final section can never scroll its heading past the scroll-spy
+    // edge; clicking it must still highlight it and stay highlighted once
+    // the smooth scroll settles at the bottom of the page.
+    await page.locator('.settings-layout .settings-nav [data-section="about"]').click();
+    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'about', null, { timeout: 10000 });
+    await page.waitForTimeout(900);
+    assert.equal(await page.locator('.settings-layout .settings-nav a.active').getAttribute('data-section'), 'about', 'clicked bottom section stays active after scrolling settles');
+    await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
+    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser', null, { timeout: 10000 });
     assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
     assert.equal(await page.locator('#open-default-browser-settings').count(), 0);
     assert.match(await page.locator('#download-desktop').getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases\/latest/);
