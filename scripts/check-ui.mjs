@@ -283,7 +283,16 @@ try {
     // the smooth scroll settles at the bottom of the page.
     await page.locator('.settings-layout .settings-nav [data-section="about"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'about', null, { timeout: 10000 });
-    await page.waitForTimeout(900);
+    // Wait for scroll position to actually settle (stable across samples),
+    // not a fixed sleep that slow/headless runners can outlast.
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.page-scroll:not(.hidden)');
+      if (!el) return false;
+      const w = window.__vesperaSettle || (window.__vesperaSettle = { top: -1, stable: 0 });
+      w.stable = el.scrollTop === w.top ? w.stable + 1 : 0;
+      w.top = el.scrollTop;
+      return w.stable >= 5;
+    }, null, { timeout: 15000, polling: 100 });
     assert.equal(await page.locator('.settings-layout .settings-nav a.active').getAttribute('data-section'), 'about', 'clicked bottom section stays active after scrolling settles');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser', null, { timeout: 10000 });
