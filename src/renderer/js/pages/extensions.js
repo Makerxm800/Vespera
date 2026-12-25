@@ -46,7 +46,7 @@ function renderBuiltinsOnlyExtensions(container, ctx, nativeShell) {
   const toggleable = BUILTIN_EXTENSIONS.filter((ext) => ext.setting);
   const runtimeMessage = nativeShell
     ? 'Chrome extensions cannot run in this desktop build. This page lists Vespera’s built-in tools.'
-    : 'Chrome extensions are not available in the hosted preview. Reader View can depend on the website you open.';
+    : 'Chrome extensions need the desktop app. Reader View can depend on the website you open.';
 
   container.innerHTML = `<div class="page extensions-page extensions-simple">
     <header class="extensions-simple-hero">

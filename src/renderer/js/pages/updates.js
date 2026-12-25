@@ -5,7 +5,7 @@ import { showWhatsNew, compareVersions } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
-  ['Tauri + system webview', 'Vespera 1.1.0 drops Electron/Chromium for a Tauri shell and your system webview — real tabs, sign-ins and media, lighter install, same Twilight identity.'],
+  ['Tauri + native browser views', 'Vespera 1.1.0 drops Electron/Chromium for a Tauri shell and native browser views — real tabs, sign-ins and media, lighter install, same Twilight identity.'],
   ['Password manager', 'Encrypted saved sign-ins with save/update/never prompts, one-click autofill, search, edit, reveal/copy and CSV import in Settings → Passwords.'],
   ['Extensions, subset-honest', 'Install from the Web Store, .zip/.crx or an unpacked folder. Vespera supports a subset of Chrome extension APIs — not full Chrome compatibility — and says so where an API is missing.'],
   ['Shields and clear data', 'Per-site panel with counters and blocked domains, standard/aggressive modes, cookie/fingerprinting controls, custom filters, and clear-browsing-data time ranges.'],
@@ -24,7 +24,7 @@ export function renderUpdates(container, ctx) {
       <header class="account-header"><span class="account-mark">${icon('update')}</span><div><span class="eyebrow">RELEASE NOTES</span><h1 class="page-title">What’s new in Vespera</h1></div></header>
       <p class="page-sub">You’re running build ${escapeHtml(version)}. These notes describe this build. Published desktop installers are available on GitHub Releases.</p>
       <section class="card account-card update-card">
-        <div class="account-card-head"><h2>Vespera ${escapeHtml(version)}</h2><span class="chip chip-accent" id="update-status">${desktop ? 'Checking…' : 'Web preview'}</span></div>
+        <div class="account-card-head"><h2>Vespera ${escapeHtml(version)}</h2><span class="chip chip-accent" id="update-status">${desktop ? 'Checking…' : 'Desktop app'}</span></div>
         <div class="update-actions">
           <button class="btn btn-primary" id="update-check" ${!desktop ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button>
           <button class="btn hidden" id="update-install">${icon('download')} Download &amp; install</button>
@@ -32,7 +32,7 @@ export function renderUpdates(container, ctx) {
           <a class="btn btn-ghost" href="${RELEASES}" target="_blank" rel="noopener noreferrer">${icon('external')} Open Releases</a>
         </div>
         <div id="update-detail" class="update-detail"></div>
-        ${!desktop ? '<p class="small faint">The live preview can’t install desktop builds. Open the releases page to download the latest Vespera for your system.</p>' : ''}
+        ${!desktop ? '<p class="small faint">Updates are installed by the desktop app. Open the releases page to download the latest Vespera for your system.</p>' : ''}
       </section>
       <section class="card account-card">
         <div class="account-card-head"><h2>Vespera ${escapeHtml(version)} notes</h2></div>

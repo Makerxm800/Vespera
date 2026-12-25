@@ -3,12 +3,11 @@ import { icon } from '../icons.js';
 import { state } from '../state.js';
 import * as api from '../api.jsx';
 import { escapeHtml, toast } from '../toasts.js';
-import { isPreviewPrivate, isPrivateSession } from '../private-window.js';
+import { isPrivateSession } from '../private-window.js';
 
 export function renderAccount(container, ctx) {
   if (state.private || isPrivateSession()) {
-    const preview = isPreviewPrivate();
-    container.innerHTML = `<div class="page page-narrow account-page"><span class="eyebrow">${preview ? 'TEMPORARY SESSION' : 'PRIVATE WINDOW'}</span><h1 class="page-title">Account sign-in is paused</h1><p class="page-sub">${preview ? 'Private preview sessions' : 'Private windows'} do not load or save account tokens, and cannot sync personal data. Sign in from a normal window instead.</p><button class="btn btn-primary" id="private-account-home">Back to new tab</button></div>`;
+    container.innerHTML = `<div class="page page-narrow account-page"><span class="eyebrow">PRIVATE WINDOW</span><h1 class="page-title">Account sign-in is paused</h1><p class="page-sub">Private windows do not load or save account tokens, and cannot sync personal data. Sign in from a normal window instead.</p><button class="btn btn-primary" id="private-account-home">Back to new tab</button></div>`;
     container.querySelector('#private-account-home').addEventListener('click', () => ctx.navigate('vespera://newtab'));
     return;
   }
@@ -99,7 +98,7 @@ function renderAuth(container, ctx) {
         : await api.auth.login(email, password);
       if (!alive) return;
       if (!r.ok) {
-        $('#a-error').textContent = r.message || (r.status === 0 ? 'Cannot reach the Vespera service. Check the preview connection and try again.' : 'Something went wrong. Please try again.');
+        $('#a-error').textContent = r.message || (r.status === 0 ? 'Cannot reach the Vespera service. Check your connection and try again.' : 'Something went wrong. Please try again.');
         return;
       }
       api.setSession(r.token, r.user);

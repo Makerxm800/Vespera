@@ -22,7 +22,7 @@ export function renderWelcome(container, ctx) {
         <div class="hero-kicker">${icon('sparkle')} A calmer corner of the internet</div>
         <h1>Welcome to <span class="grad">Vespera.</span><br>The web, on your terms.</h1>
         <p class="hero-sub">
-          Vespera is a free, open-source desktop browser built on Tauri with your system webview: no usage telemetry,
+          Vespera is a free, open-source desktop browser built on Tauri with native browser views: no usage telemetry,
           built-in tracker and ad blocking, tracking-link cleanup, and a calm interface that stays out of your way.
         </p>
         <div class="hero-actions">
@@ -123,7 +123,7 @@ export function renderWelcome(container, ctx) {
     const button = event.currentTarget;
     const status = container.querySelector('#w-update-status');
     if (!window.vespera?.app?.checkUpdate) {
-      status.textContent = 'The web preview can’t check for desktop updates — opening release notes instead.';
+      status.textContent = 'Update checks run in the desktop app — opening release notes instead.';
       ctx.navigate('vespera://updates');
       return;
     }
