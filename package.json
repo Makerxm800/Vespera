@@ -1,11 +1,10 @@
 {
   "name": "vespera-browser",
   "version": "1.1.0",
-  "description": "Vespera — a private, community-first browser on Tauri v2 (native webview).",
+  "description": "Vespera \u2014 a private, community-first browser on Tauri v2 (native browser views).",
   "type": "commonjs",
   "scripts": {
     "start": "npm run tauri dev",
-    "preview": "node scripts/preview.js",
     "dev": "npm run tauri dev",
     "tauri": "tauri",
     "test": "node --import ./test/jsx-register.mjs --test",
@@ -26,7 +25,7 @@
   "keywords": [
     "browser",
     "tauri",
-    "webview",
+    "browser-view",
     "privacy",
     "adblock",
     "vespera"
@@ -37,8 +36,5 @@
     "@tauri-apps/cli": "^2.1.0",
     "jsdom": "^31.0.1",
     "playwright": "^1.65.0"
-  },
-  "dependencies": {
-    "html2canvas": "1.4.1"
   }
 }
