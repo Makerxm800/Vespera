@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="styles/interactions.css">
   <link rel="stylesheet" href="styles/workspace-refresh.css">
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
   <div id="app">
@@ -48,6 +49,7 @@
           <div class="site-info" id="site-info">
             <svg aria-hidden="true" focusable="false" class="lock" id="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 118 0v4"/></svg>
           </div>
+          <button id="zoom-pill" class="zoom-pill hidden" title="Zoom — click to reset to 100%">100%</button>
           <input id="omni-input" type="text" spellcheck="false" autocomplete="off"
                  placeholder="Search the web or type a URL" aria-label="Address bar">
           <span class="engine-tag" id="engine-tag">Startpage</span>

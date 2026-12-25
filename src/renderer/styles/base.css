@@ -51,9 +51,13 @@ code { font-family: var(--font-mono); font-size: .92em; }
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.2;
+  min-height: 38px;
   gap: 8px;
-  padding: 9px 18px;
-  border-radius: var(--r-pill);
+  padding: 9px 16px;
+  border-radius: 12px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--text);
@@ -82,6 +86,10 @@ code { font-family: var(--font-mono); font-size: .92em; }
 }
 .btn-ghost:hover { background: var(--surface-2); color: var(--text); border-color: transparent; }
 
+/* Button icons are always glyph-sized; unconstrained SVGs ballooned in
+   flex-column layouts (giant trash icon on Clear data). */
+button svg, .btn svg { width: 16px; height: 16px; flex: none; }
+#btn-clear-data { align-self: flex-start; }
 .btn-danger { border-color: rgba(255, 107, 107, .4); color: #ff8080; }
 .btn-danger:hover { background: rgba(255, 107, 107, .12); border-color: #ff8080; }
 
@@ -236,3 +244,71 @@ code { font-family: var(--font-mono); font-size: .92em; }
 /* Compact action buttons for account/privacy surfaces. */
 .btn-sm { min-height: 30px; padding: 6px 12px; gap: 6px; font-size: 12px; }
 .btn-sm svg { width: 14px; height: 14px; }
+
+/* ---------- Modern checkboxes / radios (app-wide) ---------- */
+input[type="checkbox"]:not(.switch input),
+input[type="radio"] {
+  appearance: none; -webkit-appearance: none;
+  width: 20px; height: 20px; flex: none; margin: 0; cursor: pointer;
+  border-radius: 6px; position: relative; vertical-align: middle;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-2);
+  transition: background var(--fast), border-color var(--fast), box-shadow var(--fast), transform var(--fast);
+}
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]:not(.switch input):hover,
+input[type="radio"]:hover { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+input[type="checkbox"]:not(.switch input):active,
+input[type="radio"]:active { transform: scale(.9); }
+input[type="checkbox"]:not(.switch input):focus-visible,
+input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="checkbox"]:not(.switch input):checked,
+input[type="radio"]:checked {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 85%, #fff), var(--accent));
+  border-color: var(--accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+input[type="checkbox"]:not(.switch input):checked::after {
+  content: ""; position: absolute; left: 6px; top: 2.5px;
+  width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+input[type="radio"]:checked::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 50%; background: #fff;
+}
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: .45; cursor: not-allowed; }
+.clear-data-check {
+  padding: 9px 12px; border-radius: var(--r-md); transition: background var(--fast);
+}
+.clear-data-check:hover { background: var(--surface-3); }
+/* Hidden-bug guards: media/dialog overflow + stray icon sizing. */
+img, video, canvas { max-width: 100%; }
+dialog svg { max-width: 48px; max-height: 48px; }
+.page { overflow-x: hidden; }
+
+/* Modern sliders app-wide: filled track, soft thumb, smooth feel. */
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1; min-width: 120px; height: 28px;
+  background: transparent; cursor: pointer; --fill: 50%;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent) var(--fill), var(--surface-3, rgba(127,127,127,.35)) var(--fill));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 18px; height: 18px; margin-top: -6px; border-radius: 50%;
+  background: var(--accent); border: 2px solid rgba(255,255,255,.9);
+  box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  transition: transform var(--fast, .15s);
+}
+input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:focus-visible::-webkit-slider-thumb { transform: scale(1.15); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: var(--surface-3, rgba(127,127,127,.35)); }
+input[type="range"]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--accent); }
+input[type="range"]::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--accent); border: 2px solid rgba(255,255,255,.9);
+  box-shadow: 0 2px 8px rgba(0,0,0,.35);
+}

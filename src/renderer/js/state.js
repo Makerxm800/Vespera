@@ -481,5 +481,19 @@ export function applyAppearance() {
   const omni = document.getElementById('omni-input');
   if (omni) omni.spellcheck = s.spellcheck !== false;
   document.documentElement.dataset.wpDrift = s.wallpaperDrift === false ? 'off' : 'on';
-  void applyWallpaper(s);
+  const wpKey = [s.wallpaper, s.wallpaperZoom, s.wallpaperBlur, s.wallpaperPosition, s.customWallpaperId].join('|');
+  if (wpKey !== applyAppearance._wpKey) { applyAppearance._wpKey = wpKey; void applyWallpaper(s); }
+}
+
+/** Cheap live accent preview: CSS variables only, no persist/wallpaper. */
+export function applyAccentOnly() {
+  const s = state.settings; const root = document.documentElement;
+  root.dataset.accent = 'custom';
+  if (!/^#[0-9a-f]{6}$/i.test(s.customAccent || '')) return;
+  const hex = s.customAccent;
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  root.style.setProperty('--accent', hex);
+  root.style.setProperty('--accent-2', hex);
+  root.style.setProperty('--accent-ink', rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 150 ? '#101522' : '#ffffff');
+  root.style.setProperty('--accent-soft', `rgba(${rgb.join(',')}, .17)`);
 }

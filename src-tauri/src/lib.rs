@@ -50,7 +50,21 @@ fn open_external_url(app: &AppHandle, url: &str) {
     let _ = app.emit("browser:new-tab", json!({ "url": url, "foreground": true }));
 }
 
+/// Windows taskbar identity: process AUMID must equal the shortcut AUMID
+/// (installer-hooks.nsh) and the Tauri identifier, or pinning the app
+/// creates a second, separate taskbar icon for the running window.
+pub const APP_USER_MODEL_ID: &str = "app.vespera.browser";
+
+#[cfg(target_os = "windows")]
+fn set_app_user_model_id() {
+    use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    let wide: Vec<u16> = APP_USER_MODEL_ID.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()); }
+}
+
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    set_app_user_model_id();
     let app = tauri::Builder::default()
         // Must be registered first: a second launch (for example clicking a
         // link while Vespera is the default browser) hands its address to the
@@ -126,9 +140,13 @@ pub fn run() {
             };
             app_handle.manage(state);
 
-            let window_url = server_handle.url("/index.html");
-            eprintln!("  Vespera UI → {window_url}");
-            let _ = WebviewWindowBuilder::new(&app_handle, "main", WebviewUrl::External(url::Url::parse(&window_url).unwrap()))
+            // Bundled frontend, NOT the local HTTP server: a remote
+            // (127.0.0.1) origin gets no Tauri IPC without a remote-url
+            // capability, which silently killed window.vespera, native
+            // browser views and window controls in v1.1.0. The local
+            // server now only backs /api (accounts/sync/reader) and the
+            // browser-hosted web preview.
+            let _ = WebviewWindowBuilder::new(&app_handle, "main", WebviewUrl::App("renderer/index.html".into()))
                 .title("Vespera")
                 .inner_size(1320.0, 860.0)
                 .min_inner_size(720.0, 500.0)
@@ -148,6 +166,7 @@ pub fn run() {
             // prefs + app
             prefs_save,
             app_version,
+            app_server_origin,
             app_read_log,
             app_log_path,
             app_open_logs,
@@ -235,9 +254,8 @@ fn window_fullscreen_toggle(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn window_incognito(app: AppHandle, state: tauri::State<AppState>) -> Result<(), String> {
-    let base = state.server_origin.lock().unwrap().clone();
-    window::incognito(&app, &base)
+fn window_incognito(app: AppHandle) -> Result<(), String> {
+    window::incognito(&app)
 }
 
 #[tauri::command]
@@ -252,6 +270,12 @@ fn prefs_save(state: tauri::State<AppState>, value: Value) -> Result<Value, Stri
 }
 
 #[tauri::command]
+/// Origin of the bundled local /api server (accounts/sync/reader only).
+#[tauri::command]
+fn app_server_origin(state: tauri::State<AppState>) -> String {
+    state.server_origin.lock().unwrap().clone()
+}
+
 fn app_version() -> String {
     update::current_version()
 }

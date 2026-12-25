@@ -576,7 +576,7 @@ test('settings page renders every section and tab toggles live here', async () =
   assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
   assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Tauri app version bridge');
   delete window.vespera.app.version;
-  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.1.0', 'package version is 1.1.0');
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.2.0', 'package version is 1.2.0');
   assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
   assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
   assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');

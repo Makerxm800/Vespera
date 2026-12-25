@@ -182,7 +182,7 @@ jobs:
           find dist -maxdepth 1 -type f -print
           test -n "$(find dist -maxdepth 1 -type f -print -quit)" || {
             echo 'No installers were generated.' >&2
-            find src-tauri/target -path '*/release/bundle/*' -maxdepth 4 -print 2>/dev/null || true
+            find src-tauri/target -path '*/release/bundle/*' -print 2>/dev/null || true
             exit 1
           }
 
@@ -213,7 +213,7 @@ jobs:
           {
             echo '### ${{ matrix.os }} (${{ matrix.arch }}) output'
             echo '```'
-            find src-tauri/target -path '*/release/bundle/*' -maxdepth 4 -type f 2>/dev/null || true
+            find src-tauri/target -path '*/release/bundle/*' -type f 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

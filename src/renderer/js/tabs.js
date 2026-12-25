@@ -53,7 +53,7 @@ export function createTabModel(url = 'vespera://newtab', opts = {}) {
 }
 
 export class TabManager {
-  constructor({ onActiveChange, onClose, onMount, onChange, onContextMenu, onGroupContextMenu, onNewTab, onFocusPage, onToggleMute, getSettings, allowFileUrls = false } = {}) {
+  constructor({ onActiveChange, onClose, onMount, onChange, onContextMenu, onGroupContextMenu, onNewTab, onFocusPage, onToggleMute, getSettings, allowFileUrls = false, onLastTabClose } = {}) {
     this.tabs = [];
     this.allowFileUrls = Boolean(allowFileUrls);
     this.groups = [];
@@ -62,6 +62,7 @@ export class TabManager {
     this.groupCounter = 0;
     this.onActiveChange = onActiveChange || (() => {});
     this.onClose = onClose || (() => {});
+    this.onLastTabClose = onLastTabClose || null;
     this.onMount = onMount || (() => {});
     this.onChange = onChange || (() => {});
     this.onContextMenu = onContextMenu || (() => {});
@@ -413,12 +414,14 @@ export class TabManager {
     const i = this.tabs.findIndex((t) => t.id === id);
     if (i === -1) return;
     const [tab] = this.tabs.splice(i, 1);
-    this.closedStack.push({ url: tab.url, title: tab.title, pinned: tab.pinned, muted: tab.muted, index: i, groupId: tab.groupId, groupName: tab.groupName, groupColor: tab.groupColor, group: tab.groupId ? { ...this.getGroup(tab.groupId) } : null, entries: tab.entries, entryIndex: tab.entryIndex, zoom: tab.zoom, favicon: tab.favicon });
+    // Internal blank/new-tab pages are not worth reopening; recording them
+    // flooded Recently closed with duplicate 'New Tab' rows.
+    if (!/^vespera:\/\/(newtab)?$/.test(tab.url || '')) this.closedStack.push({ url: tab.url, title: tab.title, pinned: tab.pinned, muted: tab.muted, index: i, groupId: tab.groupId, groupName: tab.groupName, groupColor: tab.groupColor, group: tab.groupId ? { ...this.getGroup(tab.groupId) } : null, entries: tab.entries, entryIndex: tab.entryIndex, zoom: tab.zoom, favicon: tab.favicon });
     if (this.closedStack.length > 20) this.closedStack.shift();
     this.dispose(tab);
     this.onClose(tab);
     this.pruneGroups();
-    if (!this.tabs.length) { this.add('vespera://newtab'); return; }
+    if (!this.tabs.length) { if (this.onLastTabClose?.()) return; this.add('vespera://newtab'); return; }
     if (this.activeId === id) this.activate(this.tabs[Math.min(i, this.tabs.length - 1)].id);
     else { this.render(); this.onChange(); }
   }

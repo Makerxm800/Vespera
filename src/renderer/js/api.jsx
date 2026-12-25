@@ -1,4 +1,5 @@
-/** Vespera API client — talks to the bundled local server (relative /api). */
+/** Vespera API client — /api on the bundled local server. Desktop UI is
+ * bundled (tauri:// origin), so resolve the server origin via Tauri. */
 
 import { isPrivateSession } from './private-window.js';
 
@@ -18,7 +19,17 @@ export function setSession(token, user) {
   else localStorage.removeItem(USER_KEY);
 }
 
+let apiOriginPromise = null;
+export function apiOrigin() {
+  if (!apiOriginPromise) {
+    apiOriginPromise = window.vespera?.app?.serverOrigin
+      ? Promise.resolve(window.vespera.app.serverOrigin()).catch(() => '')
+      : Promise.resolve('');
+  }
+  return apiOriginPromise;
+}
 export async function api(path, { method = 'GET', body, auth = true } = {}) {
+  path = (await apiOrigin()) + path;
   const headers = { 'content-type': 'application/json' };
   const token = getToken();
   if (auth && token) headers.authorization = 'Bearer ' + token;

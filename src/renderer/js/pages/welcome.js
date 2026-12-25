@@ -14,7 +14,7 @@ function starfield(n = 26) {
 }
 
 export function renderWelcome(container, ctx) {
-  const initialVersion = String((typeof ctx?.version === 'function' && ctx.version()) || '1.1.0').replace(/[^0-9A-Za-z.+-]/g, '') || '1.1.0';
+  const initialVersion = String((typeof ctx?.version === 'function' && ctx.version()) || '1.2.0').replace(/[^0-9A-Za-z.+-]/g, '') || '1.2.0';
   container.innerHTML = `
     <div class="page">
       <div class="welcome-hero">

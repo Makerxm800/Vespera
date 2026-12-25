@@ -1,6 +1,6 @@
 /** Settings — every control writes a real preference and updates the browser immediately. */
 import { icon } from '../icons.js';
-import { state } from '../state.js';
+import { state, applyAccentOnly } from '../state.js';
 import { SEARCH_ENGINES, safeTabUrl } from '../../../shared/privacy-utils.mjs';
 import { escapeHtml } from '../toasts.js';
 import { WALLPAPERS, saveWallpaper, removeCustomWallpaper, listCustomWallpapers, retuneWallpaper, clampAdjust } from '../wallpaper.js';
@@ -210,7 +210,7 @@ export function renderSettings(container, ctx) {
     <section class="section" id="account"><h2>${icon('user')} You &amp; sync</h2><div class="setting-row"><div><div class="s-label">${state.user ? escapeHtml(state.user.displayName) : 'Not signed in'}</div><div class="s-desc">Sync settings, bookmarks and history with your Vespera service.</div></div><button class="btn btn-primary" id="btn-account">${state.user ? 'Manage account' : 'Sign in'}</button></div>
       ${toggleRow('showProfileButton', 'Show profile button in toolbar', 'Adds a profile menu to the toolbar for your account, sync and private windows.', s.showProfileButton !== false)}
       <div class="setting-row"><div><div class="s-label">Download a local backup</div><div class="s-desc">Export settings, bookmarks and browsing history as a JSON file. Passwords, session tokens and sign-in credentials are never included.</div></div><button class="btn" id="download-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('download')} Save backup</button></div></section>
-    <section class="section" id="about"><h2>${icon('info')} About & updates</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version <span id="about-version">${escapeHtml(ctx.version() || '1.1.0')}</span> · ${window.vespera ? 'Tauri desktop · system webview' : 'Web preview'} · MIT licensed</div><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><div class="s-control"><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div></div><div id="update-settings-detail"></div><div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button><button class="btn btn-sm" id="replay-tour-2">Product tour</button></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced. Vespera 1.1.0 runs on Tauri with your system webview — no bundled Chromium — and supports a subset of Chrome extension APIs.</p></div>
+    <section class="section" id="about"><h2>${icon('info')} About & updates</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version <span id="about-version">${escapeHtml(ctx.version() || '1.2.0')}</span> · ${window.vespera ? 'Tauri desktop · system webview' : 'Web preview'} · MIT licensed</div><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><div class="s-control"><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div></div><div id="update-settings-detail"></div><div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button><button class="btn btn-sm" id="replay-tour-2">Product tour</button></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced. Vespera 1.2.0 runs on Tauri with your system webview — no bundled Chromium — and supports a subset of Chrome extension APIs.</p></div>
       ${toggleRow('updateCheck', 'Check for updates automatically', 'Look for a newer Vespera release after startup. You choose when to install.', s.updateCheck !== false)}
 </section>
       <div class="empty settings-search-empty hidden" id="settings-search-empty" role="status">${icon('search')}<div><b>No settings match your search.</b><p class="small muted">Try a shorter word, like “theme”, “cookies” or “downloads”.</p><button class="btn" id="settings-search-clear" type="button">Clear search</button></div></div>
@@ -349,7 +349,19 @@ export function renderSettings(container, ctx) {
     state.set('accent', btn.dataset.accent);
     container.querySelectorAll('[data-accent]').forEach((b) => b.classList.toggle('selected', b === btn));
   });
-  container.querySelector('#custom-accent').oninput = (e) => { state.settings.customAccent = e.target.value; state.set('accent', 'custom'); container.querySelectorAll('[data-accent]').forEach((b) => b.classList.remove('selected')); };
+  let accentFrame = 0;
+  container.querySelector('#custom-accent').oninput = (e) => {
+    // Live-preview only the CSS variables, throttled to animation frames.
+    // Persisting + wallpaper re-apply on every picker tick caused lag.
+    state.settings.customAccent = e.target.value;
+    state.settings.accent = 'custom';
+    container.querySelectorAll('[data-accent]').forEach((b) => b.classList.remove('selected'));
+    cancelAnimationFrame(accentFrame);
+    accentFrame = requestAnimationFrame(() => applyAccentOnly());
+  };
+  const paintRange = (input) => { const min = Number(input.min || 0), max = Number(input.max || 100); input.style.setProperty('--fill', `${((Number(input.value) - min) / (max - min || 1)) * 100}%`); };
+  container.querySelectorAll('input[type="range"]').forEach((input) => { paintRange(input); input.addEventListener('input', () => paintRange(input)); });
+  container.querySelector('#custom-accent').onchange = (e) => { state.settings.customAccent = e.target.value; state.set('accent', 'custom'); };
   const markWallpaper = (id) => container.querySelectorAll('[data-wallpaper]').forEach((button) => {
     const selected = button.dataset.wallpaper === id;
     button.classList.toggle('selected', selected);

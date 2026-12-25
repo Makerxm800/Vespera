@@ -153,6 +153,9 @@ fn json_response(status: u16, value: serde_json::Value) -> Response<std::io::Cur
     Response::from_string(body)
         .with_header(Header::from_bytes(&b"content-type"[..], b"application/json; charset=utf-8").unwrap())
         .with_header(Header::from_bytes(&b"cache-control"[..], b"no-store").unwrap())
+        .with_header(Header::from_bytes(&b"access-control-allow-origin"[..], b"*").unwrap())
+        .with_header(Header::from_bytes(&b"access-control-allow-headers"[..], b"content-type, authorization").unwrap())
+        .with_header(Header::from_bytes(&b"access-control-allow-methods"[..], b"GET, POST, PATCH, PUT, OPTIONS").unwrap())
         .with_status_code(StatusCode(status))
 }
 
@@ -197,6 +200,9 @@ pub fn start(
                 let path = request.url().split('?').next().unwrap_or("/").to_string();
                 // Accounts + sync speak GET/POST/PATCH/PUT; route them before
                 // the GET-only static handlers below.
+                if request.method() == &tiny_http::Method::Options {
+                    return json_response(204, json!({}));
+                }
                 if path.starts_with("/api/auth/") || path.starts_with("/api/sync") {
                     if let Some(response) = accounts.handle(&mut request) {
                         return response;

@@ -1,6 +1,6 @@
 /**
  * Tauri bridge — installs `window.vespera`, the contract the renderer uses
- * in the desktop app. There is no web preview.
+ * in the desktop app. Browser-hosted use runs the web preview instead.
  *
  * Uses Tauri's low-level `window.__TAURI_INTERNALS__` (invoke/listen)
  * directly: no bundler, no extra npm runtime — the bridge works in both
@@ -37,7 +37,7 @@
     internals.listen(event, (e) => cb(e.payload)).then((fn) => { unlisten = fn; }).catch(() => {});
     return () => { try { unlisten?.(); } catch { /* already gone */ } };
   };
-  const isPrivate = new URLSearchParams(location.search).get('private') === '1';
+  const isPrivate = window.__VESPERA_PRIVATE__ === true || new URLSearchParams(location.search).get('private') === '1';
 
   // Shields commands may not exist in every build. Never fake success:
   // a missing/failed command resolves to { ok:false, reason } so the UI
@@ -47,6 +47,7 @@
     return { ok: false, reason, message: reason };
   });
 
+  invoke('app_server_origin').then((o) => { window.__VESPERA_API_ORIGIN__ = o; }).catch(() => {});
   window.vespera = {
     window: {
       isPrivate,
@@ -60,6 +61,7 @@
     prefs: { save: (value) => invoke('prefs_save', { value }) },
     app: {
       version: () => invoke('app_version'),
+      serverOrigin: () => invoke('app_server_origin'),
       readLog: () => invoke('app_read_log'),
       logPath: () => invoke('app_log_path'),
       openLogs: () => invoke('app_open_logs'),

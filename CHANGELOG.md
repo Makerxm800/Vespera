@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-25
+
+- Fixed (root cause): the desktop window now loads the bundled frontend instead of the local HTTP server. A remote 127.0.0.1 origin received no Tauri IPC, which silently removed the maximize button, native browser views, and bridge-backed toggles in 1.1.0.
+- Restored: web preview — `npm run preview` serves the UI with website tabs in sandboxed iframes through the compatibility proxy (Shields blocking, guest bridge, Open original fallback), plus PWA manifest/service worker. Desktop keeps native browser views.
+- Fixed: Windows taskbar pin duplicate — process and installer shortcuts share AppUserModelID `app.vespera.browser`.
+- Fixed: window controls stay present in web preview (maximize toggles fullscreen).
+
 ## 1.1.0 — 2026-12-25
 
 - Changed: Vespera is back on Tauri v2 — the 1.0.0 Electron/Chromium build is retired. The native shell (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) means a much smaller download, faster startup, less memory, and the real native app icon everywhere, instead of bundling a whole Chromium.
