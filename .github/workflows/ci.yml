@@ -11,7 +11,9 @@ permissions:
   contents: read
 
 # A newer push supersedes the previous run for the same PR/branch, so a
-# queued macOS job from an old commit never blocks the current one.
+# queued job from an old commit never blocks the current one.
+# macOS is intentionally not in the PR matrix: GitHub Mac runners queue
+# for a long time and block every PR. macOS still builds in release.yml.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -50,7 +52,6 @@ jobs:
         include:
           - os: ubuntu-24.04
           - os: windows-latest
-          - os: macos-15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
