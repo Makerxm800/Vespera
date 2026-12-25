@@ -36,8 +36,8 @@ keyring = "3"
 custom-protocol = ["tauri/custom-protocol"]
 
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 16
+lto = "thin"
 opt-level = "s"
 # Do not set `strip = true`: Cargo's strip tool breaks Windows/MSVC releases.
 panic = "abort"

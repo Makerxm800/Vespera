@@ -40,16 +40,23 @@ jobs:
             args: --target i686-pc-windows-msvc
             rust_targets: i686-pc-windows-msvc
             target_dir: i686-pc-windows-msvc/release
-          # One Intel Mac job cross-builds BOTH macOS DMGs. The arm64
-          # runner pool (macos-15) has a GitHub capacity shortage and jobs
-          # sit queued / get cancelled without a runner; the Intel pool
-          # picks up immediately, and Rust cross-compiles aarch64 fine.
+          # Both macOS DMGs build in PARALLEL on the Intel runner pool
+          # (arm64 cross-compiled). The arm64 pool (macos-15) has a GitHub
+          # capacity shortage and jobs sit queued / get cancelled without
+          # a runner; the Intel pool picks up immediately. Parallel jobs
+          # halve the wall time vs one job building both back-to-back.
           - os: macos-15-intel
-            arch: mac
+            arch: x64
             bundles: dmg
-            args: ""
-            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            target_dir: release
+            args: --target x86_64-apple-darwin
+            rust_targets: x86_64-apple-darwin
+            target_dir: x86_64-apple-darwin/release
+          - os: macos-15-intel
+            arch: arm64
+            bundles: dmg
+            args: --target aarch64-apple-darwin
+            rust_targets: aarch64-apple-darwin
+            target_dir: aarch64-apple-darwin/release
           - os: ubuntu-24.04
             arch: x86_64
             bundles: deb,appimage
@@ -130,12 +137,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if [[ "${{ matrix.arch }}" == "mac" ]]; then
-            npx tauri build --target x86_64-apple-darwin --bundles dmg 2>&1 | tee tauri-build.log
-            npx tauri build --target aarch64-apple-darwin --bundles dmg 2>&1 | tee -a tauri-build.log
-          else
-            npx tauri build ${{ matrix.args }} --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
-          fi
+          npx tauri build ${{ matrix.args }} --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -285,8 +287,8 @@ jobs:
               [[ "$result" == "success" ]] || BUILD_FAILED=true
             done
             ASSET_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name | startswith("vespera-")) | select(.expired == false)] | length')"
-            if [[ "$BUILD_COUNT" != "4" || "$BUILD_FAILED" != "false" || "$ASSET_COUNT" != "4" ]]; then
-              echo "Artifact run must contain four successful platform builds and four unexpired installer archives (got $BUILD_COUNT jobs, failed=$BUILD_FAILED, $ASSET_COUNT artifacts)." >&2
+            if [[ "$BUILD_COUNT" != "5" || "$BUILD_FAILED" != "false" || "$ASSET_COUNT" != "5" ]]; then
+              echo "Artifact run must contain five successful platform builds and five unexpired installer archives (got $BUILD_COUNT jobs, failed=$BUILD_FAILED, $ASSET_COUNT artifacts)." >&2
               exit 1
             fi
             TARGET="$BUILD_SHA"

@@ -104,7 +104,7 @@ test('workflows: no auto release notes, no @-mentions, native builds in release 
     'release refuses a tag that does not match package.json');
   assert.match(release, /macos-15-intel/, 'release builds macOS on the Intel runner pool');
   assert.doesNotMatch(release, /os: macos-15\s*\n/, 'no job waits on the capacity-short arm64 runner pool');
-  assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG is cross-built on the Intel Mac job');
+  assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG is cross-built in parallel on the Intel Mac pool');
   assert.match(release, /--target i686-pc-windows-msvc/, 'Windows x86 (32-bit) build is in the release matrix');
   assert.match(release, /rust-toolchain|cargo/, 'release builds the Rust core');
   const ci = read('.github/workflows/ci.yml');
