@@ -7,7 +7,7 @@
 - Sign-ins stay signed in: site sessions and cookies persist in the native webview profile across restarts, and Shields has exceptions for sign-in/auth domains so Google/Microsoft-style login pages are not broken by blocking.
 - New: a built-in password manager — save logins per site (matched to the exact origin), autofill them on return, and manage them in Settings. Saved passwords stay on this device and are never included in local backups or sync.
 - Honest limit — extensions are a subset, not full Chrome: compatible extensions' page scripts and styles run with a basic `chrome.*` surface (storage, runtime, i18n), with permission review, pinning and per-site access. Background pages/service workers, toolbar popups, and `webRequest` blocking are not supported, and Vespera says so on the extension card instead of silently failing. Built-in tools cover the common cases.
-- Downloads: Windows is now a setup EXE plus a portable EXE (the portable build needs the WebView2 runtime already installed; the setup bundles it). macOS DMGs (Apple silicon + Intel) and Linux AppImage + .deb continue. No MSI.
+- Downloads: Windows is now setup + portable EXEs for 64-bit (x64) and 32-bit (x86) (the portable build needs the WebView2 runtime already installed; the setup bundles it). macOS DMGs (Apple silicon + Intel) and Linux AppImage + .deb continue. No MSI.
 - Release hygiene: notes come from this changelog only (no auto-generated sections, no @-mentions), the release tag must match the app version, and CI now checks/tests the Rust core on Ubuntu, Windows and macOS 15 plus the Node and UI suites.
 
 ## 1.0.0

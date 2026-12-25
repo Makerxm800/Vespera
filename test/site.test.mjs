@@ -18,7 +18,7 @@ test('landing page highlights the upcoming package version', () => {
 
 test('landing page download choices match published bundle types (setup + portable, no MSI)', () => {
   for (const suffix of [
-    'x64-setup\\.exe', 'x64-portable\\.exe', 'aarch64\\.dmg', 'x64\\.dmg', 'amd64\\.AppImage', 'amd64\\.deb',
+    'x64-setup\\.exe', 'x64-portable\\.exe', 'x86-setup\\.exe', 'x86-portable\\.exe', 'aarch64\\.dmg', 'x64\\.dmg', 'amd64\\.AppImage', 'amd64\\.deb',
   ]) assert.match(page, new RegExp(suffix, 'i'));
   assert.doesNotMatch(page, /\.msi/i);
 });

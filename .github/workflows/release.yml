@@ -31,15 +31,31 @@ jobs:
           - os: windows-latest
             arch: x64
             bundles: nsis
+            args: ""
+            rust_targets: ""
+            target_dir: release
+          - os: windows-latest
+            arch: x86
+            bundles: nsis
+            args: --target i686-pc-windows-msvc
+            rust_targets: i686-pc-windows-msvc
+            target_dir: i686-pc-windows-msvc/release
+          # One Intel Mac job cross-builds BOTH macOS DMGs. The arm64
+          # runner pool (macos-15) has a GitHub capacity shortage and jobs
+          # sit queued / get cancelled without a runner; the Intel pool
+          # picks up immediately, and Rust cross-compiles aarch64 fine.
           - os: macos-15-intel
-            arch: x64
+            arch: mac
             bundles: dmg
-          - os: macos-15
-            arch: arm64
-            bundles: dmg
+            args: ""
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            target_dir: release
           - os: ubuntu-24.04
             arch: x86_64
             bundles: deb,appimage
+            args: ""
+            rust_targets: ""
+            target_dir: release
 
     steps:
       - name: Check out repository
@@ -50,11 +66,13 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -110,7 +128,14 @@ jobs:
 
       - name: Build with Tauri
         shell: bash
-        run: npx tauri build --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
+        run: |
+          set -o pipefail
+          if [[ "${{ matrix.arch }}" == "mac" ]]; then
+            npx tauri build --target x86_64-apple-darwin --bundles dmg 2>&1 | tee tauri-build.log
+            npx tauri build --target aarch64-apple-darwin --bundles dmg 2>&1 | tee -a tauri-build.log
+          else
+            npx tauri build ${{ matrix.args }} --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -139,7 +164,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          find src-tauri/target/release/bundle -type f \
+          find src-tauri/target -path '*/release/bundle/*' -type f \
             \( -iname '*.exe' -o -iname '*.dmg' -o -iname '*.deb' -o -iname '*.appimage' \) \
             -exec cp {} dist/ \;
           # Windows portable: the raw Tauri exe from the same build (no
@@ -147,15 +172,15 @@ jobs:
           # unlike the NSIS setup which bundles the offline installer.
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             APP_VERSION="$(node -p "require('./package.json').version")"
-            RAW_EXE="$(find src-tauri/target/release -maxdepth 1 -iname '*.exe' -print -quit)"
+            RAW_EXE="$(find src-tauri/target/${{ matrix.target_dir }} -maxdepth 1 -iname '*.exe' -print -quit)"
             test -n "$RAW_EXE" || { echo 'Raw portable exe not found.' >&2; exit 1; }
-            cp "$RAW_EXE" "dist/Vespera_${APP_VERSION}_x64-portable.exe"
+            cp "$RAW_EXE" "dist/Vespera_${APP_VERSION}_${{ matrix.arch }}-portable.exe"
           fi
           echo 'Installer files:'
           find dist -maxdepth 1 -type f -print
           test -n "$(find dist -maxdepth 1 -type f -print -quit)" || {
             echo 'No installers were generated.' >&2
-            find src-tauri/target/release/bundle -maxdepth 4 -print 2>/dev/null || true
+            find src-tauri/target -path '*/release/bundle/*' -maxdepth 4 -print 2>/dev/null || true
             exit 1
           }
 
@@ -175,7 +200,7 @@ jobs:
           name: build-diagnostics-${{ matrix.os }}-${{ matrix.arch }}
           path: |
             tauri-build.log
-            src-tauri/target/release/bundle/
+            src-tauri/target/**/release/bundle/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -186,7 +211,7 @@ jobs:
           {
             echo '### ${{ matrix.os }} (${{ matrix.arch }}) output'
             echo '```'
-            find src-tauri/target/release/bundle -maxdepth 4 -type f 2>/dev/null || true
+            find src-tauri/target -path '*/release/bundle/*' -maxdepth 4 -type f 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -284,14 +309,16 @@ jobs:
             fi
           done
           exe_count="$(count_assets exe)"
-          if (( exe_count < 2 )); then
-            echo "Expected Windows setup + portable EXEs; found $exe_count." >&2
+          if (( exe_count < 4 )); then
+            echo "Expected Windows x64 + x86 setup and portable EXEs; found $exe_count." >&2
             exit 1
           fi
-          if ! find installers -type f -iname '*-portable.exe' | grep -q .; then
-            echo 'Missing Windows portable EXE asset.' >&2
-            exit 1
-          fi
+          for portable in x64-portable.exe x86-portable.exe; do
+            if ! find installers -type f -iname "*$portable" | grep -q .; then
+              echo "Missing Windows $portable asset." >&2
+              exit 1
+            fi
+          done
           dmg_count="$(count_assets dmg)"
           if (( dmg_count < 2 )); then
             echo "Expected both macOS DMGs; found $dmg_count." >&2

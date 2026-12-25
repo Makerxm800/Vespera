@@ -16,7 +16,7 @@ IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO 
 * **Sign-ins stay saved** — site sessions and cookies persist in the native webview profile, so you are not logged out every restart. Shields carries exceptions for sign-in/auth domains, so login pages (Google, Microsoft, …) are not broken by tracker blocking.
 * **Password manager built in** — save a login for a site, get it autofilled when you come back, manage saved logins in Settings. Matching is by exact origin (scheme + host + port), so a lookalike site never receives your password. Saved passwords stay on this device; they are never put in local backups or sync.
 * **Extensions: a subset, said plainly** — compatible extensions' page scripts and styles run with a basic `chrome.*` surface (storage, runtime, i18n), permission review, pinning and per-site access. Background pages/service workers, toolbar popups and `webRequest` blocking are **not** supported — that needs Chromium, and Vespera no longer bundles Chromium. Cards flag unsupported extensions instead of failing silently, and the built-in tools (Reader, Dark Pages, Focus, Shields) cover the common cases.
-* **Simpler downloads** — Windows: setup EXE + portable EXE (portable needs the WebView2 runtime already present; setup bundles it). macOS: DMG for Apple silicon and Intel. Linux: AppImage + .deb. No MSI, no pile of near-identical files.
+* **Simpler downloads** — Windows: setup + portable EXEs for 64-bit (x64) and 32-bit (x86) (portable needs the WebView2 runtime already present; setup bundles it). macOS: DMG for Apple silicon and Intel. Linux: AppImage + .deb. No MSI, no pile of near-identical files.
 * **Everything else stayed** — Twilight identity, tabs/groups, Shields with per-site counters, Reader View, downloads, history, bookmarks, accounts/sync, community voting, themes/wallpapers, default-browser flow, first-run tour.
 
 ## ✨ What's new in 1.0.0 (retired)
@@ -111,8 +111,10 @@ double-click it — exactly like any other browser:
 
 | Platform | File to download | How to install |
 |---|---|---|
-| 🪟 Windows 10/11 | `Vespera_<v>_x64-setup.exe` | Double-click → install → open from Start Menu |
-| 🪟 Windows portable | `Vespera_<v>_x64-portable.exe` | No install — just run it (needs the WebView2 runtime, already on most Windows 10/11 PCs; if it won't start, use the setup EXE) |
+| 🪟 Windows 10/11 (64-bit) | `Vespera_<v>_x64-setup.exe` | Double-click → install → open from Start Menu |
+| 🪟 Windows portable (64-bit) | `Vespera_<v>_x64-portable.exe` | No install — just run it (needs the WebView2 runtime, already on most Windows 10/11 PCs; if it won't start, use the setup EXE) |
+| 🪟 Windows (32-bit) | `Vespera_<v>_x86-setup.exe` | For older 32-bit Windows — double-click → install |
+| 🪟 Windows portable (32-bit) | `Vespera_<v>_x86-portable.exe` | No install — just run it (needs the WebView2 runtime) |
 | 🍎 macOS (Apple Silicon) | `Vespera_<v>_aarch64.dmg` | Open → drag Vespera to Applications |
 | 🍎 macOS (Intel) | `Vespera_<v>_x64.dmg` | Open → drag Vespera to Applications |
 | 🐧 Linux | `Vespera_<v>_amd64.AppImage` | Double-click (allow "execute" on first run) |
