@@ -32,7 +32,32 @@ page.setDefaultTimeout(10000);
 const errors = [];
 page.on('pageerror', (err) => errors.push(err.message));
 let passed = 0;
-async function step(name, fn) { await fn(); passed++; console.log('✓ ' + name); }
+const failures = [];
+// One failing step must not abort the suite: collect every failure, keep
+// running the remaining steps, and report them all in one summary at the
+// end (exit nonzero). A single CI run then shows every broken step instead
+// of forcing one fix-push-rerun round per failure.
+async function step(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log('✓ ' + name);
+  } catch (err) {
+    failures.push({ name, message: err?.message || String(err) });
+    console.error('✗ ' + name + ': ' + (err?.message || err));
+    // Light recovery so a step that died mid-flow (open dialog/menu/popup)
+    // does not cascade-block every later step. The failure above is already
+    // recorded; this only clears transient overlays, never app state.
+    try {
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => {
+        document.querySelectorAll('dialog[open]').forEach((d) => { try { d.close(); } catch {} d.remove(); });
+        document.querySelectorAll('.browser-menu, .context-menu, .menu, .site-info-popover, .recent-downloads-menu').forEach((el) => el.remove());
+      });
+      await page.mouse.move(0, 0);
+    } catch {}
+  }
+}
 async function go(url) { await page.locator('#omni-input').fill(url); await page.locator('#omni-input').press('Enter'); }
 async function menu(act) { await page.locator('#btn-menu').click(); await page.locator(`[data-act="${act}"]`).click(); }
 // Playwright boundingBox() returns null for hidden/detached elements, and a
@@ -165,7 +190,12 @@ try {
     await go('vespera://newtab'); await page.waitForSelector('.nt-hero');
     await page.locator('#omni-input').blur();
     await page.keyboard.press('Control+,'); await page.waitForSelector('dialog.settings-popup .settings-layout', { timeout: 10000 });
-    assert.match(await page.locator('#omni-input').inputValue(), /^vespera:\/\/newtab/, 'Ctrl+, opens the settings popup over the current page');
+    // The popup opens over the current page: the new-tab hero is still the
+    // page underneath, and the omnibox is empty-or-newtab — an empty address
+    // bar on the new-tab page is normal browser behavior (omnibox.js blanks
+    // vespera://newtab), not a navigation away from it.
+    assert.equal(await page.locator('.nt-hero').count(), 1, 'Ctrl+, opens the settings popup over the current page');
+    assert.match(await page.locator('#omni-input').inputValue(), /^$|^vespera:\/\/newtab/, 'omnibox stays on the new-tab page under the settings popup');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('dialog.settings-popup'), null, { timeout: 10000 });
     await page.locator('#btn-settings').click(); await page.waitForSelector('dialog.settings-popup');
@@ -850,10 +880,19 @@ try {
     assert.ok(settingsFit.activeVisible, 'the active section remains visible in the compact navigation');
     assert.ok(settingsFit.sectionClearsNav, 'deep-linked section heading clears the sticky navigation');
   });
-  assert.deepEqual(errors, [], 'No uncaught browser errors');
-  console.log(`\n${passed} browser UI checks passed; no uncaught errors.`);
+  if (errors.length) failures.push({ name: 'no uncaught browser errors', message: errors.join(' | ') });
+  if (failures.length) {
+    console.error(`\nUI checks: ${passed} passed, ${failures.length} failed`);
+    for (const failure of failures) console.error(`FAIL ${failure.name}: ${failure.message}`);
+    try { await page.screenshot({ path: 'ui-failure.png', fullPage: true }); console.error('Failure screenshot: ui-failure.png'); } catch {}
+    process.exitCode = 1;
+  } else {
+    console.log(`\n${passed} browser UI checks passed; no uncaught errors.`);
+  }
 } catch (err) {
-  console.error(`\nUI checks failed after ${passed} passed step(s): ${err.message}`);
+  // Only suite setup/teardown reaches here now; step failures are collected.
+  console.error(`\nUI checks aborted after ${passed} passed step(s): ${err.message}`);
+  if (failures.length) for (const failure of failures) console.error(`FAIL ${failure.name}: ${failure.message}`);
   if (errors.length) console.error('Page errors:', errors.join(' | '));
   try { await page.screenshot({ path: 'ui-failure.png', fullPage: true }); console.error('Failure screenshot: ui-failure.png'); } catch {}
   throw err;
