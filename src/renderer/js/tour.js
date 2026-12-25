@@ -48,7 +48,7 @@ function tourSteps() {
     {
       icon: 'puzzle',
       title: 'Extensions, when you want them',
-      body: 'Install compatible Chromium extensions from the Web Store, a package, or an unpacked folder. They stay off in private windows, and this intro shows only once.',
+      body: 'Install compatible extensions from the Web Store, a package, or an unpacked folder — Vespera supports a subset of Chrome extension APIs. They stay off in private windows, and this intro shows only once.',
       facts: [['Manage extensions', 'vespera://extensions'], ['Private windows', 'Extensions off']],
     },
     {

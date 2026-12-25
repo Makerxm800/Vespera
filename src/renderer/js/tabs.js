@@ -359,7 +359,7 @@ export class TabManager {
   add(url = 'vespera://newtab', options = {}) {
     url = safeTabUrl(url, { allowFile: this.allowFileUrls });
     if (!url) throw new Error('This address cannot be opened in a tab.');
-    // Chrome-like: never silently close a tab to make room. The high guard
+    // Never silently close a tab to make room. The high guard
     // only protects against corrupt session data looping forever.
     if (this.tabs.length >= 500) return null;
     const { activate = true, title, pinned = false, afterId = null, index = null, muted = false } = options;
@@ -581,7 +581,7 @@ export class TabManager {
     const tab = this.tabs.find((item) => item.id === id);
     if (!tab) return;
     const changed = this.activeId !== id;
-    // Chrome keeps a collapsed group collapsed; its header shows the active state.
+    // A collapsed group stays collapsed; its header shows the active state.
     this.activeId = id;
     for (const t of this.tabs) t.view?.classList.toggle('hidden', t.id !== id);
     this.render();
@@ -641,6 +641,12 @@ export class TabManager {
   }
   next() { if (!this.tabs.length) return; const i = this.tabs.findIndex((t) => t.id === this.activeId); this.activate(this.tabs[(i + 1) % this.tabs.length].id); }
   prev() { if (!this.tabs.length) return; const i = this.tabs.findIndex((t) => t.id === this.activeId); this.activate(this.tabs[(i - 1 + this.tabs.length) % this.tabs.length].id); }
+  reopenClosedAt(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.closedStack.length) return null;
+    const [entry] = this.closedStack.splice(index, 1);
+    this.closedStack.push(entry);
+    return this.reopenClosed();
+  }
   reopenClosed() {
     const t = this.closedStack.pop();
     if (!t) return null;
@@ -667,8 +673,11 @@ export class TabManager {
   }
   faviconHtml(tab) {
     if (tab.loading) return '<div class="spinner"></div>';
-    if (tab.favicon && /^(https?:|data:image\/)/.test(tab.favicon)) return `<span class="favicon-fallback">${icon('globe')}</span><img src="${escapeHtml(tab.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`;
-    return icon(tab.url.startsWith('vespera://') ? 'sparkle' : 'globe');
+    let src = tab.favicon;
+    if (!src) { try { const u=new URL(tab.url); if (u.protocol==='https:'||u.protocol==='http:') src=`${u.origin}/favicon.ico`; } catch {} }
+    const letter = (()=>{ try { return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase(); } catch { return 'V'; } })();
+    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`;
+    return tab.url.startsWith('vespera://') ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
   }
   audioHtml(tab) {
     const mode = this.getSettings()?.tabBehavior?.tabAudioMode || 'click-to-mute';
