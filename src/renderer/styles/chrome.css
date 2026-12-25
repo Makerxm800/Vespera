@@ -698,7 +698,6 @@ body.vertical-tabs .main-row .sidebar { display: flex; }
 }
 
 /* Preview banner (web preview only) */
-.preview-banner {
   display: none;
   align-items: center;
   gap: 8px;
@@ -708,8 +707,6 @@ body.vertical-tabs .main-row .sidebar { display: flex; }
   background: var(--accent-soft);
   border-bottom: 1px solid var(--border);
 }
-body:not(.desktop) .preview-banner { display: flex; }
-.preview-banner svg { width: 13px; height: 13px; color: var(--accent-2, var(--accent)); }
 
 /* Chrome Web Store helper banner (desktop only) — Google refuses installs outside Chrome. */
 .store-banner {
@@ -760,13 +757,7 @@ body:not(.desktop) .preview-banner { display: flex; }
 .vtabs .vtabs-list { min-height: 64px; }
 .vtabs .vtabs-foot { max-height: 46%; overflow-y: auto; flex: none; }
 .vtab .close { opacity: .5; }
-.preview-banner { flex: none; min-height: 29px; padding: 3px 12px; gap: 8px; background: var(--bg-2); color: var(--text-faint); font-size: 10.5px; }
-.preview-banner #preview-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: none; }
-.preview-banner .text-btn { font-size: 10.5px; white-space: nowrap; }
-.preview-banner #open-original { margin-left: auto; }
-.preview-banner .icon-btn { width: 20px; height: 20px; font-size: 16px; }
-body.private-mode .preview-banner { background: #302449; color: #d5c7f4; }
 .text-btn { border: 0; background: none; padding: 0; color: var(--accent-2, var(--accent)); cursor: pointer; font: inherit; font-weight: 550; text-align: left; }
 .text-btn:hover { color: var(--text); text-decoration: underline; }
 .icon-btn.is-active { color: var(--accent); background: var(--accent-soft); }
@@ -819,7 +810,6 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
 .load-error .error-host { font-family: var(--font-mono); font-size: 12px; margin-bottom: 24px; overflow-wrap: anywhere; }
 .load-error .hero-actions { justify-content: center; margin-bottom: 24px; }
 .load-error .small { font-size: 11px; max-width: 480px; }
-.web-window-dock { position: fixed; bottom: 24px; left: 24px; max-width: calc(100vw - 48px); display: flex; align-items: center; gap: 18px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: var(--shadow); z-index: 200; }
 .dock-star { font-size: 30px; color: var(--accent); }
 .confirm-dialog { width: min(440px, calc(100vw - 32px)); padding: 28px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 20px; box-shadow: var(--shadow); }
 .confirm-dialog::backdrop { background: #050914aa; backdrop-filter: blur(5px); }
@@ -837,7 +827,6 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
   .toolbar .icon-btn { width: 30px; }
   .engine-tag { display: none; }
   .window-controls button { width: 33px; }
-  .preview-banner { gap: 5px; }
   .status-bar { gap: 9px; }
 }
 @media (max-width: 560px) {
@@ -845,8 +834,6 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
   .toolbar .icon-btn { width: 28px; }
   .omnibox { gap: 5px; padding-left: 8px; }
   .omnibox input { font-size: 12px; }
-  .preview-banner #preview-label { max-width: 150px; }
-  .preview-banner #open-original { margin-left: 0; }
   .status-bar #runtime-status { display: none; }
   body.vertical-tabs .sidebar { width: 155px; }
   .vtabs-foot .vtab-nav { font-size: 11px; padding: 7px; }
@@ -981,7 +968,6 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
 body.browser-fullscreen .titlebar,
 body.browser-fullscreen #toolbar,
 body.browser-fullscreen #sidebar,
-body.browser-fullscreen .preview-banner,
 body.browser-fullscreen .bookmarks-bar,
 body.browser-fullscreen .status-bar { display:none !important; }
 body.browser-fullscreen .content-col { height:100dvh; }
@@ -1342,3 +1328,7 @@ html[data-effects="lite"] .menu-toggle-row .menu-switch i { transition: none; }
 .tab-hovercard{animation:vespera-hover-in .16s ease-out}
 @keyframes vespera-hover-in{from{opacity:0;transform:translateY(4px) scale(.98)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.tab-hovercard{animation:none}}
+
+.guest-unavailable{display:grid;place-items:center;padding:32px}
+.guest-unavailable-card{max-width:460px;text-align:center;color:var(--text-muted)}
+.guest-unavailable-card h1{color:var(--text);font-size:22px}
