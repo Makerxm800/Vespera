@@ -281,80 +281,43 @@ export function renderSettings(container, ctx) {
       }
     }
   };
-  // A nav click pins its section active immediately. The last sections can
-  // never scroll their heading past the spy edge (the page runs out of
-  // scroll first), so scroll-spy alone would leave the clicked section
-  // unhighlighted forever. The pin holds through the smooth scroll and
-  // until the user scrolls manually (wheel/touch, or moving away from the
-  // settled position with the scrollbar/keyboard).
+  // Active section is set by click / deep-link only. Scroll-spy must never
+  // overwrite a clicked section: smooth-scroll settle timing in headless or
+  // slow windows kept releasing the old pin and highlighting the previous
+  // section (e.g. clicking Search ended with the section above it active).
+  // Manual wheel/touch/keyboard scrolling re-enables spy, computed once
+  // after the manual scroll settles.
   let pinnedSection = null;
-  let pinnedSettledTop = null;
-  let pinPollTimer = null;
-  const releasePin = () => {
-    pinnedSection = null;
-    pinnedSettledTop = null;
-    if (pinPollTimer) { clearInterval(pinPollTimer); pinPollTimer = null; }
-  };
-  // Stability-based settle: poll scrollTop and only mark settled after it
-  // is unchanged across consecutive checks. A fixed timer can fire while a
-  // long smooth scroll is still travelling (headless/slow windows coalesce
-  // scroll events), and the next scroll event would then release the pin
-  // mid-travel and let scroll-spy overwrite the clicked section.
-  const watchPinSettle = () => {
-    if (pinPollTimer) clearInterval(pinPollTimer);
-    let lastTop = container.scrollTop;
-    let stableChecks = 0;
-    pinPollTimer = setInterval(() => {
-      if (!pinnedSection) { clearInterval(pinPollTimer); pinPollTimer = null; return; }
-      const top = container.scrollTop;
-      stableChecks = top === lastTop ? stableChecks + 1 : 0;
-      lastTop = top;
-      if (stableChecks >= 3) {
-        pinnedSettledTop = top;
-        clearInterval(pinPollTimer);
-        pinPollTimer = null;
-      }
-    }, 100);
-  };
-  const pinSection = (sectionId) => {
-    pinnedSection = sectionId;
-    pinnedSettledTop = null;
-    setActiveSection(sectionId);
-    watchPinSettle();
-  };
-  const syncSettingsNav = () => {
-    if (pinnedSection) {
-      // Never release during travel: scroll events alone cannot unpin
-      // until the position has settled.
-      if (pinnedSettledTop === null) return;
-      if (Math.abs(container.scrollTop - pinnedSettledTop) <= 48) return;
-      releasePin();
-    }
+  let manualSpyTimer = null;
+  const spySection = () => {
     const visible = sectionsInPage.filter((section) => !section.classList.contains('hidden'));
-    let current = visible[0]?.id || 'appearance';
+    if (!visible.length) return;
+    let current = visible[0].id;
     if (container.scrollHeight - container.scrollTop - container.clientHeight <= 2) {
-      // At the very bottom the final section is what is on screen, even if
-      // its heading never crossed the spy edge.
-      current = visible.at(-1)?.id || current;
+      current = visible.at(-1).id;
     } else {
       const edge = container.getBoundingClientRect().top + 112;
       for (const section of visible) if (section.getBoundingClientRect().top <= edge) current = section.id;
     }
     setActiveSection(current);
   };
-  // Manual input releases the pin only after the click scroll has settled;
-  // during travel it must not hand control back to scroll-spy.
-  const releasePinAndSync = () => {
-    if (pinnedSection && pinnedSettledTop !== null) { releasePin(); syncSettingsNav(); }
+  const manualScroll = () => {
+    if (!pinnedSection && !manualSpyTimer) return;
+    pinnedSection = null;
+    clearTimeout(manualSpyTimer);
+    manualSpyTimer = setTimeout(() => { manualSpyTimer = null; if (!pinnedSection) spySection(); }, 150);
   };
-  const releasePinOnKey = (e) => {
-    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) releasePinAndSync();
+  const pinSection = (sectionId) => {
+    pinnedSection = sectionId;
+    clearTimeout(manualSpyTimer); manualSpyTimer = null;
+    setActiveSection(sectionId);
   };
-  container.addEventListener('scroll', syncSettingsNav, { passive: true });
-  container.addEventListener('wheel', releasePinAndSync, { passive: true });
-  container.addEventListener('touchmove', releasePinAndSync, { passive: true });
-  container.addEventListener('keydown', releasePinOnKey);
-  requestAnimationFrame(syncSettingsNav);
+  container.addEventListener('wheel', manualScroll, { passive: true });
+  container.addEventListener('touchmove', manualScroll, { passive: true });
+  const manualKey = (e) => {
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) manualScroll();
+  };
+  container.addEventListener('keydown', manualKey);
   navLinks.forEach((a) => a.onclick = (e) => {
     e.preventDefault();
     pinSection(a.dataset.section);
@@ -811,11 +774,10 @@ export function renderSettings(container, ctx) {
     ctx.toast(done.length ? `Cleared: ${done.join(', ')}` : 'Nothing was cleared.', done.length ? 'ok' : 'info', 6000);
   });
   return () => {
-    releasePin();
-    container.removeEventListener('scroll', syncSettingsNav);
-    container.removeEventListener('wheel', releasePinAndSync);
-    container.removeEventListener('touchmove', releasePinAndSync);
-    container.removeEventListener('keydown', releasePinOnKey);
+    clearTimeout(manualSpyTimer);
+    container.removeEventListener('wheel', manualScroll);
+    container.removeEventListener('touchmove', manualScroll);
+    container.removeEventListener('keydown', manualKey);
     for (const url of wallpaperThumbnailUrls) URL.revokeObjectURL(url);
   };
 }
