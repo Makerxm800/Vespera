@@ -35,6 +35,54 @@ let passed = 0;
 async function step(name, fn) { await fn(); passed++; console.log('✓ ' + name); }
 async function go(url) { await page.locator('#omni-input').fill(url); await page.locator('#omni-input').press('Enter'); }
 async function menu(act) { await page.locator('#btn-menu').click(); await page.locator(`[data-act="${act}"]`).click(); }
+// Playwright boundingBox() returns null for hidden/detached elements, and a
+// wrong selector in page.evaluate yields undefined geometry -> NaN tops.
+// Every geometry assertion must prove finite numbers first, with the label
+// naming the element so a failure says what was missing, not just NaN.
+function assertFiniteBox(label, box) {
+  assert.ok(box, label + ' has a bounding box (element is visible and attached)');
+  for (const key of ['x', 'y', 'width', 'height']) assert.ok(Number.isFinite(box[key]), `${label}.${key} is finite, got ${box[key]}`);
+  assert.ok(box.width > 0 && box.height > 0, label + ' has positive size');
+  return box;
+}
+function assertFiniteGeometry(label, geometry) {
+  assert.ok(geometry, label + ' geometry was measured');
+  for (const [key, value] of Object.entries(geometry)) {
+    if (typeof value === 'number') assert.ok(Number.isFinite(value), `${label}.${key} is finite, got ${value}`);
+  }
+  return geometry;
+}
+// Real Settings DOM: nav links are `.settings-nav a[data-section="<id>"]`
+// with href="#<id>", sections are `.settings-content > section.section#<id>`
+// (id is plain "search", never "section-search"), and the scroll container
+// is the tab's `.page-scroll`. Measure all three with scoped selectors.
+async function settingsSectionGeometry(sectionId) {
+  return page.evaluate((id) => {
+    const container = document.querySelector('.page-scroll:not(.hidden)');
+    const layout = container?.querySelector('.settings-layout');
+    const nav = layout?.querySelector('.settings-nav');
+    const active = nav?.querySelector('a.active');
+    const section = layout?.querySelector(`.settings-content > section.section#${CSS.escape(id)}`);
+    if (!container || !layout || !nav || !active || !section) {
+      return { found: false, container: Boolean(container), layout: Boolean(layout), nav: Boolean(nav), active: Boolean(active), section: Boolean(section) };
+    }
+    const c = container.getBoundingClientRect();
+    const n = nav.getBoundingClientRect();
+    const r = section.getBoundingClientRect();
+    const heading = section.querySelector('h2')?.getBoundingClientRect();
+    return {
+      found: true,
+      activeSection: active.dataset.section,
+      containerTop: c.top, containerBottom: c.bottom, containerHeight: c.height,
+      navTop: n.top, navBottom: n.bottom, navHeight: n.height,
+      sectionTop: r.top, sectionBottom: r.bottom, sectionHeight: r.height,
+      headingTop: heading?.top, headingBottom: heading?.bottom,
+      scrollTop: container.scrollTop,
+      sectionVisibleInContainer: r.bottom > c.top && r.top < c.bottom,
+      headingVisibleInContainer: Boolean(heading) && heading.bottom > c.top && heading.top < c.bottom,
+    };
+  }, sectionId);
+}
 try {
   await page.goto(base);
   await page.waitForSelector('#tabstrip .tab', { state: 'visible', timeout: 15000 });
@@ -187,7 +235,7 @@ try {
     await page.locator('[data-group-name]').press('Enter');
     const secondHeader = page.locator('.tab-group-header').nth(1);
     const secondGroupId = await secondHeader.getAttribute('data-group-header');
-    const targetBox = await secondHeader.boundingBox();
+    const targetBox = assertFiniteBox('second group header', await secondHeader.boundingBox());
     await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { sourcePosition: { x: 4, y: targetBox.height / 2 }, targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
     assert.deepEqual(await page.locator('.tab-group-header').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [secondGroupId, groupId]);
 
@@ -210,7 +258,7 @@ try {
     assert.equal(await page.locator(`#vtabs-list [data-id][data-group-id="${groupId}"]`).count(), 0);
     await page.locator(`#vtabs-list [data-group-toggle="${groupId}"]`).click();
     const verticalTarget = page.locator(`#vtabs-list [data-group-header="${groupId}"]`);
-    const verticalBox = await verticalTarget.boundingBox();
+    const verticalBox = assertFiniteBox('vertical group header', await verticalTarget.boundingBox());
     await page.locator(`#vtabs-list [data-group-header="${secondGroupId}"]`).dragTo(verticalTarget, { sourcePosition: { x: 4, y: verticalBox.height / 2 }, targetPosition: { x: verticalBox.width / 2, y: verticalBox.height - 2 } });
     assert.deepEqual(await page.locator('#vtabs-list [data-group-header]').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [groupId, secondGroupId]);
     await go('vespera://settings#tabs');
@@ -274,7 +322,7 @@ try {
     assert.equal(await page.locator('.settings-layer').count(), 0);
     assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /You & sync/);
     assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 10);
-    const navBox = await page.locator('.settings-layout .settings-nav').boundingBox();
+    const navBox = assertFiniteBox('settings nav', await page.locator('.settings-layout .settings-nav').boundingBox());
     assert.ok(navBox.height < 560, 'section navigation (search + 10 links) hugs its links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser', null, { timeout: 10000 });
@@ -294,6 +342,10 @@ try {
       return w.stable >= 5;
     }, null, { timeout: 15000, polling: 100 });
     assert.equal(await page.locator('.settings-layout .settings-nav a.active').getAttribute('data-section'), 'about', 'clicked bottom section stays active after scrolling settles');
+    const aboutGeometry = assertFiniteGeometry('about section', await settingsSectionGeometry('about'));
+    assert.equal(aboutGeometry.found, true, 'about section, nav and scroll container all exist in the real DOM');
+    assert.equal(aboutGeometry.activeSection, 'about');
+    assert.ok(aboutGeometry.sectionVisibleInContainer, `about section is visible in the scroll container (sectionTop=${aboutGeometry.sectionTop}, container ${aboutGeometry.containerTop}..${aboutGeometry.containerBottom})`);
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser', null, { timeout: 10000 });
     assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
@@ -315,6 +367,11 @@ try {
       return w.stable >= 5;
     }, null, { timeout: 15000, polling: 100 });
     assert.equal(await page.locator('.settings-layout .settings-nav a.active').getAttribute('data-section'), 'search', 'clicked Search section stays active after scrolling settles');
+    const searchGeometry = assertFiniteGeometry('search section', await settingsSectionGeometry('search'));
+    assert.equal(searchGeometry.found, true, 'search section (#search), nav and scroll container all exist in the real DOM');
+    assert.equal(searchGeometry.activeSection, 'search');
+    assert.ok(searchGeometry.sectionVisibleInContainer, `search section is visible in the scroll container (sectionTop=${searchGeometry.sectionTop}, navTop=${searchGeometry.navTop}, container ${searchGeometry.containerTop}..${searchGeometry.containerBottom})`);
+    assert.ok(searchGeometry.headingVisibleInContainer, 'search section heading is visible in the scroll container after nav click');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
@@ -469,7 +526,7 @@ try {
     await page.waitForFunction(() => !document.querySelector('#tabstrip .tab-enter'));
     const radius = await page.locator('#tabstrip .tab.active .close').evaluate((el) => getComputedStyle(el).borderRadius);
     assert.match(radius, /50%/);
-    const windowClose = await page.locator('#wc-close').boundingBox(); assert.ok(windowClose.width <= 32 && windowClose.height <= 32);
+    const windowClose = assertFiniteBox('window close button', await page.locator('#wc-close').boundingBox()); assert.ok(windowClose.width <= 32 && windowClose.height <= 32);
     await page.keyboard.press('Control+w'); assert.equal(await page.locator('#tabstrip .tab').count(), 1);
   });
   await step('proxy browsing, title updates, link navigation, back and reload', async () => {
@@ -616,7 +673,7 @@ try {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vespera.settings')).allowlist['127.0.0.1']), true);
     assert.equal(await page.locator('.hub-exception').count(), 1);
     await page.locator('[data-remove-exception]').click(); assert.equal(await page.locator('.hub-exception').count(), 0);
-    const settingsButton = await page.locator('#hub-settings').boundingBox(); assert.ok(settingsButton.height <= 34);
+    const settingsButton = assertFiniteBox('hub settings button', await page.locator('#hub-settings').boundingBox()); assert.ok(settingsButton.height <= 34);
     await page.locator('#hub-return-site').click();
     await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
   });
@@ -675,7 +732,7 @@ try {
   });
   await step('personal account registers, persists, syncs and signs in/out', async () => {
     await go('vespera://account'); await page.waitForSelector('.auth-card');
-    const submitSize = await page.locator('#a-submit').boundingBox(); assert.ok(submitSize.height <= 36);
+    const submitSize = assertFiniteBox('account submit button', await page.locator('#a-submit').boundingBox()); assert.ok(submitSize.height <= 36);
     await page.locator('#tab-register').click();
     await page.locator('#a-name').fill('Preview Tester');
     await page.locator('#a-email').fill('preview-tester@example.com');
@@ -755,27 +812,39 @@ try {
   });
   await step('small viewport keeps controls on screen without horizontal overflow', async () => {
     await page.setViewportSize({ width: 390, height: 844 }); await go('vespera://newtab');
-    const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth })); assert.ok(size.scroll <= size.width + 1);
+    const size = assertFiniteGeometry('small viewport', await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth }))); assert.ok(size.scroll <= size.width + 1);
     assert.equal(await page.locator('#wc-min').isVisible(), true); assert.equal(await page.locator('#btn-menu').isVisible(), true);
     for (const route of ['vespera://privacy', 'vespera://account']) {
       await go(route); await page.waitForTimeout(120);
-      const fit = await page.evaluate(() => { const el = document.querySelector('.page-scroll:not(.hidden)'); return el.scrollWidth <= el.clientWidth + 1; });
+      const fit = await page.evaluate(() => { const el = document.querySelector('.page-scroll:not(.hidden)'); return Boolean(el) && Number.isFinite(el.scrollWidth) && Number.isFinite(el.clientWidth) && el.scrollWidth <= el.clientWidth + 1; });
       assert.ok(fit, route + ' fits a small viewport');
     }
     await go('vespera://settings#privacy'); await page.waitForSelector('.settings-layout');
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'privacy', null, { timeout: 20000 });
-    const settingsFit = await page.evaluate(() => {
-      const page = document.querySelector('.page-scroll:not(.hidden)'), nav = document.querySelector('.settings-layout .settings-nav');
-      const active = nav.querySelector('a.active').getBoundingClientRect(), navBox = nav.getBoundingClientRect();
-      const privacy = document.querySelector('#privacy').getBoundingClientRect();
+    const settingsFit = assertFiniteGeometry('mobile settings', await page.evaluate(() => {
+      const page = document.querySelector('.page-scroll:not(.hidden)');
+      const layout = page?.querySelector('.settings-layout');
+      const nav = layout?.querySelector('.settings-nav');
+      const activeEl = nav?.querySelector('a.active');
+      const privacyEl = layout?.querySelector('.settings-content > section.section#privacy');
+      if (!page || !layout || !nav || !activeEl || !privacyEl) return { found: false };
+      const active = activeEl.getBoundingClientRect(), navBox = nav.getBoundingClientRect();
+      const privacy = privacyEl.getBoundingClientRect();
       return {
+        found: true,
+        pageScrollWidth: page.scrollWidth, pageClientWidth: page.clientWidth,
+        navScrollWidth: nav.scrollWidth, navClientWidth: nav.clientWidth,
+        activeLeft: active.left, activeRight: active.right,
+        navLeft: navBox.left, navRight: navBox.right, navBottom: navBox.bottom,
+        sectionTop: privacy.top,
         pageFits: page.scrollWidth <= page.clientWidth + 1,
         navScrolls: nav.scrollWidth > nav.clientWidth,
         navIsSingleRow: getComputedStyle(nav).flexWrap === 'nowrap',
         activeVisible: active.left >= navBox.left - 1 && active.right <= navBox.right + 1,
         sectionClearsNav: privacy.top >= navBox.bottom - 1,
       };
-    });
+    }));
+    assert.equal(settingsFit.found, true, 'mobile settings nav, active link and #privacy section exist in the real DOM');
     assert.ok(settingsFit.pageFits, 'full Settings page fits without document overflow on mobile');
     assert.ok(settingsFit.navScrolls && settingsFit.navIsSingleRow, 'section navigation stays on one horizontally scrollable row');
     assert.ok(settingsFit.activeVisible, 'the active section remains visible in the compact navigation');
