@@ -37,10 +37,12 @@ async function go(url) { await page.locator('#omni-input').fill(url); await page
 async function menu(act) { await page.locator('#btn-menu').click(); await page.locator(`[data-act="${act}"]`).click(); }
 try {
   await page.goto(base);
+  await page.waitForSelector('#tabstrip .tab', { state: 'visible', timeout: 15000 });
   // Start from a clean first-run state for the tour check, then suppress it for
   // the rest of the suite (it is a once-per-device dialog by design).
   await page.evaluate(() => { try { localStorage.removeItem('vespera.tourSeen'); } catch {} });
   await page.reload();
+  await page.waitForSelector('#tabstrip .tab', { state: 'visible', timeout: 15000 });
   await step('the product tour opens once, shows the search setup and never returns', async () => {
     const tour = page.locator('dialog.vespera-tour');
     await tour.waitFor({ state: 'visible' });
@@ -75,6 +77,14 @@ try {
     assert.match(transitions.button, /transform/);
     assert.match(transitions.icon, /transform/);
     await control.hover(); await page.waitForTimeout(280);
+    const effects = await page.evaluate(() => document.documentElement.dataset.effects);
+    if (effects === 'lite') {
+      // CI runners have few cores, so auto effects correctly selects lite:
+      // no lift there. Force full effects to prove the lift still exists.
+      assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none', 'lite effects disables hover lift');
+      await page.evaluate(() => { document.documentElement.dataset.effects = 'full'; });
+      await page.mouse.move(0, 0); await control.hover(); await page.waitForTimeout(280);
+    }
     assert.notEqual(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
@@ -100,8 +110,13 @@ try {
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'privacy');
     assert.match(await page.locator('#omni-input').inputValue(), /#privacy$/, 'the site privacy control opens its Settings section');
     await go('vespera://newtab'); await page.waitForSelector('.nt-hero');
-    await page.keyboard.press('Control+,'); await page.waitForSelector('.settings-layout');
-    assert.match(await page.locator('#omni-input').inputValue(), /^vespera:\/\/settings/);
+    await page.keyboard.press('Control+,'); await page.waitForSelector('dialog.settings-popup .settings-layout');
+    assert.match(await page.locator('#omni-input').inputValue(), /^vespera:\/\/newtab/, 'Ctrl+, opens the settings popup over the current page');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.settings-popup'));
+    await page.locator('#btn-settings').click(); await page.waitForSelector('dialog.settings-popup');
+    await page.locator('[data-settings-close]').click();
+    await page.waitForFunction(() => !document.querySelector('dialog.settings-popup'));
     await go('vespera://newtab'); await page.waitForSelector('.nt-hero');
     await page.locator('.nt-hero h1').click({ button: 'right' }); assert.equal(await page.locator('.context-menu').count(), 1);
     assert.match(await page.locator('.context-menu').textContent(), /Customize home/); await page.keyboard.press('Escape');
@@ -164,7 +179,7 @@ try {
     const secondHeader = page.locator('.tab-group-header').nth(1);
     const secondGroupId = await secondHeader.getAttribute('data-group-header');
     const targetBox = await secondHeader.boundingBox();
-    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
+    await page.locator(`#tabstrip [data-group-header="${groupId}"]`).dragTo(secondHeader, { sourcePosition: { x: 4, y: targetBox.height / 2 }, targetPosition: { x: targetBox.width - 2, y: targetBox.height / 2 } });
     assert.deepEqual(await page.locator('.tab-group-header').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [secondGroupId, groupId]);
 
     await go('vespera://settings#tabs');
@@ -187,7 +202,7 @@ try {
     await page.locator(`#vtabs-list [data-group-toggle="${groupId}"]`).click();
     const verticalTarget = page.locator(`#vtabs-list [data-group-header="${groupId}"]`);
     const verticalBox = await verticalTarget.boundingBox();
-    await page.locator(`#vtabs-list [data-group-header="${secondGroupId}"]`).dragTo(verticalTarget, { targetPosition: { x: verticalBox.width / 2, y: verticalBox.height - 2 } });
+    await page.locator(`#vtabs-list [data-group-header="${secondGroupId}"]`).dragTo(verticalTarget, { sourcePosition: { x: 4, y: verticalBox.height / 2 }, targetPosition: { x: verticalBox.width / 2, y: verticalBox.height - 2 } });
     assert.deepEqual(await page.locator('#vtabs-list [data-group-header]').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [groupId, secondGroupId]);
     await go('vespera://settings#tabs');
     await page.locator('.settings-layout .settings-content [data-segment="tabLayout"] [data-v="horizontal"]').click();
@@ -248,10 +263,10 @@ try {
     await page.locator('#btn-menu').click(); assert.equal(await page.locator('.browser-menu').count(), 0);
     await menu('settings'); assert.equal(await page.locator('.settings-layout').count(), 1);
     assert.equal(await page.locator('.settings-layer').count(), 0);
-    assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /Appearance/);
+    assert.match(await page.locator('.settings-layout .settings-nav a.active').textContent(), /You & sync/);
     assert.equal(await page.locator('.settings-layout .settings-nav a').count(), 10);
     const navBox = await page.locator('.settings-layout .settings-nav').boundingBox();
-    assert.ok(navBox.height < 450, 'section navigation hugs its links instead of filling an oversized empty box');
+    assert.ok(navBox.height < 560, 'section navigation (search + 10 links) hugs its links instead of filling an oversized empty box');
     await page.locator('.settings-layout .settings-nav [data-section="browser"]').click();
     await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'browser');
     assert.equal(await page.locator('#set-default-browser').count(), 0, 'a website cannot become the default browser, so no disabled button pretends it can');
@@ -259,7 +274,7 @@ try {
     assert.match(await page.locator('#download-desktop').getAttribute('href'), /github\.com\/Makerxm800\/Vespera\/releases\/latest/);
     assert.match(await page.locator('.default-browser-row').textContent(), /installed desktop app/i);
     assert.doesNotMatch(await page.locator('.default-browser-row').textContent(), /now your default/i);
-    assert.equal(await page.locator('#replay-tour').count(), 1, 'the tour can be replayed from Settings');
+    assert.equal(await page.locator('#replay-tour-2').count(), 1, 'the tour can be replayed from Settings');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
@@ -428,7 +443,8 @@ try {
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForSelector('.tab-hovercard');
     assert.match(await page.locator('.tab-hovercard').textContent(), /Fixture Home/);
     assert.ok(await page.locator('.tab-hovercard [data-hover-preview]').count(), 'thumbnail previews are enabled by default');
-    assert.match(await page.locator('.tab-hovercard').textContent(), /Page snapshots are available in the desktop app/);
+    assert.ok(await page.locator('.tab-hovercard .tab-hovercard-favicon img, .tab-hovercard .tab-hovercard-favicon .favicon-letter').count(), 'hover card shows the site favicon or letter avatar');
+    assert.doesNotMatch(await page.locator('.tab-hovercard').textContent(), /GB app process|Loading/, 'no scary memory text or stuck Loading on the hover card');
     await page.mouse.move(700, 400);
     await page.locator('#tabstrip .tab.active').click({ button: 'right' });
     await page.locator('.tab-actions-menu [data-action="mute"]').click();
@@ -478,8 +494,8 @@ try {
     await settings.locator('[data-setting-select="tabBehavior.tabHoverMode"]').selectOption('preview');
     await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForSelector('.tab-hovercard.has-preview');
-    assert.match(await page.locator('.tab-hovercard').textContent(), /Page snapshots are available in the desktop app/);
-    assert.match(await page.locator('.tab-hovercard').textContent(), /(browser JS heap|memory unavailable in this browser)/i);
+    assert.ok(await page.locator('.tab-hovercard [data-hover-preview]').count(), 'preview area renders in preview mode');
+    assert.doesNotMatch(await page.locator('.tab-hovercard').textContent(), /GB app process/, 'no scary memory text on the hover card');
     await page.mouse.move(700, 400);
 
     await go('vespera://settings#tabs');
@@ -638,12 +654,13 @@ try {
     await go('vespera://updates'); await page.waitForSelector('.updates-page');
     assert.ok(await page.locator('#update-check').count(), 'the updates page has a check-for-updates button');
     assert.equal(await page.locator('#update-check').isDisabled(), true, 'the web preview cannot install desktop builds');
-    await go('vespera://settings#updates'); await page.waitForSelector('#settings-check-update');
+    await go('vespera://settings#about'); await page.waitForSelector('#settings-check-update');
     assert.equal(await page.locator('#settings-check-update').isDisabled(), true, 'settings exposes the same update button');
   });
   await step('tab controls live in Settings, the menu offers updates and right-click inspect', async () => {
     await page.locator('#btn-menu').click();
-    assert.equal(await page.locator('.browser-menu [data-pref]').count(), 0, 'tab toggles are no longer menu switches');
+    assert.ok(await page.locator('.browser-menu [data-menu-toggle]').count() >= 4, 'menu toggles are proper switches (vertical tabs, sidebar, bookmarks bar, focus mode)');
+    assert.equal(await page.locator('.browser-menu [data-menu-toggle="bookbar"]').getAttribute('aria-checked') !== null, true, 'bookmarks bar toggle exposes its state');
     assert.match(await page.locator('.browser-menu').textContent(), /Check for updates/);
     assert.match(await page.locator('.browser-menu').textContent(), /Tab settings/);
     await page.keyboard.press('Escape');
@@ -701,6 +718,11 @@ try {
   });
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log(`\n${passed} browser UI checks passed; no uncaught errors.`);
+} catch (err) {
+  console.error(`\nUI checks failed after ${passed} passed step(s): ${err.message}`);
+  if (errors.length) console.error('Page errors:', errors.join(' | '));
+  try { await page.screenshot({ path: 'ui-failure.png', fullPage: true }); console.error('Failure screenshot: ui-failure.png'); } catch {}
+  throw err;
 } finally {
   await browser.close();
   service.server.closeAllConnections?.(); await new Promise((resolve) => service.server.close(resolve));
