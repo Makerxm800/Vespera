@@ -35,7 +35,7 @@ export function renderReader(container, ctx) {
 export function renderSearch(container, ctx) {
   const rawQuery = new URL(ctx.getActiveTab().url, 'http://vespera.internal').searchParams.get('q') || '';
   const query = safePreviewQuery(rawQuery);
-  const fullWeb = buildSearchUrl(query, state.settings.searchEngine);
+  const fullWeb = buildSearchUrl(query, state.settings.searchEngine, state.settings.customSearchEngines);
   container.innerHTML = `<div class="page search-page"><span class="eyebrow">HOSTED WEB PREVIEW</span><h1 class="page-title">Explore something new.</h1><p class="page-sub">This live preview searches public GitHub repositories. For general web results, use the full-web link below.</p>
     <form class="row" id="preview-search-form"><input class="input grow" id="preview-search-input" maxlength="${MAX_PREVIEW_SEARCH_LENGTH}" value="${escapeHtml(query)}" placeholder="Search projects, tools, and ideas…" aria-label="Search GitHub repositories"><button class="btn btn-primary" type="submit">${icon('search')} Search</button></form>
     <div class="row" style="margin:16px 0;flex-wrap:wrap"><span class="chip chip-accent">GitHub repositories</span><span class="grow"></span><a class="text-btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Search the full web ↗</a></div><div id="preview-results"><div class="empty">Enter a topic to start exploring.</div></div></div>`;
@@ -94,7 +94,7 @@ export function renderSearch(container, ctx) {
 export function renderWebSearch(container, ctx) {
   const rawQuery = new URL(ctx.getActiveTab().url, 'http://vespera.internal').searchParams.get('q') || '';
   const query = safePreviewQuery(rawQuery);
-  const fullWeb = buildSearchUrl(query, state.settings.searchEngine);
+  const fullWeb = buildSearchUrl(query, state.settings.searchEngine, state.settings.customSearchEngines);
   container.innerHTML = `<div class="page search-page web-search-page"><span class="eyebrow">WEB RESULTS</span><h1 class="page-title">${query ? `Results for “${escapeHtml(query)}”` : 'Search the web.'}</h1><p class="page-sub">Vespera fetches these results from Bing's public feed and renders them itself, without running the search page's scripts or trackers. Your chosen search engine still decides the full-web link.</p>
     <form class="row" id="web-search-form"><input class="input grow" id="web-search-input" maxlength="${MAX_PREVIEW_SEARCH_LENGTH}" value="${escapeHtml(query)}" placeholder="Search the web…" aria-label="Search the web"><button class="btn btn-primary" type="submit">${icon('search')} Search</button></form>
     <div class="row" style="margin:16px 0;flex-wrap:wrap"><span class="chip chip-accent">Web results · Bing feed</span><span class="grow"></span><a class="text-btn" href="${escapeHtml(fullWeb)}" target="_blank" rel="noopener noreferrer">Open this search in your browser ↗</a></div><div id="web-results"><div class="empty">Enter a topic to start searching.</div></div></div>`;

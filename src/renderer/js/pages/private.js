@@ -7,9 +7,9 @@ export function renderPrivate(container, ctx) {
     <div class="private-page">
       <div class="private-hero">
         <div class="private-mark">${icon('eyeOff')}</div>
-        <span class="eyebrow">${platform.isElectron ? 'VESPERA PRIVATE WINDOW' : 'TEMPORARY PREVIEW SESSION'}</span>
-        <h1>${platform.isElectron ? "You're browsing privately" : "You're in a temporary session"}</h1>
-        <p>${platform.isElectron ? "Vespera won't save your browsing history or synced activity. Private cookies and site data are cleared after the last private window closes." : "Vespera won't restore these tabs, save browsing history or settings, or sync activity. This is not your browser's own private window; your browser may still record this preview tab."}</p>
+        <span class="eyebrow">${platform.isDesktop ? 'VESPERA PRIVATE WINDOW' : 'TEMPORARY PREVIEW SESSION'}</span>
+        <h1>${platform.isDesktop ? "You're browsing privately" : "You're in a temporary session"}</h1>
+        <p>${platform.isDesktop ? "Vespera won't save your browsing history or synced activity. Private cookies and site data are cleared after the last private window closes." : "Vespera won't restore these tabs, save browsing history or settings, or sync activity. This is not your browser's own private window; your browser may still record this preview tab."}</p>
         <button class="btn btn-primary" id="private-new-tab">${icon('plus')} Open a private tab</button>
       </div>
       <div class="private-info-grid">

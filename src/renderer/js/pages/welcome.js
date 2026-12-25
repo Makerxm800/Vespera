@@ -14,7 +14,7 @@ function starfield(n = 26) {
 }
 
 export function renderWelcome(container, ctx) {
-  const initialVersion = String((typeof ctx?.version === 'function' && ctx.version()) || '1.0.0').replace(/[^0-9A-Za-z.+-]/g, '') || '1.0.0';
+  const initialVersion = String((typeof ctx?.version === 'function' && ctx.version()) || '1.1.0').replace(/[^0-9A-Za-z.+-]/g, '') || '1.1.0';
   container.innerHTML = `
     <div class="page">
       <div class="welcome-hero">
@@ -22,7 +22,7 @@ export function renderWelcome(container, ctx) {
         <div class="hero-kicker">${icon('sparkle')} A calmer corner of the internet</div>
         <h1>Welcome to <span class="grad">Vespera.</span><br>The web, on your terms.</h1>
         <p class="hero-sub">
-          Vespera is a free, open-source desktop browser built on Chromium: no usage telemetry,
+          Vespera is a free, open-source desktop browser built on Tauri with your system webview: no usage telemetry,
           built-in tracker and ad blocking, tracking-link cleanup, and a calm interface that stays out of your way.
         </p>
         <div class="hero-actions">
