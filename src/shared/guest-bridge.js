@@ -110,6 +110,7 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
         else if(key==='h'&&!shift)action='history';
         else if(key==='j'&&!shift)action='downloads';
         else if(key==='k')action='palette';
+        else if(!shift&&(key===','||event.code==='Comma'))action='settings';
         else if(/^[1-9]$/.test(key))action='tab-'+key;
         else if(key==='='||key==='+')action='zoom-in';
         else if(key==='-')action='zoom-out';
