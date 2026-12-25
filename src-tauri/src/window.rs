@@ -54,8 +54,8 @@ pub fn incognito(app: &AppHandle, base_url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Open the developer tools for the page (Tauri webviews expose devtools for
-/// the window; in proxy mode every tab's page runs in that webview).
+/// Open the developer tools for the page (Tauri browser views expose devtools for
+/// the window; every tab's page runs in its own browser view).
 pub fn inspect_tab(app: &AppHandle) -> Result<(), String> {
     let win = main_window(app).ok_or_else(|| "That tab has no web page to inspect.".to_string())?;
     win.open_devtools();

@@ -1,8 +1,8 @@
 //! Extension runtime for the Tauri build.
 //!
-//! Tauri's system webview has no Chromium extension host, so Vespera runs
+//! Tauri's browser view has no Chromium extension host, so Vespera runs
 //! extensions itself. Pages are already rendered through Vespera's local
-//! proxy, which lets the proxy inject an extension's *content scripts* and
+//! browser view, which lets Vespera inject an extension's *content scripts* and
 //! *content-script CSS* into every page whose URL matches the extension's
 //! `content_scripts[].matches`, together with a small `chrome.*` shim
 //! (`runtime`, `storage`, `i18n`, `extension`).
@@ -48,7 +48,7 @@ pub struct Extension {
     pub scripts: Vec<ContentScript>,
 }
 
-/// What the proxy needs to inject for an enabled extension.
+/// What the browser view needs to inject for an enabled extension.
 #[derive(Clone, Debug)]
 pub struct Injection {
     pub ext_id: String,
@@ -120,7 +120,7 @@ impl ExtensionRegistry {
             .collect()
     }
 
-    /// The injections the proxy applies to pages (enabled extensions only).
+    /// The injections applied to pages (enabled extensions only).
     pub fn injections(&self, disabled_ids: &[String]) -> Vec<Injection> {
         let mut out = Vec::new();
         for ext in &self.items {

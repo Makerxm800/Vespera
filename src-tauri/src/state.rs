@@ -3,7 +3,7 @@
 use crate::downloads::DownloadManager;
 use crate::extensions::ExtensionRegistry;
 use crate::prefs::Prefs;
-use crate::proxy::ProxyEngine;
+use crate::reader::ReaderEngine;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -16,10 +16,10 @@ pub struct AppState {
     pub log_path: PathBuf,
     pub downloads: Arc<Mutex<DownloadManager>>,
     pub extensions: Arc<Mutex<ExtensionRegistry>>,
-    pub proxy: Arc<ProxyEngine>,
+    pub reader: Arc<ReaderEngine>,
     /// Origin the local server is reachable at (e.g. http://127.0.0.1:4600).
     pub server_origin: Mutex<String>,
-    /// Rules snapshot served at /api/filters so shield counts match the proxy.
+    /// Rules snapshot served at /api/filters for Shields counts.
     pub rules_snapshot: Value,
     /// Link the app was launched with (default-browser cold start), taken once by the UI.
     pub launch_url: Mutex<Option<String>>,

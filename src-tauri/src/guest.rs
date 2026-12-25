@@ -1,5 +1,5 @@
-//! Guest tab webviews — real system webview per tab (Tauri unstable
-//! multiwebview), persistent profile so site sign-in stays saved.
+//! Guest tabs — a real native browser view per tab (Tauri unstable
+//! multi-browser-view), persistent profile so site sign-in stays saved.
 //! Normal mode shares one data_directory profile (cookies/localStorage
 //! persist across restarts); private mode is incognito/ephemeral.
 use serde_json::{json, Value};
@@ -8,7 +8,7 @@ use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 
 pub fn clean_user_agent() -> String {
     // No Electron/Vespera token: embedded-browser tokens are what make
-    // Google and others refuse sign-in. Platform-matched system webview UA.
+    // Google and others refuse sign-in. Platform-matched browser view UA.
     #[cfg(target_os = "windows")]
     return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".into();
     #[cfg(target_os = "macos")]
@@ -102,6 +102,6 @@ pub fn reload(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w
 pub fn stop(app:&AppHandle,id:&str)->Value{ eval(app,id,"window.stop()") }
 pub fn eval(app:&AppHandle,id:&str,script:&str)->Value{ match wv(app,id){Some(w)=>match w.eval(script){Ok(())=>json!({"ok":true}),Err(e)=>json!({"ok":false,"message":e.to_string()})},None=>json!({"ok":false})} }
 pub fn zoom(app:&AppHandle,id:&str,factor:f64)->Value{ match wv(app,id){Some(w)=>{let _=w.set_zoom(factor);json!({"ok":true})},None=>json!({"ok":false})} }
-pub fn clear_data(app:&AppHandle)->Value{ // Best-effort: clear browsing data on main webview (Tauri 2.9+ API guarded by compile)
+pub fn clear_data(app:&AppHandle)->Value{ // Best-effort: clear browsing data on the main browser view (Tauri 2.9+ API guarded by compile)
     let _=app; json!({"ok":false,"message":"Clear site data per-site from Shields; full profile clear needs app restart."}) }
 #[cfg(test)] mod tests{ use super::*; #[test] fn auth_hosts(){ assert!(is_auth_host("accounts.google.com")); assert!(!is_auth_host("tracker.example")); assert!(!clean_user_agent().contains("Electron")); } }

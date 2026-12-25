@@ -11,7 +11,7 @@ pub mod filters;
 pub mod logs;
 pub mod permissions;
 pub mod prefs;
-pub mod proxy;
+pub mod reader;
 pub mod server;
 pub mod state;
 pub mod update;
@@ -79,18 +79,7 @@ pub fn run() {
 
             let prefs_path = data_dir.join("preferences.json");
             let prefs = Prefs::load(&prefs_path);
-            let disabled_ids: Vec<String> = prefs
-                .data
-                .get("disabledExtensionIds")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
             let registry = extensions::ExtensionRegistry::load(data_dir.join("extensions"));
-            let injections = registry.injections(&disabled_ids);
             let extensions_state = std::sync::Arc::new(std::sync::Mutex::new(registry));
 
             let logs_dir = data_dir.join("logs");
@@ -107,15 +96,14 @@ pub fn run() {
             let downloads_manager = downloads::DownloadManager::new(&data_dir, &downloads_dir, app_handle.clone());
             downloads::register_manager(std::sync::Arc::clone(&downloads_manager));
 
-            let proxy = std::sync::Arc::new(proxy::ProxyEngine::new());
-            proxy.set_injections(injections);
-            let rules_snapshot = proxy.rules_snapshot();
+            let reader = std::sync::Arc::new(reader::ReaderEngine::new());
+            let rules_snapshot = reader.rules_snapshot();
 
             // Accounts + sync store (JSON file in the app data dir).
             let accounts = std::sync::Arc::new(accounts::Accounts::open(&data_dir));
 
             let server_handle = server::start(
-                std::sync::Arc::clone(&proxy),
+                std::sync::Arc::clone(&reader),
                 std::sync::Arc::clone(&extensions_state),
                 rules_snapshot.clone(),
                 env!("CARGO_PKG_VERSION").to_string(),
@@ -131,7 +119,7 @@ pub fn run() {
                 log_path,
                 downloads: downloads_manager,
                 extensions: std::sync::Arc::clone(&extensions_state),
-                proxy,
+                reader,
                 server_origin: std::sync::Mutex::new(server_handle.origin.clone()),
                 rules_snapshot,
                 launch_url: std::sync::Mutex::new(launch_url_from_args(&std::env::args().collect::<Vec<_>>())),
@@ -487,11 +475,10 @@ fn store_disabled_ids(state: &AppState, ids: &[String]) {
     let _ = guard.persist();
 }
 
-/// Push the current extension set to the page injector and tell the UI.
+/// Tell the UI about the current extension set.
 fn sync_extensions(app: &AppHandle, state: &AppState) -> Vec<Value> {
     let disabled = disabled_ids(state);
     let registry = state.extensions.lock().unwrap();
-    state.proxy.set_injections(registry.injections(&disabled));
     let list = registry.list(&disabled);
     drop(registry);
     let _ = app.emit("browser:extensions-changed", &list);

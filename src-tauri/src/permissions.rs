@@ -1,6 +1,6 @@
 //! Site permission rules — Rust port of src/shared/permissions.js.
 //!
-//! Pure functions so the policy is unit-testable without any webview.
+//! Pure functions so the policy is unit-testable without any browser view.
 
 use serde_json::{json, Map, Value};
 
