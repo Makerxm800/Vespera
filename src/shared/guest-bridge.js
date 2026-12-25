@@ -12,7 +12,8 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
   const config = JSON.stringify({ url: pageUrl, error, extra, parentOrigin }).replace(/</g, '\\u003c');
   return `<script data-vespera-bridge>(()=>{
     const cfg=${config};
-    const report=()=>parent.postMessage({type:'vespera:page',title:document.title||new URL(cfg.url).hostname,url:cfg.url,error:cfg.error},'*');
+    let lastReported='';
+    const report=()=>{const title=document.title||new URL(cfg.url).hostname;const key=title+'|'+cfg.url;if(key===lastReported)return;lastReported=key;parent.postMessage({type:'vespera:page',title,url:cfg.url,error:cfg.error},'*')};
     let canvasLibraryPromise=null,previewBusy=false;
     const loadCanvasLibrary=()=>{
       if(typeof window.html2canvas==='function')return Promise.resolve(window.html2canvas);
@@ -74,7 +75,8 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
     };
     window.addEventListener('message',event=>{
       if(event.source!==parent||!event.data)return;
-      if(event.data.type==='vespera:capture-preview'){
+      if(event.data.type==='vespera:report'){lastReported='';report();}
+      else if(event.data.type==='vespera:capture-preview'){
         const id=typeof event.data.id==='string'&&event.data.id.length<=100?event.data.id:'';
         if(id)void capturePreview(id);
       }else if(event.data.type==='vespera:find')findInPage(event.data);
@@ -123,6 +125,12 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
     };
     document.addEventListener('keydown',routeShortcut,true);
     report();document.addEventListener('DOMContentLoaded',report);
+    window.addEventListener('load',report);window.addEventListener('pageshow',report);
+    // Title may be set late (SPA) or this script may run before <title> is
+    // parsed; watch it and re-report on change, plus a short retry burst so
+    // a single lost message never leaves the tab title stale.
+    try{const titleEl=document.querySelector('title');if(titleEl)new MutationObserver(report).observe(titleEl,{childList:true,characterData:true,subtree:true});}catch{}
+    [100,400,1000,2500].forEach(ms=>setTimeout(report,ms));
     const original=(v)=>{try{const parsed=new URL(v,cfg.url);if(parsed.origin===location.origin&&parsed.pathname==='/proxy'){const target=parsed.searchParams.get('url');return target&&/^https?:/.test(target)?target:null}const u=parsed;return /^https?:$/.test(u.protocol)?u.href:null}catch{return null}};
     const proxify=(v)=>{const u=original(v);return u?location.origin+'/proxy?url='+encodeURIComponent(u)+cfg.extra+'&vt=xmlhttprequest&doc='+encodeURIComponent(cfg.url):v};
     document.addEventListener('click',e=>{
