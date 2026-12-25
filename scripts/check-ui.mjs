@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
-const types = { '.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.woff2':'font/woff2' };
+const types = { '.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.jsx':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.woff2':'font/woff2' };
 const server = http.createServer((req,res)=>{ const url=decodeURIComponent(new URL(req.url,'http://x').pathname); const file=path.join(root,url==='/'?'renderer/index.html':url); if(!file.startsWith(root)||!fs.existsSync(file)||fs.statSync(file).isDirectory()){res.writeHead(404);return res.end('not found');} res.writeHead(200,{'content-type':types[path.extname(file)]||'application/octet-stream'}); fs.createReadStream(file).pipe(res); });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base=`http://127.0.0.1:${server.address().port}/renderer/index.html`;
@@ -19,7 +19,7 @@ async function step(name,fn){ try{await fn();passed++;console.log('✓ '+name);}
 const go=async(url)=>{await page.locator('#omni-input').fill(url);await page.locator('#omni-input').press('Enter');};
 try{
  await page.goto(base);
- await page.waitForSelector('#tabstrip .tab',{state:'visible',timeout:15000});
+ try{await page.waitForSelector('#tabstrip .tab',{state:'visible',timeout:15000});}catch(e){console.error('boot errors:',errors.join(' | '));throw e;}
  await page.evaluate(()=>{try{localStorage.setItem('vespera.tourSeen','1');}catch{}});
  await page.reload();
  await page.waitForSelector('#tabstrip .tab',{state:'visible',timeout:15000});
