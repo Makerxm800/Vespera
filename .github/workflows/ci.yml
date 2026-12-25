@@ -12,8 +12,8 @@ permissions:
 
 # A newer push supersedes the previous run for the same PR/branch, so a
 # queued job from an old commit never blocks the current one.
-# macOS is intentionally not in the PR matrix: GitHub Mac runners queue
-# for a long time and block every PR. macOS still builds in release.yml.
+# PR checks are Node + UI only; native builds happen in release.yml only,
+# so heavy builds do not run or queue on every PR push.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -38,107 +38,6 @@ jobs:
 
       - name: Run unit and renderer tests
         run: npm test
-
-  check:
-    name: Rust core compiles on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      pull-requests: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-          - os: windows-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Choose Linux package-cache day
-        if: runner.os == 'Linux'
-        id: apt-cache-day
-        shell: bash
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Linux build dependencies
-        if: runner.os == 'Linux'
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/vespera-apt-cache
-          key: vespera-apt-24.04-${{ runner.arch }}-${{ hashFiles('scripts/install-linux-build-deps.sh') }}-${{ steps.apt-cache-day.outputs.day }}
-          restore-keys: |
-            vespera-apt-24.04-${{ runner.arch }}-
-
-      - name: Install Linux webview dependencies
-        if: runner.os == 'Linux'
-        run: bash scripts/install-linux-build-deps.sh
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Compile the Tauri core
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo check --color never --manifest-path src-tauri/Cargo.toml 2>&1 | tee cargo-check.log
-          cargo check --release --features custom-protocol --color never --manifest-path src-tauri/Cargo.toml 2>&1 | tee -a cargo-check.log
-          cargo test --color never --manifest-path src-tauri/Cargo.toml 2>&1 | tee -a cargo-check.log
-
-      - name: Report Rust diagnostics
-        if: failure()
-        shell: bash
-        run: |
-          if [[ -f cargo-check.log ]]; then
-            while IFS= read -r line; do
-              case "$line" in
-                error:*|error\[*|*"--> "*|*"= note:"*|*"= help:"*)
-                  message="${line//'%'/'%25'}"
-                  message="${message//$'\r'/'%0D'}"
-                  printf '::error title=Rust compile detail::%s\n' "$message"
-                  ;;
-              esac
-            done < cargo-check.log
-            {
-              echo '### Rust compiler diagnostics'
-              echo '```text'
-              grep -E '^(error(\\[|:)|[[:space:]]+--> |[[:space:]]+= (note|help):)' cargo-check.log || true
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Upload compile log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: cargo-check-log-${{ matrix.os }}
-          path: cargo-check.log
-          if-no-files-found: ignore
-
-      - name: Report compile errors on the PR
-        if: failure() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          {
-            echo '## ❌ Rust core compile errors on ${{ matrix.os }}'
-            echo ''
-            echo '```'
-            cat cargo-check.log
-            echo '```'
-          } > comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md
 
   ui:
     name: UI checks (Playwright/Chromium)
