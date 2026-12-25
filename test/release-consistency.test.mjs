@@ -89,7 +89,7 @@ test('icon files exist at every required size and format', () => {
   }
 });
 
-test('workflows: no auto release notes, no @-mentions, macOS pinned in release only, tag checked', () => {
+test('workflows: no auto release notes, no @-mentions, native builds in release only, tag checked', () => {
   for (const rel of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
     const yml = read(rel);
     assert.doesNotMatch(yml, /generate_release_notes:\s*true/, `${rel} must not auto-generate notes`);
@@ -103,10 +103,11 @@ test('workflows: no auto release notes, no @-mentions, macOS pinned in release o
   assert.match(release, /TAG.*!=.*v\$APP_VERSION|does not match package version/,
     'release refuses a tag that does not match package.json');
   assert.match(release, /macos-15/, 'release pins macos-15');
+  assert.match(release, /rust-toolchain|cargo/, 'release builds the Rust core');
   const ci = read('.github/workflows/ci.yml');
-  assert.doesNotMatch(ci, /macos-\d|runs-on:[^\n]*macos/, 'CI has no macOS job — Mac runners queue and block PRs; macOS builds in release');
-  assert.match(ci, /cargo (check|test)/, 'CI compiles/tests the Rust core');
+  assert.doesNotMatch(ci, /macos|cargo|rust/i, 'CI has no Rust/macOS job — PR checks are Node + UI only; native builds in release');
   assert.match(ci, /npm test/, 'CI runs the Node tests');
+  assert.match(ci, /test:ui/, 'CI runs the UI checks');
 });
 
 test('origin matching is exact: scheme, host and port all matter (saved-login scoping)', () => {
