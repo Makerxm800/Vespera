@@ -7,10 +7,6 @@
   <title>Vespera</title>
   <meta name="theme-color" content="#0a0e1c">
   <meta name="application-name" content="Vespera">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Vespera">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="assets/icon-256.png">
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="styles/base.css">
   <link rel="stylesheet" href="styles/chrome.css">
@@ -89,12 +85,6 @@
         <div class="rail" id="rail"></div>
       </nav>
       <div class="content-col">
-        <div class="preview-banner" id="preview-banner">
-          <span class="preview-dot"></span><span id="preview-label">Pages load in Vespera's privacy sandbox · Some sites may limit embedded pages</span>
-          <button class="text-btn" id="preview-details">Details</button>
-          <a class="text-btn hidden" id="open-original" href="#" target="_blank" rel="noopener noreferrer">Open original ↗</a>
-          <button class="icon-btn soft-close" id="dismiss-preview" title="Dismiss preview notice" aria-label="Dismiss preview notice"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-        </div>
         <!-- Shown on Chrome Web Store pages: Google blocks "Add to Chrome" outside Chrome. -->
         <div class="store-banner hidden" id="store-banner">
           <span class="store-banner-icon"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v3a2 2 0 01-2 2H4v4h3a2 2 0 012 2v3h4v-3a2 2 0 012-2h3V8h-3a2 2 0 01-2-2V3z"/><path d="M9 21h6v-3a2 2 0 012-2h3"/></svg></span>
@@ -116,8 +106,6 @@
       </div>
     </div>
   </div>
-
-  <div class="web-window-dock hidden" id="web-window-dock"><span class="dock-star">✦</span><div><b>Vespera</b><div class="small muted" id="dock-description">Your tabs are still here.</div></div><button class="btn btn-primary" id="web-restore">Restore</button></div>
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
   <script src="js/tauri-bridge.js"></script>
