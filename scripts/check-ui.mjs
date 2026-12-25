@@ -375,6 +375,30 @@ try {
     await page.waitForSelector('.wallpaper-empty');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vespera.settings')).wallpaper.id), 'twilight', 'removing the legacy image falls back safely');
   });
+  await step('omnibox suggestions come from local history/bookmarks with no network wait', async () => {
+    await page.evaluate(() => {
+      localStorage.setItem('vespera.history', JSON.stringify({ items: [{ title: 'Vespera Fixture History', url: 'https://example.com/vespera-fixture', visitedAt: Date.now() }] }));
+      localStorage.setItem('vespera.bookmarks', JSON.stringify({ items: [{ title: 'Vespera Fixture Bookmark', url: 'https://example.org/vespera-fixture', addedAt: Date.now() }] }));
+    });
+    await page.reload(); await page.waitForSelector('#tabstrip .tab', { state: 'visible', timeout: 15000 });
+    await go('vespera://newtab'); await page.waitForSelector('.nt-hero');
+    const omni = page.locator('#omni-input');
+    await omni.click(); await omni.fill('vespera fixture');
+    await page.waitForFunction(() => {
+      const box = document.querySelector('#suggestions');
+      return box && !box.classList.contains('hidden') && box.querySelectorAll('.suggestion').length >= 3
+        && box.textContent.includes('Vespera Fixture History') && box.textContent.includes('Vespera Fixture Bookmark');
+    }, null, { timeout: 10000 });
+    assert.equal(await omni.getAttribute('aria-expanded'), 'true');
+    await omni.press('ArrowDown');
+    assert.equal(await page.locator('#suggestions .suggestion.selected').count(), 1, 'arrow keys select a suggestion');
+    await omni.press('Escape');
+    await page.waitForFunction(() => document.querySelector('#suggestions')?.classList.contains('hidden'));
+    // Leave no seeded rows behind for later history/bookmark counts.
+    await page.evaluate(() => { localStorage.removeItem('vespera.history'); localStorage.removeItem('vespera.bookmarks'); });
+    await page.reload(); await page.waitForSelector('#tabstrip .tab', { state: 'visible', timeout: 15000 });
+    await go('vespera://newtab'); await page.waitForSelector('.nt-hero');
+  });
   await step('vertical tabs retain a working omnibox; all four built-in tools render', async () => {
     await go('vespera://settings'); await page.locator('[data-segment="tabLayout"] [data-v="vertical"]').click();
     assert.equal(await page.locator('#omni-input').count(), 1); assert.equal(await page.locator('#toolbar').isVisible(), true);
@@ -596,17 +620,18 @@ try {
     await page.locator('#reader-back').click(); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Extensions');
   });
   await step('restricted preview search has honest GitHub results and a full-web link', async () => {
-    await page.route('**/proxy?**api.github.com**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify( { total_count: 1, items: [{ full_name: 'example/vespera', name: 'vespera', html_url: 'https://github.com/example/vespera', description: 'A test project', stargazers_count: 12, language: 'JavaScript', updated_at: '2026-11-07T00:00:00Z' }] }) }));
-    await go('vespera://search?q=vespera'); await page.waitForSelector('.search-result'); assert.match(await page.locator('.search-result').textContent(), /A test project/);
+    await page.route(/\/proxy\?.*api\.github\.com/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify( { total_count: 1, items: [{ full_name: 'example/vespera', name: 'vespera', html_url: 'https://github.com/example/vespera', description: 'A test project', stargazers_count: 12, language: 'JavaScript', updated_at: '2026-11-07T00:00:00Z' }] }) }));
+    await go('vespera://search?q=vespera'); await page.waitForSelector('.search-result', { timeout: 20000 }); assert.match(await page.locator('.search-result').textContent(), /A test project/);
     assert.match(await page.locator('.search-page').textContent(), /public GitHub repositories/);
   });
   await step('web search renders real result cards from the privacy proxy', async () => {
     const feed = '<?xml version="1.0"?><rss version="2.0"><channel><title>Bing</title><item><title>Vespera browser review</title><link>https://example.com/vespera-review</link><description>A thoughtful look at the Vespera browser.</description></item><item><title>Privacy browsers compared</title><link>https://example.org/privacy-browsers</link><description>How modern privacy browsers stack up.</description></item></channel></rss>';
-    await page.route('**/proxy?**bing.com**', (route) => route.fulfill({ contentType: 'text/xml', body: feed }));
-    await go('vespera://websearch?q=vespera'); await page.waitForSelector('.search-result');
+    await page.route(/\/proxy\?.*bing\.com/, (route) => route.fulfill({ contentType: 'text/xml', body: feed }));
+    await go('vespera://websearch?q=vespera'); await page.waitForSelector('.search-result', { timeout: 20000 });
     assert.equal(await page.locator('.search-result').count(), 2);
     assert.match(await page.locator('.search-result').first().textContent(), /Vespera browser review/);
     assert.match(await page.locator('.web-search-page').textContent(), /without running the search page's scripts/);
+    await page.unroute(/\/proxy\?.*bing\.com/); await page.unroute(/\/proxy\?.*api\.github\.com/);
   });
   await step('personal account registers, persists, syncs and signs in/out', async () => {
     await go('vespera://account'); await page.waitForSelector('.auth-card');
@@ -621,7 +646,7 @@ try {
     assert.match(await page.locator('.profile-name').textContent(), /Preview Tester/);
     assert.ok(await page.evaluate(() => localStorage.getItem('vespera.token')));
     await page.waitForTimeout(250); await page.reload(); await page.waitForSelector('#p-sync-now');
-    await page.locator('#p-sync-now').click(); await page.waitForFunction(() => document.querySelector('#p-sync-status')?.textContent === 'Synced');
+    await page.locator('#p-sync-now').click(); await page.waitForFunction(() => document.querySelector('#p-sync-status')?.textContent === 'Synced', null, { timeout: 20000 });
     await page.locator('#p-signout').click(); await page.waitForSelector('#auth-form');
     assert.equal(await page.evaluate(() => localStorage.getItem('vespera.token')), null);
     await page.locator('#a-email').fill('preview-tester@example.com');
@@ -698,7 +723,7 @@ try {
       assert.ok(fit, route + ' fits a small viewport');
     }
     await go('vespera://settings#privacy'); await page.waitForSelector('.settings-layout');
-    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'privacy');
+    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'privacy', null, { timeout: 20000 });
     const settingsFit = await page.evaluate(() => {
       const page = document.querySelector('.page-scroll:not(.hidden)'), nav = document.querySelector('.settings-layout .settings-nav');
       const active = nav.querySelector('a.active').getBoundingClientRect(), navBox = nav.getBoundingClientRect();
