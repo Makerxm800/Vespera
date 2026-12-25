@@ -269,13 +269,13 @@ fn prefs_save(state: tauri::State<AppState>, value: Value) -> Result<Value, Stri
     Ok(json!({ "ok": true }))
 }
 
-#[tauri::command]
 /// Origin of the bundled local /api server (accounts/sync/reader only).
 #[tauri::command]
 fn app_server_origin(state: tauri::State<AppState>) -> String {
     state.server_origin.lock().unwrap().clone()
 }
 
+#[tauri::command]
 fn app_version() -> String {
     update::current_version()
 }

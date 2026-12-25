@@ -72,3 +72,10 @@ test('modern checkboxes app-wide, native input kept for a11y', () => {
   assert.match(css, /:checked::after/);
   assert.match(css, /\.clear-data-check:hover/);
 });
+
+test('no duplicated tauri command attributes (release build E0255)', () => {
+  const lib = read('src-tauri/src/lib.rs');
+  assert.doesNotMatch(lib, /#\[tauri::command\]\s*(?:\/\/\/[^\n]*\n\s*)?#\[tauri::command\]/);
+  assert.match(lib, /#\[tauri::command\]\nfn app_version/);
+  assert.equal((lib.match(/fn app_server_origin/g) || []).length, 1);
+});
