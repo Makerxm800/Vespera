@@ -1,71 +1,333 @@
-name: Release
+name: Build and publish Vespera
 
 on:
   push:
     tags:
       - "v*"
-
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: v* tag to publish, or leave blank for build-only.
+        required: false
+        type: string
+      artifact_run_id:
+        description: Optional successful build-only run ID to publish without rebuilding.
+        required: false
+        type: string
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
-    name: Build (${{ matrix.os }})
+    name: Build on ${{ matrix.os }} (${{ matrix.arch }})
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.artifact_run_id == '' }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            args: --win
+            arch: x64
+            bundles: nsis
+          - os: macos-15-intel
+            arch: x64
+            bundles: dmg
           - os: macos-15
-            args: --mac
+            arch: arm64
+            bundles: dmg
           - os: ubuntu-24.04
-            args: --linux
+            arch: x86_64
+            bundles: deb,appimage
+
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
-      - name: Verify tag matches package version
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # Reuse the compiled dependency graph across releases. Version-only
+          # changes to Cargo.lock used to invalidate every job and force a full
+          # rebuild (slowest on the Intel macOS runner); cargo still rebuilds any
+          # crate whose sources or features actually changed.
+          add-rust-environment-hash-key: false
+
+      - name: Choose Linux package-cache day
+        if: runner.os == 'Linux'
+        id: apt-cache-day
+        shell: bash
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Linux build dependencies
+        if: runner.os == 'Linux'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vespera-apt-cache
+          key: vespera-apt-24.04-${{ runner.arch }}-${{ hashFiles('scripts/install-linux-build-deps.sh') }}-${{ steps.apt-cache-day.outputs.day }}
+          restore-keys: |
+            vespera-apt-24.04-${{ runner.arch }}-
+
+      - name: Install Linux webview dependencies
+        if: runner.os == 'Linux'
+        run: bash scripts/install-linux-build-deps.sh
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate release tag matches package version
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          TAG="${RELEASE_TAG:-$GITHUB_REF_NAME}"
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$TAG" != "v$APP_VERSION" ]]; then
+            echo "Release tag $TAG does not match package version $APP_VERSION." >&2
+            exit 1
+          fi
+
+      - name: Run tests
+        run: npm test
+
+      - name: Generate installer icons
+        run: npm run icons
+
+      - name: Build with Tauri
+        shell: bash
+        run: npx tauri build --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Report build failure details
+        if: failure()
         shell: bash
         run: |
-          version=$(node -p "require('./package.json').version")
-          test "v$version" = "${{ github.ref_name }}"
-      - name: Build installers
-        run: npx electron-builder ${{ matrix.args }} --publish never
-      - uses: actions/upload-artifact@v7
+          if [[ -s tauri-build.log ]]; then
+            {
+              echo '### Tauri build failure details'
+              echo '```text'
+              tail -n 100 tauri-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -iE 'error:|failed|not found|no such file' tauri-build.log | tail -n 40 | while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              line="${line//$'\r'/'%0D'}"
+              printf '::error::%s\n' "$line"
+            done
+          else
+            echo 'No Tauri build log was produced.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Collect installers
+        if: success()
+        shell: bash
+        run: |
+          mkdir -p dist
+          find src-tauri/target/release/bundle -type f \
+            \( -iname '*.exe' -o -iname '*.dmg' -o -iname '*.deb' -o -iname '*.appimage' \) \
+            -exec cp {} dist/ \;
+          # Windows portable: the raw Tauri exe from the same build (no
+          # installer). It needs the WebView2 runtime already present,
+          # unlike the NSIS setup which bundles the offline installer.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            APP_VERSION="$(node -p "require('./package.json').version")"
+            RAW_EXE="$(find src-tauri/target/release -maxdepth 1 -iname '*.exe' -print -quit)"
+            test -n "$RAW_EXE" || { echo 'Raw portable exe not found.' >&2; exit 1; }
+            cp "$RAW_EXE" "dist/Vespera_${APP_VERSION}_x64-portable.exe"
+          fi
+          echo 'Installer files:'
+          find dist -maxdepth 1 -type f -print
+          test -n "$(find dist -maxdepth 1 -type f -print -quit)" || {
+            echo 'No installers were generated.' >&2
+            find src-tauri/target/release/bundle -maxdepth 4 -print 2>/dev/null || true
+            exit 1
+          }
+
+      - name: Upload installers
+        if: success()
+        uses: actions/upload-artifact@v7
         with:
-          name: vespera-${{ matrix.os }}
-          path: |
-            dist/*.exe
-            dist/*.dmg
-            dist/*.zip
-            dist/*.AppImage
-            dist/*.deb
+          name: vespera-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Save build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-diagnostics-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            tauri-build.log
+            src-tauri/target/release/bundle/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Summarize build outputs
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### ${{ matrix.os }} (${{ matrix.arch }}) output'
+            echo '```'
+            find src-tauri/target/release/bundle -maxdepth 4 -type f 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: Publish Release
+    name: Publish release
+    if: >-
+      always() &&
+      ((startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '' &&
+      (inputs.artifact_run_id != '' || needs.build.result == 'success')))
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
+      - name: Check out release source
+        uses: actions/checkout@v7
         with:
-          path: artifacts
+          ref: ${{ github.event.inputs.artifact_run_id != '' && github.ref || github.event.inputs.release_tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Download installer artifacts
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.inputs.artifact_run_id || github.run_id }}
+          path: installers
+          pattern: vespera-*
           merge-multiple: true
-      - name: Release notes from CHANGELOG (no auto-generated sections)
+
+      - name: Publish installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+          PUSH_REF_NAME: ${{ github.ref_name }}
+          ARTIFACT_RUN_ID: ${{ github.event.inputs.artifact_run_id }}
         shell: bash
         run: |
-          awk '/^## /{count++} count==1' CHANGELOG.md > release-notes.md
-          cat release-notes.md
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
+          set -euo pipefail
+          exec > >(tee -a publish.log) 2>&1
+          TAG="${RELEASE_TAG:-$PUSH_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Refusing to publish invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$TAG" != "v$APP_VERSION" ]]; then
+            echo "Release tag $TAG does not match package version $APP_VERSION." >&2
+            exit 1
+          fi
+
+          TARGET="$(git rev-parse HEAD)"
+          if [[ -n "$ARTIFACT_RUN_ID" ]]; then
+            RUN_INFO="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID")"
+            BUILD_SHA="$(jq -r '.head_sha' <<< "$RUN_INFO")"
+            BUILD_BRANCH="$(jq -r '.head_branch' <<< "$RUN_INFO")"
+            if [[ "$(jq -r '.status' <<< "$RUN_INFO")" != "completed" || "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$BUILD_BRANCH" != "$PUSH_REF_NAME" ]]; then
+              echo "Artifact run $ARTIFACT_RUN_ID is not a successful build from this branch." >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$BUILD_SHA" "$TARGET"; then
+              echo "Artifact run commit $BUILD_SHA is not in this checkout's history." >&2
+              exit 1
+            fi
+            mapfile -t BUILD_RESULTS < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID/jobs" --jq '.jobs[] | select(.name | startswith("Build on ")) | .conclusion')
+            BUILD_COUNT="${#BUILD_RESULTS[@]}"
+            BUILD_FAILED=false
+            for result in "${BUILD_RESULTS[@]}"; do
+              [[ "$result" == "success" ]] || BUILD_FAILED=true
+            done
+            ASSET_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name | startswith("vespera-")) | select(.expired == false)] | length')"
+            if [[ "$BUILD_COUNT" != "4" || "$BUILD_FAILED" != "false" || "$ASSET_COUNT" != "4" ]]; then
+              echo "Artifact run must contain four successful platform builds and four unexpired installer archives (got $BUILD_COUNT jobs, failed=$BUILD_FAILED, $ASSET_COUNT artifacts)." >&2
+              exit 1
+            fi
+            TARGET="$BUILD_SHA"
+          fi
+
+          mapfile -d '' -t FILES < <(find installers -type f \
+            \( -iname '*.exe' -o -iname '*.dmg' -o -iname '*.deb' -o -iname '*.appimage' \) \
+            -print0 | sort -z)
+          if (( ${#FILES[@]} == 0 )); then
+            echo 'No installer assets were downloaded.' >&2
+            find installers -maxdepth 3 -print || true
+            exit 1
+          fi
+          count_assets() { find installers -type f -iname "*.$1" | wc -l; }
+          for extension in deb appimage; do
+            count="$(count_assets "$extension")"
+            if (( count < 1 )); then
+              echo "Missing required .$extension installer asset." >&2
+              exit 1
+            fi
+          done
+          exe_count="$(count_assets exe)"
+          if (( exe_count < 2 )); then
+            echo "Expected Windows setup + portable EXEs; found $exe_count." >&2
+            exit 1
+          fi
+          if ! find installers -type f -iname '*-portable.exe' | grep -q .; then
+            echo 'Missing Windows portable EXE asset.' >&2
+            exit 1
+          fi
+          dmg_count="$(count_assets dmg)"
+          if (( dmg_count < 2 )); then
+            echo "Expected both macOS DMGs; found $dmg_count." >&2
+            exit 1
+          fi
+
+          # generate_release_notes: false -- never pass --generate-notes;
+          # notes are the top CHANGELOG.md section only (no auto
+          # "What's Changed" / contributor @-mentions).
+          NOTES="$(awk '/^## /{n++} n==1' CHANGELOG.md)"
+          NOTES="${NOTES:-Vespera $TAG}"
+          TITLE="Vespera $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --target "$TARGET"
+          fi
+
+      - name: Report publish failure details
+        if: failure()
+        shell: bash
         run: |
-          gh release create "${{ github.ref_name }}" artifacts/* \
-            --title "Vespera ${{ github.ref_name }}" \
-            --notes-file release-notes.md
+          if [[ -s publish.log ]]; then
+            {
+              echo '### Publish failure details'
+              echo '```text'
+              tail -n 100 publish.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            tail -n 50 publish.log | while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              line="${line//$'\r'/'%0D'}"
+              printf '::error::%s\n' "$line"
+            done
+          fi

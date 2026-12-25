@@ -73,8 +73,11 @@ export function initTabHover(tabs, getSettings) {
   }
 
   function faviconHtml(tab) {
-    if (tab.favicon && /^(https?:|data:image\/)/.test(tab.favicon)) return `<img src="${escapeHtml(tab.favicon)}" alt="" referrerpolicy="no-referrer">`;
-    return icon(tab._internal ? 'sparkle' : 'globe');
+    let src = tab.favicon;
+    if (!src) { try { const u=new URL(tab.url); if (u.protocol==='https:'||u.protocol==='http:') src=`${u.origin}/favicon.ico`; } catch {} }
+    const letter = (()=>{ try { return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase(); } catch { return 'V'; } })();
+    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`;
+    return tab._internal ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
   }
 
   function previewPlaceholder(text) {
@@ -86,12 +89,12 @@ export function initTabHover(tabs, getSettings) {
     const preview = mode === 'preview'
       ? `<div class="tab-hovercard-preview" data-hover-preview>${cached
         ? `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`
-        : previewPlaceholder(tab._internal ? 'Vespera pages do not need a site snapshot.' : platform.isElectron ? 'Capturing page preview…' : 'Page snapshots are available in the desktop app.')}</div>`
+        : previewPlaceholder(tab._internal ? 'Vespera pages do not need a site snapshot.' : `<span class="favicon-letter big">${(()=>{try{return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase()}catch{return 'V'}})()}</span><span>${escapeHtml(siteLabel(tab.url))}</span>`)}</div>`
       : '';
-    const stateLabel = tab.loading ? 'Loading' : tab.muted ? 'Muted' : tab.audible ? 'Playing audio' : 'Ready';
+    const stateLabel = tab.muted ? 'Muted' : tab.audible ? 'Playing audio' : tab.sleeping ? 'Sleeping' : '';
     card.innerHTML = `<div class="tab-hovercard-head"><div class="tab-hovercard-favicon">${faviconHtml(tab)}</div><div class="tab-hovercard-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(siteLabel(tab.url))}</span></div></div>
       ${preview}
-      <div class="tab-hovercard-meta"><span class="tab-hovercard-state">${escapeHtml(stateLabel)}</span>${showMemory ? '<span class="tab-hovercard-memory" data-hover-memory>Checking memory…</span>' : ''}</div>
+      ${stateLabel ? `<div class="tab-hovercard-meta"><span class="tab-hovercard-state">${escapeHtml(stateLabel)}</span></div>` : ''}
       <div class="tab-hovercard-url">${escapeHtml(tab.url)}</div>`;
   }
 
@@ -104,7 +107,7 @@ export function initTabHover(tabs, getSettings) {
       target.innerHTML = `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
       return;
     }
-    if (tab._internal || !platform.isElectron) return;
+    if (tab._internal || !platform.isDesktop) return;
     // Capture on demand when no automatic snapshot exists yet; if the page
     // wasn't ready, retry once shortly after so hover previews still appear.
     try {
@@ -131,7 +134,7 @@ export function initTabHover(tabs, getSettings) {
     if (!current || current.token !== token) return;
     const target = card.querySelector('[data-hover-memory]');
     if (target) target.textContent = !info
-      ? (platform.isElectron ? 'App memory unavailable' : 'Memory unavailable in this browser')
+      ? (platform.isDesktop ? 'App memory unavailable' : 'Memory unavailable in this browser')
       : `~${formatMemory(info.bytes)} ${info.label}`;
     reposition();
   }
@@ -274,12 +277,12 @@ export function initTabHover(tabs, getSettings) {
     close,
     /** Capture (and cache) a snapshot for a tab — called when it is active. */
     async captureForTab(tab) {
-      if (!tab || tab._internal || !platform.isElectron) return;
+      if (!tab || tab._internal || !platform.isDesktop) return;
       try {
         const image = await platform.capturePreview(tab.view);
         if (!image) {
           // A just-loaded page may need one short retry. Never spin if a page
-          // or platform cannot be captured (for example, the web preview).
+          // or the browser view cannot be captured.
           if (!tab._previewAutoRetried) {
             tab._previewAutoRetried = true;
             clearTimeout(tab._previewRetryTimer);

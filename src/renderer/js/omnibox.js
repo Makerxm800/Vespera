@@ -4,11 +4,11 @@ import { escapeHtml } from './toasts.js';
 import { icon } from './icons.js';
 import { INTERNAL_PAGES, classifyInput } from '../../shared/privacy-utils.mjs';
 
-export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
+export function initOmnibox({ onNavigate }) {
   const input = document.getElementById('omni-input');
   const dropdown = document.getElementById('suggestions');
   const engineTag = document.getElementById('engine-tag');
-  let selectedIndex = -1, items = [], currentUrl = '', blurTimer, renderFrame = 0;
+  let selectedIndex = -1, items = [], currentUrl = '', blurTimer;
   let bookmarkIndex = [], historyIndex = [];
   const rebuildIndex = () => {
     bookmarkIndex = state.bookmarks.map((item) => ({ ...item, searchKey: (String(item.title || '') + ' ' + String(item.url || '')).toLowerCase() }));
@@ -20,10 +20,10 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', 'suggestions'); input.setAttribute('aria-expanded', 'false');
   dropdown.setAttribute('role', 'listbox');
-  const engineName = () => isPreviewSearch() ? 'GitHub preview' : ({ startpage: 'Startpage', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || 'Startpage');
+  const engineName = () => ({ startpage: 'Startpage', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || (state.settings.customSearchEngines || []).find((e) => e.id === state.settings.searchEngine)?.name || 'Startpage');
   function refreshEngine() {
     engineTag.textContent = engineName();
-    input.placeholder = isPreviewSearch() ? 'Search GitHub or enter an allowed website' : 'Search the web or type a URL';
+    input.placeholder = 'Search the web or type a URL';
   }
   function highlight(text, q) {
     const raw = String(text || ''), i = raw.toLowerCase().indexOf(q.toLowerCase());
@@ -86,10 +86,11 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
   };
   input.addEventListener('focus', () => { clearTimeout(blurTimer); input.select(); render(input.value); preconnectSearch(); });
   input.addEventListener('blur', () => { delete input.dataset.dirty; blurTimer = setTimeout(close, 160); });
-  input.addEventListener('input', () => { input.dataset.dirty = '1';
-    cancelAnimationFrame(renderFrame);
-    renderFrame = requestAnimationFrame(() => render(input.value));
-  });
+  // Render synchronously: suggestions are local (history/bookmarks/internal
+  // pages + a search row), so there is no network wait — and
+  // requestAnimationFrame can stall in occluded/headless windows, leaving
+  // the dropdown empty while the user types.
+  input.addEventListener('input', () => { input.dataset.dirty = '1'; render(input.value); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -117,6 +118,6 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
       close();
     },
     focus() { input.focus(); input.select(); }, refreshEngine,
-    dispose() { cancelAnimationFrame(renderFrame); offBookmarks(); offHistory(); },
+    dispose() { clearTimeout(blurTimer); offBookmarks(); offHistory(); },
   };
 }

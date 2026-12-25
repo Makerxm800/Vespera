@@ -68,20 +68,18 @@ export function toggleShields(anchor, tab, { onNavigate, onReload } = {}) {
   });
   pop.el.querySelector('#pop-pick').onclick = async () => {
     pop.close();
-    const frame = platform.inner(tab?.view);
-    const contentsId = frame?.getWebContentsId?.();
-    if (!contentsId || !window.vespera?.shields) return toast('Element picker needs the desktop app on a website.', 'info');
-    const result = await window.vespera.shields.pickElement(contentsId).catch((err) => ({ ok: false, message: err.message }));
+    if (!tab || tab._internal || !window.vespera?.shields) return toast('Element picker needs the desktop app on a website.', 'info');
+    const result = await window.vespera.shields.pickElement(tab.id).catch((err) => ({ ok: false, message: err.message }));
     if (result?.ok) {
       state.settings.shields.customFilters = [state.settings.shields.customFilters, result.rule].filter(Boolean).join('\n');
       state.saveSettings();
       toast(`Hiding ${result.rule.split('##')[1]} on this site`, 'ok');
-    } else if (!result?.canceled) toast(result?.message || 'Element picker cancelled.', 'info');
+    } else if (!result?.canceled) toast(result?.reason || result?.message || 'Element picker is not available in this build.', 'info');
   };
   pop.el.querySelector('#pop-clear-site').onclick = async () => {
     if (!host || !window.vespera?.shields) return toast('Clear site data needs the desktop app.', 'info');
     const result = await window.vespera.shields.clearSiteData(host).catch(() => null);
-    toast(result?.ok ? `Site data cleared for ${host}. Reloading…` : 'Could not clear site data.', result?.ok ? 'ok' : 'error');
+    toast(result?.ok ? `Site data cleared for ${host}. Reloading…` : `Could not clear site data: ${result?.reason || result?.message || 'not supported in this build.'}`, result?.ok ? 'ok' : 'error', 6000);
     if (result?.ok) onReload?.();
   };
   pop.el.querySelector('#pop-open-privacy').onclick = () => { pop.close(); onNavigate('vespera://privacy'); };

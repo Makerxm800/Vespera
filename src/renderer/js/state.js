@@ -2,14 +2,14 @@
 import * as api from './api.jsx';
 import { applyWallpaper } from './wallpaper.js';
 import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
-import { isPreviewPrivate, isPrivateSession } from './private-window.js';
+import { isPrivateSession } from './private-window.js';
 
-const previewPrivate = isPreviewPrivate();
 const privateSession = isPrivateSession();
 const SETTINGS_KEY = 'vespera.settings';
 const BOOKMARKS_KEY = 'vespera.bookmarks';
 const HISTORY_KEY = 'vespera.history';
 const STATS_KEY = 'vespera.stats';
+const READING_KEY = 'vespera.readingList';
 
 export const DEFAULT_SETTINGS = {
   theme: 'dark',                 // dark | light | system
@@ -44,7 +44,9 @@ export const DEFAULT_SETTINGS = {
     blockAnnoyances: true,
     cleanLinks: true,
     httpsOnly: true,
-    gpc: true,                   // Global Privacy Control + DNT headers
+    gpc: true,                   // Global Privacy Control header
+    dnt: true,                   // Do Not Track header
+    blockPopups: true,           // sites may not open tabs without a click
     cookies: 'third-party',      // third-party | all | off
     fingerprinting: true,        // canvas/audio noise + reduced signals
     blockScripts: false,
@@ -64,11 +66,20 @@ export const DEFAULT_SETTINGS = {
   extensions: { darkPages: false, focusMode: false, developerMode: false, pinnedIds: [] },
   downloadPath: '',
   askDownloadLocation: true,
+  passwords: { offerToSave: true, autofill: true },
+  startup: { mode: 'restore', pages: [] }, // restore | newtab | pages
+  customSearchEngines: [],       // [{ id, name, search }] with {query} placeholder
+  siteZoom: {},                  // hostname -> zoom factor
+  pageZoomDefault: 1,
+  fontSize: 'medium',            // small | medium | large | xlarge (browser UI text)
+  spellcheck: true,
+  newtab: { showClock: true, showShortcuts: true, showRecent: true },
+  accessibility: { highContrast: false, focusHighlight: true },
+  updateCheck: true,             // check for updates automatically
   onboarded: false,
 };
 
 function load(key, fallback) {
-  if (previewPrivate) return structuredClone(fallback);
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return structuredClone(fallback);
@@ -89,10 +100,26 @@ function normalizedTabBehavior(value = {}) {
   return behavior;
 }
 
+function normalizedExtras(settings) {
+  const out = { ...settings };
+  out.passwords = { ...DEFAULT_SETTINGS.passwords, ...(settings.passwords || {}) };
+  out.startup = { ...DEFAULT_SETTINGS.startup, ...(settings.startup || {}) };
+  if (!['restore', 'newtab', 'pages'].includes(out.startup.mode)) out.startup.mode = 'restore';
+  out.startup.pages = (Array.isArray(out.startup.pages) ? out.startup.pages : []).filter((u) => typeof u === 'string').slice(0, 10);
+  out.customSearchEngines = (Array.isArray(settings.customSearchEngines) ? settings.customSearchEngines : [])
+    .filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.search === 'string' && e.search.includes('{query}') && /^https?:\/\//i.test(e.search))
+    .slice(0, 20);
+  out.siteZoom = (settings.siteZoom && typeof settings.siteZoom === 'object' && !Array.isArray(settings.siteZoom)) ? settings.siteZoom : {};
+  out.newtab = { ...DEFAULT_SETTINGS.newtab, ...(settings.newtab || {}) };
+  out.accessibility = { ...DEFAULT_SETTINGS.accessibility, ...(settings.accessibility || {}) };
+  if (!['small', 'medium', 'large', 'xlarge'].includes(out.fontSize)) out.fontSize = 'medium';
+  out.pageZoomDefault = Math.max(.5, Math.min(2, Number(out.pageZoomDefault) || 1));
+  return out;
+}
+
 function save(key, value) {
   // Private windows share the renderer origin, so guard every write here:
-  // only an explicitly created bookmark may persist (Chrome behavior).
-  if (previewPrivate) return true;
+  // only an explicitly created bookmark may persist (normal browser behavior).
   if (privateSession && key !== BOOKMARKS_KEY) return true;
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { queueMicrotask(() => bus.emit('storage-error', 'Device storage is full or unavailable. This change could not be saved.')); return false; }
@@ -119,7 +146,7 @@ export const bus = new Emitter();
 // localStorage is empty (or holds only earlier private-session leftovers).
 // Seed settings read-only from the normal profile's prefs instead; changes
 // made in private are kept in memory only (see save()/saveSettings()).
-const prefsSeed = (!previewPrivate && privateSession
+const prefsSeed = (privateSession
   && window.vespera?.prefs?.seed && typeof window.vespera.prefs.seed === 'object'
   && !Array.isArray(window.vespera.prefs.seed))
   ? structuredClone(window.vespera.prefs.seed)
@@ -131,11 +158,12 @@ initialSettings.shields = { ...DEFAULT_SETTINGS.shields, ...(initialSettings.shi
 delete initialSettings.shields.antiFingerprint; // legacy key; fingerprinting is the implemented setting now
 initialSettings.tabBehavior = normalizedTabBehavior(initialSettings.tabBehavior);
 initialSettings.extensions = { ...DEFAULT_SETTINGS.extensions, ...(initialSettings.extensions || {}) };
+Object.assign(initialSettings, normalizedExtras(initialSettings));
 initialSettings.allowlist = (initialSettings.allowlist && typeof initialSettings.allowlist === 'object' && !Array.isArray(initialSettings.allowlist)) ? initialSettings.allowlist : {};
 // Mirror normal settings into main-process prefs so a private window opened
 // later can seed from them even if no setting changed this session.
 if (!privateSession) {
-  try { window.vespera?.prefs?.save(structuredClone(initialSettings)); } catch { /* preview */ }
+  try { window.vespera?.prefs?.save(structuredClone(initialSettings)); } catch { /* renderer test harness has no native prefs */ }
 }
 
 const validItems = (value, check) => (Array.isArray(value) ? value.filter(check) : []);
@@ -150,6 +178,8 @@ const initialBookmarks = load(BOOKMARKS_KEY, { items: [], deleted: {} });
 const initialHistory = privateSession ? { items: [], deleted: {} } : load(HISTORY_KEY, { items: [], deleted: {} });
 const initialStats = privateSession ? { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {} } : load(STATS_KEY, { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {} });
 
+const initialReading = privateSession ? { items: [] } : load(READING_KEY, { items: [] });
+
 export const state = {
   private: isPrivateSession(),
   settings: initialSettings,
@@ -159,17 +189,19 @@ export const state = {
   deletedHistory: cleanTombstones(initialHistory.deleted),
   stats: { trackers: 0, ads: 0, linksCleaned: 0, httpsUpgrades: 0, bySite: {}, ...initialStats,
     bySite: (initialStats.bySite && typeof initialStats.bySite === 'object' && !Array.isArray(initialStats.bySite)) ? initialStats.bySite : {} },
+  readingList: validItems(initialReading.items, (r) => r && typeof r.url === 'string' && /^https?:/.test(r.url)),
   user: !privateSession && api.getToken() ? api.getCachedUser() : null,
 
   saveSettings() {
     // Deep-merge shields so partial objects don't drop keys.
     // Unknown engine ids fall back to the default instead of breaking search.
-    if (!SEARCH_ENGINES[this.settings.searchEngine]) this.settings.searchEngine = 'startpage';
+    const customIds = (Array.isArray(this.settings.customSearchEngines) ? this.settings.customSearchEngines : []).map((e) => e?.id);
+    if (!SEARCH_ENGINES[this.settings.searchEngine] && !customIds.includes(this.settings.searchEngine)) this.settings.searchEngine = 'startpage';
     const extensions = { ...DEFAULT_SETTINGS.extensions, ...(this.settings.extensions || {}) };
     extensions.pinnedIds = [...new Set((Array.isArray(extensions.pinnedIds) ? extensions.pinnedIds : []).filter((id) => typeof id === 'string' && id.length <= 128))];
     const shields = { ...DEFAULT_SETTINGS.shields, ...(this.settings.shields || {}) };
     delete shields.antiFingerprint;
-    const merged = { ...DEFAULT_SETTINGS, ...this.settings,
+    const merged = { ...DEFAULT_SETTINGS, ...normalizedExtras(this.settings),
       shields,
       extensions,
       tabBehavior: normalizedTabBehavior(this.settings.tabBehavior),
@@ -219,6 +251,49 @@ export const state = {
   isBookmarked(url) {
     return this.bookmarks.some((b) => b.url === url);
   },
+  updateBookmark(id, { title, url }) {
+    const item = this.bookmarks.find((b) => b.id === id);
+    if (!item || !/^https?:\/\//i.test(url || '')) return false;
+    if (this.bookmarks.some((b) => b.id !== id && b.url === url)) return false;
+    delete this.deletedBookmarks[url];
+    if (item.url !== url) this.deletedBookmarks[item.url] = Date.now();
+    item.title = String(title || url).slice(0, 300);
+    item.url = url;
+    this.saveBookmarks();
+    return true;
+  },
+  importBookmarks(items) {
+    let added = 0;
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || !/^https?:\/\//i.test(item.url || '') || this.bookmarks.some((b) => b.url === item.url)) continue;
+      delete this.deletedBookmarks[item.url];
+      this.bookmarks.push({ id: 'b_' + Math.random().toString(36).slice(2, 10), title: String(item.title || item.url).slice(0, 300), url: item.url, favicon: '', createdAt: Date.now() });
+      added++;
+      if (added >= 2000) break;
+    }
+    if (added) this.saveBookmarks();
+    return added;
+  },
+
+  // ---- reading list ----
+  saveReadingList() {
+    save(READING_KEY, { items: this.readingList });
+    bus.emit('reading-list', this.readingList);
+  },
+  addToReadingList({ title, url }) {
+    if (!/^https?:\/\//i.test(url || '') || this.readingList.some((r) => r.url === url)) return false;
+    this.readingList.unshift({ id: 'r_' + Math.random().toString(36).slice(2, 10), title: String(title || url).slice(0, 300), url, addedAt: Date.now(), read: false });
+    this.saveReadingList();
+    return true;
+  },
+  removeFromReadingList(id) {
+    this.readingList = this.readingList.filter((r) => r.id !== id);
+    this.saveReadingList();
+  },
+  markReadingListRead(id, read = true) {
+    const item = this.readingList.find((r) => r.id === id);
+    if (item) { item.read = Boolean(read); this.saveReadingList(); }
+  },
 
   // ---- history ----
   addHistory({ title, url }) {
@@ -238,6 +313,16 @@ export const state = {
     save(HISTORY_KEY, { items: this.history, deleted: this.deletedHistory });
     bus.emit('history', this.history);
     this.pushSync('history', { items: this.history, deleted: this.deletedHistory });
+  },
+  clearHistoryRange(sinceMs) {
+    const since = Number(sinceMs) || 0;
+    const removed = this.history.filter((h) => (Number(h.visitedAt) || 0) >= since);
+    for (const h of removed) this.deletedHistory[h.url] = Date.now();
+    this.history = this.history.filter((h) => (Number(h.visitedAt) || 0) < since);
+    save(HISTORY_KEY, { items: this.history, deleted: this.deletedHistory });
+    bus.emit('history', this.history);
+    this.pushSync('history', { items: this.history, deleted: this.deletedHistory });
+    return removed.length;
   },
   clearHistory() {
     for (const h of this.history) this.deletedHistory[h.url] = Date.now();
@@ -296,14 +381,14 @@ export const state = {
     if (settings && typeof settings === 'object' && Object.keys(settings).length) {
       const localDeveloperMode = this.settings.extensions?.developerMode === true;
       this.settings = {
-        ...DEFAULT_SETTINGS, ...settings,
+        ...DEFAULT_SETTINGS, ...normalizedExtras(settings),
         shields: { ...DEFAULT_SETTINGS.shields, ...(settings.shields || {}) },
         extensions: { ...DEFAULT_SETTINGS.extensions, ...(settings.extensions || {}), developerMode: localDeveloperMode },
         tabBehavior: normalizedTabBehavior(settings.tabBehavior),
         allowlist: { ...(settings.allowlist || {}) },
       };
       save(SETTINGS_KEY, this.settings);
-      if (!this.private) { try { window.vespera?.prefs?.save(structuredClone(this.settings)); } catch { /* preview */ } }
+      if (!this.private) { try { window.vespera?.prefs?.save(structuredClone(this.settings)); } catch { /* renderer test harness has no native prefs */ } }
       bus.emit('settings', this.settings);
     }
     if (bookmarks && Array.isArray(bookmarks.items)) {
@@ -390,6 +475,11 @@ export function applyAppearance() {
   }
   document.body.classList.toggle('vertical-tabs', s.tabLayout === 'vertical');
   document.body.classList.toggle('focus-mode', Boolean(s.extensions?.focusMode));
+  root.dataset.fontSize = s.fontSize || 'medium';
+  root.dataset.contrast = s.accessibility?.highContrast ? 'high' : 'normal';
+  root.dataset.focusHighlight = s.accessibility?.focusHighlight === false ? 'off' : 'on';
+  const omni = document.getElementById('omni-input');
+  if (omni) omni.spellcheck = s.spellcheck !== false;
   document.documentElement.dataset.wpDrift = s.wallpaperDrift === false ? 'off' : 'on';
   void applyWallpaper(s);
 }

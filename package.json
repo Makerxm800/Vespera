@@ -1,24 +1,22 @@
 {
   "name": "vespera-browser",
-  "desktopName": "vespera-browser.desktop",
-  "version": "1.0.0",
-  "description": "Vespera - a private, community-first browser on Chromium (Electron).",
+  "version": "1.1.0",
+  "description": "Vespera \u2014 a private, community-first browser on Tauri v2 (native browser views).",
   "type": "commonjs",
   "scripts": {
-    "start": "electron .",
-    "preview": "node scripts/preview.js",
-    "dev": "electron .",
+    "start": "npm run tauri dev",
+    "dev": "npm run tauri dev",
     "tauri": "tauri",
-    "test:site": "node --test test/site.test.mjs",
     "test": "node --import ./test/jsx-register.mjs --test",
-    "icons": "node scripts/generate-icons.js && node scripts/generate-installer-assets.js",
-    "dist": "electron-builder",
-    "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux",
-    "postinstall": "node scripts/postinstall.js",
+    "test:site": "node --test test/site.test.mjs",
     "test:ui": "node scripts/check-ui.mjs",
-    "test:electron": "node scripts/check-electron.mjs"
+    "icons": "node scripts/generate-icons.js && node scripts/generate-installer-assets.js",
+    "dist": "npm run icons && tauri build",
+    "dist:win": "npm run icons && tauri build --bundles nsis",
+    "dist:win:portable": "npm run icons && tauri build --no-bundle",
+    "dist:mac": "npm run icons && tauri build --bundles dmg",
+    "dist:linux": "npm run icons && tauri build --bundles deb,appimage",
+    "postinstall": "node scripts/postinstall.js"
   },
   "repository": {
     "type": "git",
@@ -26,8 +24,8 @@
   },
   "keywords": [
     "browser",
-    "electron",
-    "chromium",
+    "tauri",
+    "browser-view",
     "privacy",
     "adblock",
     "vespera"
@@ -35,141 +33,8 @@
   "author": "Vespera Community",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
+    "@tauri-apps/cli": "^2.1.0",
     "jsdom": "^31.0.1",
     "playwright": "^1.65.0"
-  },
-  "dependencies": {
-    "html2canvas": "1.4.1"
-  },
-  "main": "src/main/main.js",
-  "build": {
-    "appId": "app.vespera.browser",
-    "productName": "Vespera",
-    "files": [
-      "src/main/**",
-      "src/renderer/**",
-      "src/shared/**",
-      "server/**",
-      "package.json"
-    ],
-    "directories": {
-      "output": "dist"
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icons/icon.ico"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Vespera",
-      "include": "build/installer.nsh"
-    },
-    "mac": {
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "icon": "build/icons/icon.icns",
-      "category": "public.app-category.productivity",
-      "extendInfo": {
-        "CFBundleURLTypes": [
-          {
-            "CFBundleURLName": "Web site URL",
-            "CFBundleURLSchemes": [
-              "http",
-              "https"
-            ],
-            "LSHandlerRank": "Default"
-          }
-        ],
-        "CFBundleDocumentTypes": [
-          {
-            "CFBundleTypeName": "HTML Document",
-            "CFBundleTypeRole": "Viewer",
-            "LSHandlerRank": "Default",
-            "LSItemContentTypes": [
-              "public.html",
-              "public.xhtml"
-            ]
-          }
-        ]
-      }
-    },
-    "linux": {
-      "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icons/512x512.png",
-      "category": "Network",
-      "syncDesktopName": true,
-      "desktop": {
-        "entry": {
-          "MimeType": "text/html;x-scheme-handler/http;x-scheme-handler/https;",
-          "StartupWMClass": "Vespera"
-        }
-      },
-      "maintainer": "Vespera Community <Makerxm800@users.noreply.github.com>"
-    },
-    "protocols": [
-      {
-        "name": "Vespera URL",
-        "schemes": [
-          "vespera"
-        ]
-      }
-    ],
-    "fileAssociations": [
-      {
-        "ext": [
-          "htm",
-          "html",
-          "shtml"
-        ],
-        "name": "HTML Document",
-        "role": "Viewer"
-      }
-    ],
-    "publish": null
   }
 }

@@ -13,7 +13,7 @@ export const BUILTIN_EXTENSIONS = [
   {
     id: 'reader', name: 'Reader View', version: '1.0', icon: 'eye', category: 'Reading',
     description: 'Extract an article into a quiet, readable page, with adjustable text size.',
-    detail: 'Articles are extracted only when you choose Reader View. Preview extraction is limited to reachable sites; the desktop app can read pages loaded in Chromium.', action: 'reader'
+    detail: 'Articles are extracted only when you choose Reader View. Preview extraction is limited to reachable sites; the desktop app can read pages loaded in its native browser views.', action: 'reader'
   },
   {
     id: 'focusMode', name: 'Focus Mode', version: '1.0', icon: 'split', category: 'Productivity',

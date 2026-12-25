@@ -1,4 +1,4 @@
-/** Dependency-free ZIP / CRX extraction — pure Node, no Electron.
+/** Dependency-free ZIP / CRX extraction — pure Node, no shell dependency.
  *  Kept in src/shared so both the tooling and tests can use it; the Tauri
  *  build carries its own Rust implementation of the same safety checks. */
 'use strict';

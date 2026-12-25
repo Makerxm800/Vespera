@@ -5,10 +5,12 @@ import { isPrivateSession } from './private-window.js';
 
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
+export const APP_VERSION = '1.1.0';
 export const SLIDES = [
-  { icon: 'sparkle', title: 'Chromium everywhere', body: 'Vespera 1.0 is remade on Chromium — real browser tabs on Windows, macOS and Linux, same Twilight identity and every feature kept.' },
-  { icon: 'puzzle', title: 'Extensions like Chrome', body: 'Web Store, package and unpacked installs with real popups, options and background contexts — and honest warnings where an API is not supported.' },
-  { icon: 'shield', title: 'Shields like Brave', body: 'Per-site counters and blocked domains, aggressive mode, cookie/fingerprinting controls, custom filters and an element picker.' },
+  { icon: 'sparkle', title: 'Lighter, on Tauri', body: 'Vespera 1.1.0 runs on Tauri with native browser views — no bundled Chromium or Electron — keeping the Twilight identity and every feature.' },
+  { icon: 'lock', title: 'Passwords, encrypted', body: 'Save sign-ins encrypted on this device, fill them with one click, and manage them in Settings → Passwords. Never in private windows.' },
+  { icon: 'puzzle', title: 'Extensions, honestly', body: 'Web Store, package and unpacked installs with popups and options — Vespera supports a subset of Chrome extension APIs, with honest warnings where one is missing.' },
+  { icon: 'shield', title: 'Shields up', body: 'Per-site counters and blocked domains, aggressive mode, cookie and fingerprinting controls, custom filters and clear-data ranges.' },
 ];
 
 /** Numeric dotted-version compare: >0 when a is newer than b. */

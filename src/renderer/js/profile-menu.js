@@ -29,9 +29,9 @@ export function initProfileMenu({ navigate, refreshChrome = () => {}, openPrivat
     const item = (act, ic, label, disabled = false) => `<button class="menu-item" data-profile="${act}" ${disabled ? 'disabled' : ''}>${icon(ic)} ${label}</button>`;
     return `<div class="profile-card">${head}</div>
       ${item('customize', 'palette', 'Customize profile')}
-      ${user ? item('sync', 'update', 'Sync now', state.private) : state.private && !window.vespera ? item('signin', 'user', 'Sign-in paused in preview', true) : item('signin', 'user', 'Sign in or create account')}
+      ${user ? item('sync', 'update', 'Sync now', state.private) : state.private ? item('signin', 'user', 'Sign-in paused in private window', true) : item('signin', 'user', 'Sign in or create account')}
       <div class="menu-sep"></div>
-      ${item('private', 'lock', window.vespera ? 'Open private window' : 'Open temporary preview session', typeof openPrivate !== 'function')}
+      ${item('private', 'lock', 'Open private window', typeof openPrivate !== 'function')}
       ${item('manage', 'gear', user ? 'Manage account' : 'Account settings')}
       ${user ? item('signout', 'logout', 'Sign out') : ''}`;
   }

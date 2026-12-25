@@ -10,49 +10,54 @@ on:
 permissions:
   contents: read
 
+# A newer push supersedes the previous run for the same PR/branch, so a
+# queued job from an old commit never blocks the current one.
+# PR checks are Node + UI only; native builds happen in release.yml only,
+# so heavy builds do not run or queue on every PR push.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Tests (Node)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-      - run: npm test
+      - name: Check out repository
+        uses: actions/checkout@v7
 
-  electron:
-    name: Electron smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15]
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
-      - name: Smoke test (Linux, xvfb)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a npm run test:electron
-      - name: Smoke test
-        if: runner.os != 'Linux'
-        run: npm run test:electron
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit and renderer tests
+        run: npm test
 
   ui:
-    name: UI checks (Chromium)
+    name: UI checks (Playwright/Chromium)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:ui
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for UI checks
+        run: npx playwright install --with-deps chromium
+
+      - name: Run UI checks
+        run: npm run test:ui

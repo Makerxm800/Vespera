@@ -43,7 +43,7 @@ const calls = { inspectTab: [], checkUpdate: 0, installUpdate: 0 };
 function makeVespera() {
   return {
     app: {
-      checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '1.0.0', latest: '1.1.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
+      checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '1.1.0', latest: '1.2.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
       installUpdate: async (release) => { calls.installUpdate++; return { ok: true, latest: release.latest, message: 'Downloaded and launching the installer.' }; },
       inspectTab: async (contentsId, x, y) => { calls.inspectTab.push({ contentsId, x, y }); return { ok: true }; },
       tabMemory: async () => ({ ok: true, bytes: 512 * 1024 * 1024 }),
@@ -77,7 +77,7 @@ async function boot() {
   // Lightweight rAF that doesn't keep the event loop alive like pretendToBeVisual.
   window.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
   window.cancelAnimationFrame = (id) => clearTimeout(id);
-  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ previewRestricted: false, version: '1.0.0' }) });
+  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ previewRestricted: false, version: '1.1.0' }) });
   // The Tauri shell injects __TAURI_INTERNALS__; the renderer bridge turns it
   // into window.vespera. The smoke test simulates the desktop the same way.
   window.__TAURI_INTERNALS__ = {
@@ -192,21 +192,14 @@ test('app view entrances honor reduced-motion and lite-effects preferences', asy
   reduceMotion = previousReduceMotion;
 });
 
-test('a fast hosted-proxy rejection shows an actionable error instead of a permanent loading state', async () => {
-  const url = 'https://www.startpage.com/sp/search?query=roblox';
-  bridge.navigate(url, { kind: 'url' });
+test('website tabs use a native browser view placeholder, never a proxy iframe', async () => {
+  bridge.navigate('https://example.com/article');
   await tick();
   const view = [...document.querySelectorAll('.web-frame')].at(-1);
-  const frame = view.querySelector('.content-frame');
-  window.dispatchEvent(new window.MessageEvent('message', {
-    source: frame.contentWindow,
-    data: { type: 'vespera:page', title: 'Site unavailable', url, error: 'www.startpage.com is not reachable from this hosted preview.' },
-  }));
-  const error = view.querySelector('.load-error');
-  assert.ok(error, 'the browser displays the proxy error in the tab');
-  assert.match(error.textContent, /not reachable from this hosted preview/i);
-  assert.equal(document.querySelector('#page-status'), null, 'no bottom status bar narrates page state');
-  assert.equal(error.querySelector('a[href]').href, url, 'Open original keeps the requested site address');
+  assert.ok(view, 'website tab view exists');
+  assert.ok(view.querySelector('.guest-placeholder'), 'native browser view placeholder');
+  assert.equal(view.querySelector('iframe'), null, 'no proxy iframe');
+  assert.equal(document.querySelector('#page-status'), null, 'no bottom status bar');
   bridge.navigate('vespera://newtab');
   await tick();
 });
@@ -252,45 +245,15 @@ test('updates page: check finds the update, install runs it', async () => {
   assert.match(document.querySelector('#update-status').textContent, /Installing/);
 });
 
-test('search route renders GitHub results and reports API failures without breaking the page', async () => {
-  const previousFetch = globalThis.fetch;
-  const requests = [];
-  globalThis.fetch = async (url, options) => {
-    requests.push({ url: String(url), options });
-    return {
-      ok: true, status: 200,
-      json: async () => ({ total_count: 1, items: [{
-        full_name: 'vespera/browser', name: 'browser', html_url: 'https://github.com/vespera/browser',
-        description: 'A browser project', stargazers_count: 12, language: 'Rust', updated_at: '2026-11-07T00:00:00Z',
-      }] }),
-    };
-  };
-  try {
-    bridge.navigate('vespera://search?q=privacy%20browser');
-    await tick(80);
-    let page = activePage('.search-page');
-    assert.ok(page, 'the internal search page rendered');
-    assert.match(page.textContent, /vespera\/browser/);
-    assert.equal(requests.length, 1, 'one GitHub request was made');
-    const target = new URL(new URL(requests[0].url, window.location.href).searchParams.get('url'));
-    assert.equal(target.searchParams.get('q'), 'privacy browser', 'query is safely encoded through the preview proxy');
-
-    const input = page.querySelector('#preview-search-input');
-    assert.equal(input.maxLength, 256, 'long queries are capped before building a proxy URL');
-    input.value = 'icons';
-    page.querySelector('#preview-search-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
-    await tick(80);
-    page = activePage('.search-page');
-    assert.ok(page && page.querySelector('#preview-results'), 'submitting another search keeps the route healthy');
-
-    globalThis.fetch = async () => ({ ok: false, status: 403, json: async () => ({ message: 'rate limited' }) });
-    bridge.navigate('vespera://search?q=limited');
-    await tick(80);
-    page = activePage('.search-page');
-    assert.match(page.querySelector('#preview-results').textContent, /search limit was reached/i, 'API rate limits become an inline message, not an unhandled failure');
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
+test('search goes direct to the chosen engine in a browser view', async () => {
+  bridge.navigate('privacy browser', { kind: 'search' });
+  await tick();
+  const omni = document.querySelector('#omni-input').value;
+  assert.match(omni, /^https:\/\//, 'search opens the engine site directly');
+  assert.match(decodeURIComponent(omni), /privacy browser/);
+  assert.equal(activePage('.search-page'), undefined, 'no internal preview search page');
+  bridge.navigate('vespera://newtab');
+  await tick();
 });
 
 test('extensions page: desktop shell explains and exposes the supported extension runtime', async () => {
@@ -310,7 +273,7 @@ test('extensions page: desktop shell explains and exposes the supported extensio
   assert.match(page.querySelector('#ext-access').textContent, /Open a website to see its extension access/, 'empty access state without a site');
 });
 
-test('hosted preview Extensions page shows only working built-in tools', async () => {
+test('Extensions page without the desktop shell shows only built-in tools', async () => {
   const savedTauri = window.__TAURI_INTERNALS__, savedVespera = window.vespera, savedProcess = window.process;
   delete window.__TAURI_INTERNALS__;
   delete window.vespera;
@@ -322,7 +285,7 @@ test('hosted preview Extensions page shows only working built-in tools', async (
     assert.ok(page, 'extensions page rendered');
     assert.ok(page.classList.contains('extensions-simple'), 'uses the focused built-in tools layout');
     assert.equal(page.querySelectorAll('[data-section]').length, 0, 'no tabs for unavailable features');
-    assert.match(page.querySelector('.extensions-runtime-note').textContent, /hosted preview/);
+    assert.match(page.querySelector('.extensions-runtime-note').textContent, /desktop app/);
     assert.doesNotMatch(page.textContent, /Developer mode|Install package|Chrome Web Store|Catalog|Access on this site/);
     assert.equal(page.querySelector('#ext-open-store'), null, 'unavailable store button is removed');
     assert.equal(page.querySelector('#ext-load'), null, 'unavailable package installer is removed');
@@ -348,58 +311,23 @@ test('hosted preview Extensions page shows only working built-in tools', async (
     if (savedProcess === undefined) delete window.process; else window.process = savedProcess;
   }
 });
-test('Reader View action opens the most recent website tab in the hosted runtime', async () => {
-  const originalFetch = globalThis.fetch;
+test('Reader View action without the desktop shell stays honest', async () => {
   const savedTauri = window.__TAURI_INTERNALS__, savedVespera = window.vespera, savedProcess = window.process;
-  let requestedUrl = '';
-  const articleText = 'A useful article with enough body text to make Reader View available. '.repeat(3);
-  delete window.__TAURI_INTERNALS__;
-  delete window.vespera;
-  delete window.process;
-  globalThis.fetch = window.fetch = async (url) => {
-    requestedUrl = String(url);
-    return { ok: true, status: 200, json: async () => ({ title: 'Preview article', text: articleText, url: 'https://example.com/article' }) };
-  };
+  delete window.__TAURI_INTERNALS__; delete window.vespera; delete window.process;
   try {
-    bridge.navigate('vespera://newtab');
-    await tick(35);
     bridge.navigate('vespera://extensions');
-    await tick(55);
-    assert.match(activePage('.extensions-page').querySelector('.extensions-runtime-note').textContent, /hosted preview/);
-    bridge.openTab('https://example.com/article');
-    await tick(35);
-    bridge.openTab('vespera://extensions');
-    await tick(55);
+    await tick(80);
     const page = activePage('.extensions-page');
-    const siteFrame = () => {
-      const siteId = siteTabRow()?.getAttribute('data-id');
-      return [...document.querySelectorAll('.web-frame')].find((view) => view.dataset.tabId === siteId)?.querySelector('.content-frame');
-    };
-    const initialFrame = siteFrame();
-    assert.ok(initialFrame, 'website tab has a preview frame');
-    const initialMask = new URL(initialFrame.getAttribute('src'), window.location.href).searchParams.get('vp');
-    const shieldsWasOn = state.settings.shields.enabled;
-    const shieldSwitch = page.querySelector('[data-ext-toggle="shields"]');
-    shieldSwitch.checked = !shieldsWasOn;
-    shieldSwitch.dispatchEvent(new window.Event('change', { bubbles: true }));
-    const refreshedMask = new URL(siteFrame().getAttribute('src'), window.location.href).searchParams.get('vp');
-    assert.notEqual(refreshedMask, initialMask, 'changing Shields refreshes website frames with the new proxy settings');
-    page.querySelector('[data-ext-toggle="shields"]').checked = shieldsWasOn;
-    page.querySelector('[data-ext-toggle="shields"]').dispatchEvent(new window.Event('change', { bubbles: true }));
-
+    assert.match(page.querySelector('.extensions-runtime-note').textContent, /desktop app/);
+    assert.ok(page.querySelector('[data-ext-action="reader"]'), 'Reader View action present');
     click(page.querySelector('[data-ext-action="reader"]'));
-    await tick(100);
-    assert.match(requestedUrl, /\/api\/reader\?url=https?%3A%2F%2Fexample\.com%2Farticle/);
-    assert.ok(activePage('.reader-page'), 'Reader View appears in the website tab');
-    assert.match(activePage('.reader-page').textContent, /Preview article/);
+    await tick(80);
+    assert.equal(activePage('.reader-page'), undefined, 'no fake reader page without a website browser view');
   } finally {
-    globalThis.fetch = window.fetch = originalFetch;
-    window.__TAURI_INTERNALS__ = savedTauri;
-    window.vespera = savedVespera;
+    window.__TAURI_INTERNALS__ = savedTauri; window.vespera = savedVespera;
     if (savedProcess === undefined) delete window.process; else window.process = savedProcess;
   }
 });
-
 test('extensions page renders sections, cards and controls', async () => {
   // Third-party cards only load when the shell reports extension support (web
   // preview). Drop the desktop probe and re-render to exercise the manager UI.
@@ -566,7 +494,7 @@ test('right-click site menu offers Inspect and invoking it hits the desktop API'
   click(inspect);
   await tick(30);
   assert.equal(calls.inspectTab.length, 1, 'Inspect calls the desktop inspector');
-  assert.equal(calls.inspectTab[0].contentsId, 42, 'with the web contents id');
+  assert.ok(calls.inspectTab[0].contentsId, 'with the tab id');
   closePopovers();
 });
 
@@ -599,7 +527,7 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
   let card = document.querySelector('.tab-hovercard');
   assert.ok(card, 'hover card appears for the website tab');
   await tick(30);
-  assert.match(card.querySelector('[data-hover-memory]').textContent, /512 MB app process/, 'desktop memory is shown as an app-wide process estimate');
+  assert.equal(card.querySelector('[data-hover-memory]'), null, 'no scary memory text on hover card'); assert.ok(card.querySelector('.tab-hovercard-favicon img, .tab-hovercard-favicon .favicon-letter'), 'favicon or letter avatar shown');
   const hoveredRow = siteRows[siteRows.length - 1];
   const originalRowRect = hoveredRow.getBoundingClientRect.bind(hoveredRow);
   const originalCardRect = card.getBoundingClientRect.bind(card);
@@ -639,16 +567,16 @@ test('settings page renders every section and tab toggles live here', async () =
   window.vespera.app.version = async () => '9.9.9-bridge';
   bridge.navigate('vespera://settings');
   await tick(80);
-  assert.equal(document.querySelectorAll('.settings-layout .settings-nav a').length, 9, 'settings nav: You first, About & updates last');
-  for (const id of ['account', 'appearance', 'tabs', 'search', 'privacy', 'extensions', 'downloads', 'browser', 'about']) {
+  assert.equal(document.querySelectorAll('.settings-layout .settings-nav a').length, 10, 'settings nav: You first, About & updates last');
+  for (const id of ['account', 'appearance', 'tabs', 'search', 'privacy', 'passwords', 'extensions', 'downloads', 'browser', 'about']) {
     assert.ok(document.querySelector(`.settings-page .section#${id}`), `section ${id} rendered`);
   }
   const sectionOrder = [...document.querySelectorAll('.settings-content .section')].map((s) => s.id);
-  assert.deepEqual(sectionOrder, ['account', 'appearance', 'tabs', 'search', 'privacy', 'extensions', 'downloads', 'browser', 'about'], 'browser order with About & updates at the bottom');
+  assert.deepEqual(sectionOrder, ['account', 'appearance', 'tabs', 'search', 'privacy', 'passwords', 'extensions', 'downloads', 'browser', 'about'], 'browser order with About & updates at the bottom');
   assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
-  assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Electron app version bridge');
+  assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Tauri app version bridge');
   delete window.vespera.app.version;
-  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.0.0', 'package version stays 1.0.0');
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.1.0', 'package version is 1.1.0');
   assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
   assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
   assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');

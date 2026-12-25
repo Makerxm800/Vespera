@@ -1,7 +1,7 @@
 /**
  * Vespera Privacy Utilities — link cleaning, search engines, URL helpers.
  * Shared ESM module: imported by the browser renderer directly, and by the
- * Node/Electron side via `await import()` / `require()` (Node 22+).
+ * Node/shell side via `await import()` / `require()` (Node 22+).
  */
 
 /**
@@ -66,10 +66,8 @@ export function strictReferrer(fromUrl, toUrl) {
 /**
  * Vespera search engines. `{query}` is replaced with the URL-encoded query.
  *
- * Proxied engine pages cannot run their scripts, so the hosted preview renders
- * results itself from a plain feed (see `vespera://websearch`). The engine you
- * pick still decides the address the desktop app opens and the "search in your
- * browser" link, and Startpage stays the default for the desktop build.
+ * The engine you pick decides the address the desktop app opens in a native
+ * browser view. Startpage is the default.
  */
 export const SEARCH_ENGINES = {
   startpage: {
@@ -134,8 +132,13 @@ export function encodeSearchQuery(query) {
 }
 
 /** Build a search URL for `query` with the given engine id (default: Startpage). */
-export function buildSearchUrl(query, engineId = 'startpage') {
-  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.startpage;
+export function resolveSearchEngine(engineId = 'startpage', customEngines = []) {
+  return SEARCH_ENGINES[engineId]
+    || (Array.isArray(customEngines) ? customEngines.find((e) => e?.id === engineId && typeof e.search === 'string') : null)
+    || SEARCH_ENGINES.startpage;
+}
+export function buildSearchUrl(query, engineId = 'startpage', customEngines = []) {
+  const engine = resolveSearchEngine(engineId, customEngines);
   return engine.search.replace('{query}', encodeSearchQuery(query));
 }
 
@@ -202,13 +205,12 @@ export const INTERNAL_PAGES = {
   'vespera://account': { title: 'Account', icon: 'user' },
   'vespera://history': { title: 'History', icon: 'clock' },
   'vespera://bookmarks': { title: 'Bookmarks', icon: 'bookmark' },
+  'vespera://reading-list': { title: 'Reading List', icon: 'reader' },
   'vespera://downloads': { title: 'Downloads', icon: 'download' },
   'vespera://shields': { title: 'Shields', icon: 'shield' },
   'vespera://extensions': { title: 'Extensions', icon: 'split' },
   'vespera://logs': { title: 'Logs', icon: 'flask' },
   'vespera://reader': { title: 'Reader View', icon: 'eye' },
-  'vespera://search': { title: 'Preview Search', icon: 'search' },
-  'vespera://websearch': { title: 'Search', icon: 'search' },
   'vespera://updates': { title: 'What’s New', icon: 'sparkle' },
 };
 
@@ -236,7 +238,7 @@ export function internalPageKey(url) {
 /**
  * Only web URLs, our own pages, and (when explicitly allowed by the desktop
  * browser) local file URLs may become tabs. File navigation is opt-in so a
- * hosted preview or an address-bar input can never turn into local-file access.
+ * address-bar input can never turn into local-file access.
  */
 export function safeTabUrl(value, { allowFile = false } = {}) {
   const text = String(value || '').trim();

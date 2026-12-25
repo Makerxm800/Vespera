@@ -88,7 +88,6 @@
 .rail .icon-btn { border-radius: 12px; }
 .rail .icon-btn.active { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
 
-.preview-banner { background: color-mix(in srgb, var(--surface) 60%, var(--bg-2)); }
 .status-bar {
   background: color-mix(in srgb, var(--bg-2) 84%, var(--surface));
   border-top: 1px solid var(--border);

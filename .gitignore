@@ -3,9 +3,8 @@ node_modules/
 /src/renderer/vendor/html2canvas.min.js
 /src/renderer/vendor/html2canvas.LICENSE
 
-# Generated icons (recreated by `npm run icons`); installer script is source
-build/*
-!build/installer.nsh
+# Generated icons (recreated by `npm run icons`)
+build/
 
 # Local build / packaging output
 dist/
@@ -33,3 +32,10 @@ electron-builder-win.yml
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key

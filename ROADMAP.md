@@ -3,14 +3,14 @@
 The community decides what's next — vote at **`vespera://community`** inside the browser.
 Statuses: `open` → `planned` → `in-progress` → `shipped`.
 
-## ✅ Shipped
+## ✅ Shipped — v0.1.0 "First Light"
 
 ### 1. Core privacy engine optimization
 - [x] EasyList-subset filter engine: `||domain^`, wildcards, `^` separators, anchors,
       `@@` exceptions, `$important`, `$badfilter`, `$domain`, `$third-party`, type options
 - [x] Compiled-once regexes + per-hostname bucketing (50k matches ≪ 1s, benchmarked in tests)
 - [x] Tracking-parameter stripping (`utm_*`, `fbclid`, `gclid`, `msclkid`, …)
-- [x] HTTPS upgrades, strict referrer policy, `Sec-GPC` + `DNT` on proxied requests when enabled
+- [x] HTTPS-only upgrades, strict referrer policy, `Sec-GPC` + `DNT` on every request
 - [x] Zero telemetry — permanently locked-off switch in Settings
 
 ### 2. Sleek, modern UI theme overhaul
@@ -25,7 +25,7 @@ Statuses: `open` → `planned` → `in-progress` → `shipped`.
 
 ### 3. Advanced built-in tracker and ad blocking
 - [x] Bundled blocklists: 120+ tracker/telemetry domains, ad-network patterns, annoyances
-- [x] Blocking enforced in the preview proxy and desktop page pipeline, with live counters
+- [x] Network-layer enforcement in the Tauri shell / privacy proxy (cancels before load)
 - [x] Per-site shields popover with live counters + one-click allowlist
 - [x] Cosmetic filtering (hide selectors incl. cookie banners / newsletter popups)
 - [x] Privacy Dashboard: per-site stats, session totals, quick controls
@@ -38,21 +38,28 @@ Statuses: `open` → `planned` → `in-progress` → `shipped`.
 - [x] Status tracking (moderators): open → planned → in-progress → shipped
 
 ### Platform
-- [x] Desktop app on Electron/Chromium with isolated sessions and sandboxed UI
+- [x] Desktop app on Tauri v2 (Rust core + system webview) with sandboxed iframe page isolation
 - [x] Accounts: register / login / profile / sign-out-everywhere (scrypt + HMAC tokens)
 - [x] Sync: settings, bookmarks, history — per-user, last-write-wins
 - [x] Session restore (tabs come back after relaunch)
 - [x] Downloads panel with real download tracking (desktop)
-- [x] Private session (temporary profile that does not load or save browsing data)
+- [x] Incognito window (in-memory partition, full shields)
 - [x] Web preview mode of the same UI (`npm run preview`)
+
+## ✅ Shipped — v1.1.0 "Back to Tauri" (2026-12-25)
+
+- [x] Returned from the 1.0.0 Electron build to Tauri v2: smaller, faster, native icon
+- [x] Saved sign-ins (persistent native-webview sessions) + auth-domain Shields exceptions
+- [x] Built-in password manager (exact-origin matching, on-device only)
+- [x] Windows setup + portable EXE, macOS DMGs, Linux AppImage + .deb
 
 ## 🔜 Next up — vote to prioritize!
 
 - [ ] **End-to-end encrypted sync** — passphrase-derived keys, server can't read your data
 - [ ] **Split view** — two pages side by side in one tab
-- [x] **Reader mode** — distraction-free reading with typography controls
-- [x] **Tab groups** — color-coded groups in both layouts
-- [ ] **Fuller extension compatibility** — today the desktop app runs a subset of extension page scripts and styles; background pages, toolbar popups and request blocking are not supported yet
+- [ ] **Reader mode** — distraction-free reading with typography controls
+- [ ] **Tab groups** — color-coded groups in both layouts
+- [ ] **Extension compatibility** — widen the supported subset (today: page scripts/styles + basic `chrome.*`; no background pages, toolbar popups or `webRequest` blocking — see README 1.1.0)
 - [ ] **Profiles** — separate work/personal spaces with independent data
 - [ ] **Container tabs** — site isolation with per-container cookie jars
 - [ ] **Bundled translation** — on-device page translation, no cloud
