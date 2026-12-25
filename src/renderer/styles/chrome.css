@@ -1250,15 +1250,19 @@ dialog.settings-popup {
   padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-xl);
   background: var(--surface); color: var(--text); box-shadow: var(--shadow);
   overflow: hidden;
+  display: flex; flex-direction: column;
 }
+dialog.settings-popup:not([open]) { display: none; }
 dialog.settings-popup::backdrop { background: rgba(5, 7, 18, .62); backdrop-filter: blur(5px); }
 .settings-popup-head {
+  position: relative; z-index: 2; flex: none;
   display: flex; align-items: center; gap: 8px; padding: 10px 14px;
   border-bottom: 1px solid var(--border); background: var(--bg-2);
 }
+.settings-popup-head [data-settings-close] { position: relative; z-index: 3; flex: none; }
 .settings-popup-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
 .settings-popup-title svg { width: 18px; height: 18px; color: var(--accent); }
-.settings-popup-body { height: calc(100% - 53px); overflow-y: auto; }
+.settings-popup-body { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; width: 100%; height: auto; overflow-y: auto; }
 .settings-popup-body .settings-page { padding-top: 22px; }
 
 /* Menu toggle rows: aligned icon, label, real switch with clear state. */
