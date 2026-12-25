@@ -83,19 +83,20 @@ test("what's new never triggers or records from a private window", async () => {
   }
 });
 
-test('welcome says Chromium and has a version / check-for-updates footer', async () => {
+test('welcome says Tauri (not Chromium/Electron) and has a version / check-for-updates footer', async () => {
   const container = window.document.createElement('div');
   window.document.body.appendChild(container);
   let navigated = '';
   window.vespera = { app: {
-    version: async () => '1.0.0',
-    checkUpdate: async () => ({ ok: true, current: '1.0.0', latest: '1.0.0', updateAvailable: false }),
+    version: async () => '1.1.0',
+    checkUpdate: async () => ({ ok: true, current: '1.1.0', latest: '1.1.0', updateAvailable: false }),
   } };
   try {
-    renderWelcome(container, { navigate: (url) => { navigated = url; }, version: () => '1.0.0' });
-    assert.match(container.textContent, /built on Chromium/);
+    renderWelcome(container, { navigate: (url) => { navigated = url; }, version: () => '1.1.0' });
+    assert.doesNotMatch(container.textContent, /built on Chromium|Electron/);
+    assert.match(container.textContent, /Tauri|system(?:’s|')? web (?:engine|view)|native webview/i);
     assert.doesNotMatch(container.textContent, /system’s web engine/);
-    assert.match(container.querySelector('#w-version').textContent, /1\.0\.0/);
+    assert.match(container.querySelector('#w-version').textContent, /1\.1\.0/);
     container.querySelector('#w-check-update').click();
     await sleep(10);
     assert.match(container.querySelector('#w-update-status').textContent, /up to date/i);

@@ -16,11 +16,11 @@ test('landing page highlights the upcoming package version', () => {
   assert.ok(page.includes(`Vespera v${appVersion}`), `expected site to announce v${appVersion}`);
 });
 
-test('landing page download choices match published bundle types, not portable builds', () => {
+test('landing page download choices match published bundle types (setup + portable, no MSI)', () => {
   for (const suffix of [
-    'x64-setup\\.exe', 'x64_en-US\\.msi', 'aarch64\\.dmg', 'x64\\.dmg', 'amd64\\.AppImage', 'amd64\\.deb',
+    'x64-setup\\.exe', 'x64-portable\\.exe', 'aarch64\\.dmg', 'x64\\.dmg', 'amd64\\.AppImage', 'amd64\\.deb',
   ]) assert.match(page, new RegExp(suffix, 'i'));
-  assert.doesNotMatch(page, /portable/i);
+  assert.doesNotMatch(page, /\.msi/i);
 });
 
 test('landing page is static, local-only and accurately describes current limits', () => {

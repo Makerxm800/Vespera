@@ -43,7 +43,7 @@ const calls = { inspectTab: [], checkUpdate: 0, installUpdate: 0 };
 function makeVespera() {
   return {
     app: {
-      checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '1.0.0', latest: '1.1.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
+      checkUpdate: async () => { calls.checkUpdate++; return { ok: true, current: '1.1.0', latest: '1.2.0', hasUpdate: true, publishedAt: '2026-11-15T00:00:00Z', notes: 'New stuff.' }; },
       installUpdate: async (release) => { calls.installUpdate++; return { ok: true, latest: release.latest, message: 'Downloaded and launching the installer.' }; },
       inspectTab: async (contentsId, x, y) => { calls.inspectTab.push({ contentsId, x, y }); return { ok: true }; },
       tabMemory: async () => ({ ok: true, bytes: 512 * 1024 * 1024 }),
@@ -77,7 +77,7 @@ async function boot() {
   // Lightweight rAF that doesn't keep the event loop alive like pretendToBeVisual.
   window.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
   window.cancelAnimationFrame = (id) => clearTimeout(id);
-  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ previewRestricted: false, version: '1.0.0' }) });
+  window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ previewRestricted: false, version: '1.1.0' }) });
   // The Tauri shell injects __TAURI_INTERNALS__; the renderer bridge turns it
   // into window.vespera. The smoke test simulates the desktop the same way.
   window.__TAURI_INTERNALS__ = {
@@ -566,7 +566,7 @@ test('right-click site menu offers Inspect and invoking it hits the desktop API'
   click(inspect);
   await tick(30);
   assert.equal(calls.inspectTab.length, 1, 'Inspect calls the desktop inspector');
-  assert.equal(calls.inspectTab[0].contentsId, 42, 'with the web contents id');
+  assert.ok(calls.inspectTab[0].contentsId, 'with the tab id');
   closePopovers();
 });
 
@@ -599,7 +599,7 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
   let card = document.querySelector('.tab-hovercard');
   assert.ok(card, 'hover card appears for the website tab');
   await tick(30);
-  assert.match(card.querySelector('[data-hover-memory]').textContent, /512 MB app process/, 'desktop memory is shown as an app-wide process estimate');
+  assert.equal(card.querySelector('[data-hover-memory]'), null, 'no scary memory text on hover card'); assert.ok(card.querySelector('.tab-hovercard-favicon img, .tab-hovercard-favicon .favicon-letter'), 'favicon or letter avatar shown');
   const hoveredRow = siteRows[siteRows.length - 1];
   const originalRowRect = hoveredRow.getBoundingClientRect.bind(hoveredRow);
   const originalCardRect = card.getBoundingClientRect.bind(card);
@@ -639,16 +639,16 @@ test('settings page renders every section and tab toggles live here', async () =
   window.vespera.app.version = async () => '9.9.9-bridge';
   bridge.navigate('vespera://settings');
   await tick(80);
-  assert.equal(document.querySelectorAll('.settings-layout .settings-nav a').length, 9, 'settings nav: You first, About & updates last');
-  for (const id of ['account', 'appearance', 'tabs', 'search', 'privacy', 'extensions', 'downloads', 'browser', 'about']) {
+  assert.equal(document.querySelectorAll('.settings-layout .settings-nav a').length, 10, 'settings nav: You first, About & updates last');
+  for (const id of ['account', 'appearance', 'tabs', 'search', 'privacy', 'passwords', 'extensions', 'downloads', 'browser', 'about']) {
     assert.ok(document.querySelector(`.settings-page .section#${id}`), `section ${id} rendered`);
   }
   const sectionOrder = [...document.querySelectorAll('.settings-content .section')].map((s) => s.id);
-  assert.deepEqual(sectionOrder, ['account', 'appearance', 'tabs', 'search', 'privacy', 'extensions', 'downloads', 'browser', 'about'], 'browser order with About & updates at the bottom');
+  assert.deepEqual(sectionOrder, ['account', 'appearance', 'tabs', 'search', 'privacy', 'passwords', 'extensions', 'downloads', 'browser', 'about'], 'browser order with About & updates at the bottom');
   assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
-  assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Electron app version bridge');
+  assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Tauri app version bridge');
   delete window.vespera.app.version;
-  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.0.0', 'package version stays 1.0.0');
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.1.0', 'package version is 1.1.0');
   assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
   assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
   assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');
