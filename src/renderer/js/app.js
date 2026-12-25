@@ -131,7 +131,7 @@ function openSettingsPopup(section = '') {
     download: downloadUrl, back: () => goBack(),
   };
   try { renderSettings(body, ctx); } catch (err) { diagnostic(err.stack || err.message); }
-  if (section) requestAnimationFrame(() => body.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }));
+  if (section) requestAnimationFrame(() => { const link = body.querySelector(`.settings-nav [data-section="${CSS.escape(section)}"]`); if (link) link.click(); else body.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }); });
   dialog.querySelector('[data-settings-close]').onclick = close;
   // Explicit Escape handling: native dialog cancel can be swallowed when
   // another overlay's keydown handler calls preventDefault first (seen in
@@ -306,7 +306,7 @@ function renderInternalPage(page, url, tab) {
   try { tab.pageCleanup = renderer(page, ctx) || null; }
   catch (err) { diagnostic(err.stack || err.message); page.innerHTML = `<div class="page"><h1>Something went wrong</h1><p>${escapeHtml(err.message)}</p><button class="btn" id="page-retry">Try again</button></div>`; page.querySelector('#page-retry').onclick = ctx.rerenderPage; }
   const section = url.includes('#') ? url.split('#')[1] : '';
-  if (section) requestAnimationFrame(() => page.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }));
+  if (section) requestAnimationFrame(() => { const link = page.querySelector(`.settings-nav [data-section="${CSS.escape(section)}"]`); if (link) link.click(); else page.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }); });
 }
 
 function updateChromeFor(tab) {
