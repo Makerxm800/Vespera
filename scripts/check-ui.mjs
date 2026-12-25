@@ -37,6 +37,29 @@ const failures = [];
 // running the remaining steps, and report them all in one summary at the
 // end (exit nonzero). A single CI run then shows every broken step instead
 // of forcing one fix-push-rerun round per failure.
+
+// Poll for a tab title with diagnostics: a bare waitForFunction timeout
+// says nothing about what the title/url actually were, which made the
+// proxy title flake undebuggable from CI logs.
+async function waitForTabTitle(expected, { tabId = null, timeout = 20000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let actual = null;
+  while (Date.now() < deadline) {
+    actual = await page.evaluate((id) => {
+      const tab = id ? document.querySelector(`#tabstrip [data-id="${id}"]`) : document.querySelector('#tabstrip .tab.active');
+      return {
+        title: tab?.querySelector('.title')?.textContent ?? null,
+        allTitles: [...document.querySelectorAll('#tabstrip .tab .title')].map((el) => el.textContent),
+        omni: document.querySelector('#omni-input')?.value ?? null,
+      };
+    }, tabId).catch(() => null);
+    if (actual?.title === expected) return;
+    await page.waitForTimeout(150);
+  }
+  const frames = page.frames().map((f) => f.url()).join(' | ');
+  throw new Error(`tab title timeout: expected ${JSON.stringify(expected)}, actual ${JSON.stringify(actual?.title)}, allTitles=${JSON.stringify(actual?.allTitles)}, omni=${JSON.stringify(actual?.omni)}, frames=${frames}`);
+}
+
 async function step(name, fn) {
   try {
     await fn();
@@ -415,7 +438,7 @@ try {
     const searchId = await page.locator('#tabstrip .tab.active').getAttribute('data-id');
     assert.ok(await page.locator(`#tabstrip [data-id="${originalId}"]`).count());
     await page.keyboard.press('Control+k'); await page.locator('#palette-q').fill('History'); await page.locator('#palette-q').press('Enter');
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'History');
+    await waitForTabTitle('History');
     assert.equal(await page.locator('#tabstrip .tab').count(), 3);
     assert.ok(await page.locator(`#tabstrip [data-id="${searchId}"]`).count(), 'the search result remains open in its own tab');
     await page.keyboard.press('Control+w'); await page.keyboard.press('Control+w');
@@ -561,7 +584,7 @@ try {
   });
   await step('proxy browsing, title updates, link navigation, back and reload', async () => {
     await go(fixtureUrl + '/?utm_source=test');
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await waitForTabTitle('Fixture Home');
     assert.equal(await page.locator('#omni-input').inputValue(), fixtureUrl + '/');
     await page.locator('#site-info').click();
     assert.match(await page.locator('.site-info-popover').textContent(), /Connection is not secure/);
@@ -578,18 +601,18 @@ try {
     const ctrlTab = page.locator('#tabstrip .tab').filter({ hasText: 'Second page' }).last();
     await ctrlTab.locator('.close').click(); await page.waitForFunction((count) => document.querySelectorAll('#tabstrip .tab').length === count, startCount);
     await frame.locator('#blank').click();
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Second page');
+    await waitForTabTitle('Second page');
     assert.equal(await page.locator('#tabstrip .tab').count(), startCount + 1, 'target=_blank opens a managed browser tab');
     await page.locator('#tabstrip .tab.active .close').click(); await page.waitForFunction((count) => document.querySelectorAll('#tabstrip .tab').length === count, startCount);
     await frame.locator('#next').click();
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Second page');
+    await waitForTabTitle('Second page');
     await page.locator('#btn-back').click();
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await waitForTabTitle('Fixture Home');
     await page.locator('#btn-reload').click();
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await waitForTabTitle('Fixture Home');
   });
   await step('middle-click, mute controls, hover cards and memory preferences work', async () => {
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     let frame = page.frames().find((f) => f.url().includes('/proxy?'));
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForSelector('.tab-hovercard');
     assert.match(await page.locator('.tab-hovercard').textContent(), /Fixture Home/);
@@ -611,7 +634,7 @@ try {
     const openedId = afterMiddle.find((id) => !before.includes(id));
     assert.equal(await page.locator('#tabstrip .tab.active').getAttribute('data-id'), activeId);
     assert.equal(afterMiddle.indexOf(openedId), afterMiddle.indexOf(activeId) + 1, 'middle-clicked links open beside the current tab');
-    await page.waitForFunction((id) => document.querySelector(`#tabstrip [data-id="${id}"] .title`)?.textContent === 'Second page', openedId);
+    await waitForTabTitle('Second page', { tabId: openedId });
     await page.locator(`#tabstrip .tab[data-id="${openedId}"]`).click({ button: 'middle' });
     assert.equal(await page.locator('#tabstrip .tab').count(), before.length, 'middle-click closes the tab when enabled');
 
@@ -621,7 +644,7 @@ try {
     await layoutSettings.locator('[data-setting="tabBehavior.openTabsNextToCurrent"]').uncheck();
     await layoutSettings.locator('[data-setting="tabBehavior.hideCloseButtons"]').check();
     await layoutSettings.locator('[data-setting="tabBehavior.scrollableTabStrip"]').uncheck();
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     assert.equal(await page.locator('body').evaluate((el) => el.classList.contains('tabs-hide-close')), true);
     assert.equal(await page.locator('body').evaluate((el) => el.classList.contains('tabs-no-scroll')), true);
     assert.equal(await page.locator('#tabstrip .tab.active .close').isVisible(), false);
@@ -638,12 +661,12 @@ try {
     await restoreLayoutSettings.locator('[data-setting="tabBehavior.openTabsNextToCurrent"]').check();
     await restoreLayoutSettings.locator('[data-setting="tabBehavior.hideCloseButtons"]').uncheck();
     await restoreLayoutSettings.locator('[data-setting="tabBehavior.scrollableTabStrip"]').check();
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
 
     await go('vespera://settings#tabs');
     const settings = page.locator('.settings-layout .settings-content');
     await settings.locator('[data-setting-select="tabBehavior.tabHoverMode"]').selectOption('preview');
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForSelector('.tab-hovercard.has-preview');
     assert.ok(await page.locator('.tab-hovercard [data-hover-preview]').count(), 'preview area renders in preview mode');
     assert.doesNotMatch(await page.locator('.tab-hovercard').textContent(), /GB app process/, 'no scary memory text on the hover card');
@@ -657,7 +680,7 @@ try {
     assert.equal(await page.locator('body').evaluate((el) => el.classList.contains('tabs-inactive-dimmed')), true);
     await settingsAgain.locator('[data-segment="tabBehavior.inactiveTabAppearance"] [data-v="minimal"]').click();
     assert.equal(await page.locator('body').evaluate((el) => el.classList.contains('tabs-inactive-minimal')), true);
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     await page.locator('#tabstrip .tab.active').hover(); await page.waitForTimeout(450);
     assert.equal(await page.locator('.tab-hovercard').count(), 0, 'tooltip mode with memory off uses the native tab tooltip');
     assert.match(await page.locator('#tabstrip .tab.active').getAttribute('title'), /Fixture Home/);
@@ -670,21 +693,21 @@ try {
     await restoreSettings.locator('[data-setting-select="tabBehavior.tabAudioMode"]').selectOption('click-to-mute');
     await restoreSettings.locator('[data-segment="tabBehavior.inactiveTabAppearance"] [data-v="balanced"]').click();
     await restoreSettings.locator('[data-setting="tabBehavior.middleClickOpensTab"]').uncheck();
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     const countBeforeCurrent = await page.locator('#tabstrip .tab').count();
     frame = page.frames().find((f) => f.url().includes('/proxy?'));
     await frame.locator('#next').click({ button: 'middle' });
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Second page');
+    await waitForTabTitle('Second page');
     assert.equal(await page.locator('#tabstrip .tab').count(), countBeforeCurrent, 'disabling middle-click tab opening navigates the current tab');
     await go('vespera://settings#tabs');
     await page.locator('.settings-layout .settings-content [data-setting="tabBehavior.middleClickOpensTab"]').check();
     await page.locator('.settings-layout .settings-content [data-setting="tabBehavior.middleClickClosesTab"]').uncheck();
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     await page.locator('#tabstrip .tab.active').click({ button: 'middle' });
     assert.equal(await page.locator('#tabstrip .tab').count(), countBeforeCurrent, 'disabling middle-click tab closing leaves the tab open');
     await go('vespera://settings#tabs');
     await page.locator('.settings-layout .settings-content [data-setting="tabBehavior.middleClickClosesTab"]').check();
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
   });
   await step('Shields block a real tracker resource and update the badge', async () => {
     await page.waitForFunction(() => Number(document.querySelector('#shield-count')?.textContent) > 0);
@@ -705,7 +728,7 @@ try {
     await page.locator('[data-remove-exception]').click(); assert.equal(await page.locator('.hub-exception').count(), 0);
     const settingsButton = assertFiniteBox('hub settings button', await page.locator('#hub-settings').boundingBox()); assert.ok(settingsButton.height <= 34);
     await page.locator('#hub-return-site').click();
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await waitForTabTitle('Fixture Home');
   });
   await step('history shows useful visit details and opens a result without replacing the library tab', async () => {
     await page.locator('#btn-bookmark').click();
@@ -720,13 +743,13 @@ try {
     const before = await page.locator('#tabstrip .tab').count();
     await page.locator('.hist-row [data-visit]').first().click();
     await page.waitForFunction((count) => document.querySelectorAll('#tabstrip .tab').length === count + 1, before);
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await waitForTabTitle('Fixture Home');
     await page.locator('#tabstrip .tab.active .close').click();
     await page.waitForFunction((count) => document.querySelectorAll('#tabstrip .tab').length === count, before);
     assert.equal(await page.locator('#tabstrip .tab.active .title').textContent(), 'History');
   });
   await step('downloads retrieve a real file and report browser handoff', async () => {
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     const frame = page.frames().find((f) => f.url().includes('/proxy?'));
     const pending = page.waitForEvent('download'); await frame.locator('#file').click(); const download = await pending;
     assert.equal(download.suggestedFilename(), 'hello.txt');
@@ -737,14 +760,14 @@ try {
     await page.locator('#btn-downloads').click();
     assert.match(await page.locator('.recent-downloads-menu').textContent(), /hello.txt/);
     await page.locator('[data-open-downloads]').click();
-    await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Downloads', null, { timeout: 20000 });
+    await waitForTabTitle('Downloads');
     await page.waitForFunction(() => { const text = document.querySelector('#d-list')?.textContent || ''; return text.includes('hello.txt') && /Downloaded|Sent to browser downloads/.test(text); }, null, { timeout: 20000 });
   });
   await step('Reader View extracts the last article and returns to the extensions page', async () => {
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     await go('vespera://extensions'); await page.locator('[data-ext-action="reader"]').click();
     await page.waitForSelector('#reader-text'); assert.match(await page.locator('#reader-text').textContent(), /calmer web/);
-    await page.locator('#reader-back').click(); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Extensions');
+    await page.locator('#reader-back').click(); await waitForTabTitle('Extensions');
   });
   await step('restricted preview search has honest GitHub results and a full-web link', async () => {
     await page.route(/\/proxy\?.*api\.github\.com/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify( { total_count: 1, items: [{ full_name: 'example/vespera', name: 'vespera', html_url: 'https://github.com/example/vespera', description: 'A test project', stargazers_count: 12, language: 'JavaScript', updated_at: '2026-11-07T00:00:00Z' }] }) }));
@@ -816,7 +839,7 @@ try {
     assert.match(await page.locator('.browser-menu').textContent(), /Check for updates/);
     assert.match(await page.locator('.browser-menu').textContent(), /Tab settings/);
     await page.keyboard.press('Escape');
-    await go(fixtureUrl); await page.waitForFunction(() => document.querySelector('#tabstrip .tab.active .title')?.textContent === 'Fixture Home');
+    await go(fixtureUrl); await waitForTabTitle('Fixture Home');
     await page.locator('#tabstrip .tab.active').click({ button: 'right' });
     await page.waitForSelector('.tab-actions-menu');
     assert.match(await page.locator('.tab-actions-menu').textContent(), /Inspect/);
