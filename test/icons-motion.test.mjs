@@ -38,3 +38,13 @@ test('interaction motion is calm: buttons lift, menu rows and icons do not doubl
   const chrome = read('src/renderer/styles/chrome.css');
   assert.match(chrome, /html\[data-effects="lite"\] canvas \{ display: none !important; \}/, 'lite effects hide decorative canvas elements');
 });
+
+test('settings popup body flows below the head so the close button is clickable', () => {
+  const chrome = read('src/renderer/styles/chrome.css');
+  // .page-scroll is absolute inset:0 for tab pages; the popup body reuses
+  // that class, so it must explicitly opt back into normal flow or it
+  // covers the popup head (including the X) and intercepts its clicks.
+  assert.match(chrome, /dialog\.settings-popup \{[^}]*display: flex; flex-direction: column;/);
+  assert.match(chrome, /\.settings-popup-body \{ position: relative; inset: auto; flex: 1 1 auto; min-height: 0;/);
+  assert.match(chrome, /\.settings-popup-head \{[^}]*position: relative; z-index: 2; flex: none;/);
+});
