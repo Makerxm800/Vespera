@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 — 2026-12-25
+
+- Changed: Vespera is back on Tauri v2 — the 1.0.0 Electron/Chromium build is retired. The native shell (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) means a much smaller download, faster startup, less memory, and the real native app icon everywhere, instead of bundling a whole Chromium.
+- Kept: everything from 1.0.0 that matters day to day — Twilight identity, tabs and groups, Shields, Reader View, downloads, history, bookmarks, accounts/sync, community voting, themes and wallpapers, default-browser flow, and the first-run tour / What's new.
+- Sign-ins stay signed in: site sessions and cookies persist in the native webview profile across restarts, and Shields has exceptions for sign-in/auth domains so Google/Microsoft-style login pages are not broken by blocking.
+- New: a built-in password manager — save logins per site (matched to the exact origin), autofill them on return, and manage them in Settings. Saved passwords stay on this device and are never included in local backups or sync.
+- Honest limit — extensions are a subset, not full Chrome: compatible extensions' page scripts and styles run with a basic `chrome.*` surface (storage, runtime, i18n), with permission review, pinning and per-site access. Background pages/service workers, toolbar popups, and `webRequest` blocking are not supported, and Vespera says so on the extension card instead of silently failing. Built-in tools cover the common cases.
+- Downloads: Windows is now a setup EXE plus a portable EXE (the portable build needs the WebView2 runtime already installed; the setup bundles it). macOS DMGs (Apple silicon + Intel) and Linux AppImage + .deb continue. No MSI.
+- Release hygiene: notes come from this changelog only (no auto-generated sections, no @-mentions), the release tag must match the app version, and CI now checks/tests the Rust core on Ubuntu, Windows and macOS 15 plus the Node and UI suites.
+
 ## 1.0.0
 
 - Changed: Vespera is remade on Electron/Chromium for Windows, macOS and Linux — real browser tabs and sessions instead of a system-webview proxy. Identity and every feature kept.
@@ -7,6 +17,7 @@
 - Fixed: default browser end-to-end — HTTP/HTTPS/HTML registration in installers and Settings, accurate OS detection, opens the correct Windows/macOS/Linux flow, re-checks on return, external links open in Vespera. Never fakes the OS confirmation.
 - Improved: Shields at the network layer (tracker/ad blocking, counters, allowlist, tracking-parameter stripping, HTTPS upgrade, GPC/DNT); private windows use a separate in-memory session; permission prompts for camera/mic/location/notifications.
 - Improved: icons match actions, calmer motion, restored background tabs sleep until clicked, honest search labelling, version notes agree everywhere.
+- Note: superseded by 1.1.0, which returns to Tauri (see above).
 
 ## 0.2.13
 
