@@ -289,20 +289,44 @@ export function renderSettings(container, ctx) {
   // settled position with the scrollbar/keyboard).
   let pinnedSection = null;
   let pinnedSettledTop = null;
-  let pinSettleTimer = null;
+  let pinPollTimer = null;
   const releasePin = () => {
     pinnedSection = null;
     pinnedSettledTop = null;
-    if (pinSettleTimer) { clearTimeout(pinSettleTimer); pinSettleTimer = null; }
+    if (pinPollTimer) { clearInterval(pinPollTimer); pinPollTimer = null; }
+  };
+  // Stability-based settle: poll scrollTop and only mark settled after it
+  // is unchanged across consecutive checks. A fixed timer can fire while a
+  // long smooth scroll is still travelling (headless/slow windows coalesce
+  // scroll events), and the next scroll event would then release the pin
+  // mid-travel and let scroll-spy overwrite the clicked section.
+  const watchPinSettle = () => {
+    if (pinPollTimer) clearInterval(pinPollTimer);
+    let lastTop = container.scrollTop;
+    let stableChecks = 0;
+    pinPollTimer = setInterval(() => {
+      if (!pinnedSection) { clearInterval(pinPollTimer); pinPollTimer = null; return; }
+      const top = container.scrollTop;
+      stableChecks = top === lastTop ? stableChecks + 1 : 0;
+      lastTop = top;
+      if (stableChecks >= 3) {
+        pinnedSettledTop = top;
+        clearInterval(pinPollTimer);
+        pinPollTimer = null;
+      }
+    }, 100);
+  };
+  const pinSection = (sectionId) => {
+    pinnedSection = sectionId;
+    pinnedSettledTop = null;
+    setActiveSection(sectionId);
+    watchPinSettle();
   };
   const syncSettingsNav = () => {
     if (pinnedSection) {
-      if (pinnedSettledTop === null) {
-        // Still travelling: re-arm the settle check on every scroll event.
-        if (pinSettleTimer) clearTimeout(pinSettleTimer);
-        pinSettleTimer = setTimeout(() => { pinnedSettledTop = container.scrollTop; }, 180);
-        return;
-      }
+      // Never release during travel: scroll events alone cannot unpin
+      // until the position has settled.
+      if (pinnedSettledTop === null) return;
       if (Math.abs(container.scrollTop - pinnedSettledTop) <= 48) return;
       releasePin();
     }
@@ -318,21 +342,23 @@ export function renderSettings(container, ctx) {
     }
     setActiveSection(current);
   };
-  const releasePinAndSync = () => { if (pinnedSection) { releasePin(); syncSettingsNav(); } };
+  // Manual input releases the pin only after the click scroll has settled;
+  // during travel it must not hand control back to scroll-spy.
+  const releasePinAndSync = () => {
+    if (pinnedSection && pinnedSettledTop !== null) { releasePin(); syncSettingsNav(); }
+  };
+  const releasePinOnKey = (e) => {
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) releasePinAndSync();
+  };
   container.addEventListener('scroll', syncSettingsNav, { passive: true });
   container.addEventListener('wheel', releasePinAndSync, { passive: true });
   container.addEventListener('touchmove', releasePinAndSync, { passive: true });
+  container.addEventListener('keydown', releasePinOnKey);
   requestAnimationFrame(syncSettingsNav);
   navLinks.forEach((a) => a.onclick = (e) => {
     e.preventDefault();
-    pinnedSection = a.dataset.section;
-    pinnedSettledTop = null;
-    setActiveSection(pinnedSection);
+    pinSection(a.dataset.section);
     container.querySelector('#' + a.dataset.section)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    // If the page is already at the target (no scroll events fire), settle
-    // the pin anyway so a later manual scroll can release it.
-    if (pinSettleTimer) clearTimeout(pinSettleTimer);
-    pinSettleTimer = setTimeout(() => { if (pinnedSection) pinnedSettledTop = container.scrollTop; }, 900);
   });
   const readSetting = (path) => path.split('.').reduce((value, key) => value?.[key], state.settings);
   container.querySelectorAll('[data-segment]').forEach((group) => group.onclick = (e) => {
@@ -789,6 +815,7 @@ export function renderSettings(container, ctx) {
     container.removeEventListener('scroll', syncSettingsNav);
     container.removeEventListener('wheel', releasePinAndSync);
     container.removeEventListener('touchmove', releasePinAndSync);
+    container.removeEventListener('keydown', releasePinOnKey);
     for (const url of wallpaperThumbnailUrls) URL.revokeObjectURL(url);
   };
 }
