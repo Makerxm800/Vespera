@@ -51,7 +51,7 @@ try {
     assert.match(await tour.textContent(), /Search is ready to go/);
     assert.match(await tour.textContent(), /Search engine\s*Startpage/);
     await tour.locator('[data-tour="skip"]').click();
-    await page.waitForTimeout(80);
+    await page.waitForFunction(() => !document.querySelector('dialog.vespera-tour'), null, { timeout: 5000 });
     assert.equal(await page.locator('dialog.vespera-tour').count(), 0, 'the tour closes on Skip');
     await page.reload();
     await page.waitForTimeout(1500);
@@ -62,7 +62,7 @@ try {
     assert.equal(await page.locator('#rail [data-nav="vespera://settings"]').count(), 0, 'Settings is removed from the left rail');
     assert.equal(await page.locator('#vtabs-foot [data-nav="vespera://settings"]').count(), 0, 'Settings is removed from the vertical sidebar');
     assert.match(await page.locator('.nt-hero h1').textContent(), /Welcome to Vespera/);
-    const before = await page.locator('#nt-time').textContent(); await page.waitForTimeout(1200); assert.notEqual(await page.locator('#nt-time').textContent(), before);
+    const before = await page.locator('#nt-time').textContent(); await page.waitForFunction((t) => document.querySelector('#nt-time')?.textContent !== t, before, { timeout: 5000 });
     for (const id of ['wc-min', 'wc-close']) assert.equal(await page.locator('#' + id).isVisible(), true);
     assert.equal(await page.locator('#wc-max').count(), 0, 'the hosted preview has no window to maximize, so the control is not offered');
     const image = await page.locator('.nt-wallpaper').evaluate((el) => getComputedStyle(el).backgroundImage.match(/url\("?([^"\)]+)/)?.[1]);
@@ -74,20 +74,25 @@ try {
       button: getComputedStyle(el).transitionProperty,
       icon: getComputedStyle(el.querySelector('svg')).transitionProperty,
     }));
-    assert.match(transitions.button, /transform/);
-    assert.match(transitions.icon, /transform/);
-    await control.hover(); await page.waitForTimeout(280);
+    assert.match(transitions.button, /transform/, 'the button itself transitions its hover lift');
+    // Icons deliberately do NOT transition transform (interactions.css):
+    // a second transform on top of the button's lift feels jittery.
+    assert.match(transitions.icon, /color/);
+    assert.doesNotMatch(transitions.icon, /transform/, 'icons get no second transform over the button lift');
+    await control.hover();
     const effects = await page.evaluate(() => document.documentElement.dataset.effects);
     if (effects === 'lite') {
       // CI runners have few cores, so auto effects correctly selects lite:
       // no lift there. Force full effects to prove the lift still exists.
       assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none', 'lite effects disables hover lift');
       await page.evaluate(() => { document.documentElement.dataset.effects = 'full'; });
-      await page.mouse.move(0, 0); await control.hover(); await page.waitForTimeout(280);
+      await page.mouse.move(0, 0); await control.hover();
     }
-    assert.notEqual(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
+    // Wait for the 240ms transition to actually land instead of sleeping a
+    // fixed 280ms, which slow CI runners can miss.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#btn-home')).transform !== 'none', null, { timeout: 5000 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert.equal(await control.evaluate((el) => getComputedStyle(el).transform), 'none');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#btn-home')).transform === 'none', null, { timeout: 5000 });
     assert.equal(await control.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.mouse.move(0, 0);
@@ -207,7 +212,7 @@ try {
     await go('vespera://settings#tabs');
     await page.locator('.settings-layout .settings-content [data-segment="tabLayout"] [data-v="horizontal"]').click();
     await go('vespera://newtab');
-    await page.waitForTimeout(250); await page.reload(); await page.waitForSelector('#tabstrip .tab.active');
+    await page.waitForTimeout(700); await page.reload(); await page.waitForSelector('#tabstrip .tab.active');
     assert.deepEqual(await page.locator('.tab-group-header').evaluateAll((headers) => headers.map((node) => node.dataset.groupHeader)), [groupId, secondGroupId], 'vertical group order survives a session reload');
     assert.equal(await page.locator(`#tabstrip [data-group-header="${groupId}"]`).getAttribute('data-group-color'), 'pink');
     await page.locator(`#tabstrip [data-group-header="${secondGroupId}"]`).click({ button: 'right' });
@@ -645,7 +650,7 @@ try {
     await page.locator('#a-submit').click(); await page.waitForSelector('#p-sync-now');
     assert.match(await page.locator('.profile-name').textContent(), /Preview Tester/);
     assert.ok(await page.evaluate(() => localStorage.getItem('vespera.token')));
-    await page.waitForTimeout(250); await page.reload(); await page.waitForSelector('#p-sync-now');
+    await page.waitForTimeout(700); await page.reload(); await page.waitForSelector('#p-sync-now');
     await page.locator('#p-sync-now').click(); await page.waitForFunction(() => document.querySelector('#p-sync-status')?.textContent === 'Synced', null, { timeout: 20000 });
     await page.locator('#p-signout').click(); await page.waitForSelector('#auth-form');
     assert.equal(await page.evaluate(() => localStorage.getItem('vespera.token')), null);
@@ -700,7 +705,7 @@ try {
     await page.keyboard.press('Escape');
   });
   await step('session restores the active tab after a real reload', async () => {
-    await go('vespera://history'); await page.waitForTimeout(250); const count = await page.locator('#tabstrip .tab').count();
+    await go('vespera://history'); await page.waitForTimeout(700); const count = await page.locator('#tabstrip .tab').count();
     await page.reload(); await page.waitForSelector('#tabstrip .tab.active'); assert.equal(await page.locator('#tabstrip .tab').count(), count); assert.match(await page.locator('#omni-input').inputValue(), /history/);
   });
   await step('preview minimize/close are honest, reversible dock actions', async () => {
