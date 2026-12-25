@@ -395,6 +395,11 @@ export const platform = {
     frame.addEventListener('load', () => {
       handlers.onLoading(false);
       if (tab.muted) this.setAudioMuted(view, true);
+      // Ask the bridge to re-report title/url; a report posted before the
+      // host listener was ready (or during back/forward restore) is lost
+      // otherwise and the tab title stays stale.
+      const ask = () => { try { frame.contentWindow?.postMessage({ type: 'vespera:report' }, '*'); } catch {} };
+      ask(); setTimeout(ask, 300); setTimeout(ask, 1200);
     }, options);
     const onMessage = (e) => {
       // Only this tab's opaque-origin frame may report its navigation.
