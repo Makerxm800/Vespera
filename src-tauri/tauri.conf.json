@@ -36,7 +36,8 @@
     },
     "windows": {
       "webviewInstallMode": {
-        "type": "offlineInstaller"
+        "type": "downloadBootstrapper",
+        "silent": true
       },
       "nsis": {
         "headerImage": "icons/installer-header.bmp",

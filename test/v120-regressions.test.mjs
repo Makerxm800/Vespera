@@ -79,3 +79,8 @@ test('no duplicated tauri command attributes (release build E0255)', () => {
   assert.match(lib, /#\[tauri::command\]\nfn app_version/);
   assert.equal((lib.match(/fn app_server_origin/g) || []).length, 1);
 });
+
+test('windows setup stays small (bootstrapper, not offline WebView2)', () => {
+  const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+  assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
+});
