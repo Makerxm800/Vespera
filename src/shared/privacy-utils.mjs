@@ -66,10 +66,8 @@ export function strictReferrer(fromUrl, toUrl) {
 /**
  * Vespera search engines. `{query}` is replaced with the URL-encoded query.
  *
- * Proxied engine pages cannot run their scripts, so the hosted preview renders
- * results itself from a plain feed (see `vespera://websearch`). The engine you
- * pick still decides the address the desktop app opens and the "search in your
- * browser" link, and Startpage stays the default for the desktop build.
+ * The engine you pick decides the address the desktop app opens in a native
+ * browser view. Startpage is the default.
  */
 export const SEARCH_ENGINES = {
   startpage: {
@@ -213,8 +211,6 @@ export const INTERNAL_PAGES = {
   'vespera://extensions': { title: 'Extensions', icon: 'split' },
   'vespera://logs': { title: 'Logs', icon: 'flask' },
   'vespera://reader': { title: 'Reader View', icon: 'eye' },
-  'vespera://search': { title: 'Preview Search', icon: 'search' },
-  'vespera://websearch': { title: 'Search', icon: 'search' },
   'vespera://updates': { title: 'What’s New', icon: 'sparkle' },
 };
 
@@ -242,7 +238,7 @@ export function internalPageKey(url) {
 /**
  * Only web URLs, our own pages, and (when explicitly allowed by the desktop
  * browser) local file URLs may become tabs. File navigation is opt-in so a
- * hosted preview or an address-bar input can never turn into local-file access.
+ * address-bar input can never turn into local-file access.
  */
 export function safeTabUrl(value, { allowFile = false } = {}) {
   const text = String(value || '').trim();
