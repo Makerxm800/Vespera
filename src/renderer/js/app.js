@@ -133,11 +133,16 @@ function openSettingsPopup(section = '') {
   try { renderSettings(body, ctx); } catch (err) { diagnostic(err.stack || err.message); }
   if (section) requestAnimationFrame(() => body.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }));
   dialog.querySelector('[data-settings-close]').onclick = close;
+  // Explicit Escape handling: native dialog cancel can be swallowed when
+  // another overlay's keydown handler calls preventDefault first (seen in
+  // headless CI), leaving the popup stuck open.
+  dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
   dialog.querySelector('[data-settings-full]').onclick = () => { close(); openSettingsPage(section); };
   dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
   dialog.addEventListener('cancel', () => { dialog.remove(); platform.syncGuests(); });
   if (typeof dialog.showModal === 'function') dialog.showModal();
   else dialog.setAttribute('open', '');
+  dialog.querySelector('[data-settings-close]')?.focus({ preventScroll: true });
   platform.syncGuests();
 }
 /** A sleeping tab keeps its place, title and history but frees the page it was showing. */
@@ -539,6 +544,7 @@ function handlePageShortcut(tab, action) {
     case 'zoom-out': setZoom(-.1); break;
     case 'zoom-reset': setZoom(0, true); break;
     case 'palette': openPalette({ actions: paletteActions() }); break;
+    case 'settings': openSettingsPopup(); break;
     case 'history': navigate('vespera://history'); break;
     case 'downloads': navigate('vespera://downloads'); break;
     case 'home': navigate(state.settings.homepage, { tab }); break;
@@ -1442,12 +1448,14 @@ function wireKeyboard() {
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     const field = /^(input|textarea|select)$/i.test(e.target.tagName) || e.target.isContentEditable;
     if (e.key === 'Escape') {
+      const settingsPopup = document.querySelector('dialog.settings-popup');
+      if (settingsPopup) { e.preventDefault(); settingsPopup.querySelector('[data-settings-close]')?.click(); return; }
       closePopover();
       if (paletteOpen()) closePalette();
       closeFind();
       return;
     }
-    else if (mod && !e.shiftKey && !e.altKey && key === ',') { e.preventDefault(); openSettingsPopup(); }
+    else if (mod && !e.shiftKey && !e.altKey && (key === ',' || e.code === 'Comma')) { e.preventDefault(); openSettingsPopup(); }
     else if (mod && e.shiftKey && key === 't') { e.preventDefault(); tabs.reopenClosed() || toast('No recently closed tabs.', 'info'); }
     else if (mod && e.shiftKey && key === 'n') { e.preventDefault(); createPrivateSession(); }
     else if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(key)) { e.preventDefault(); tabShortcut('tab-' + key); }
@@ -1724,7 +1732,7 @@ function boot() {
       if (!shieldFlushTimer) shieldFlushTimer = setTimeout(flushShieldQueue, 200);
     });
     window.vespera.on('browser:shortcut', (action) => {
-      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), fullscreen: () => window.vespera.window.toggleFullscreen() };
+      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), settings: () => openSettingsPopup(), fullscreen: () => window.vespera.window.toggleFullscreen() };
       if (actions[action]) actions[action]();
       else if (!tabShortcut(action) && INTERNAL_PAGES['vespera://' + action]) navigate('vespera://' + action);
     });
