@@ -1,7 +1,7 @@
 /**
  * Vespera Privacy Utilities — link cleaning, search engines, URL helpers.
  * Shared ESM module: imported by the browser renderer directly, and by the
- * Node/Electron side via `await import()` / `require()` (Node 22+).
+ * Node/shell side via `await import()` / `require()` (Node 22+).
  */
 
 /**
@@ -134,8 +134,13 @@ export function encodeSearchQuery(query) {
 }
 
 /** Build a search URL for `query` with the given engine id (default: Startpage). */
-export function buildSearchUrl(query, engineId = 'startpage') {
-  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.startpage;
+export function resolveSearchEngine(engineId = 'startpage', customEngines = []) {
+  return SEARCH_ENGINES[engineId]
+    || (Array.isArray(customEngines) ? customEngines.find((e) => e?.id === engineId && typeof e.search === 'string') : null)
+    || SEARCH_ENGINES.startpage;
+}
+export function buildSearchUrl(query, engineId = 'startpage', customEngines = []) {
+  const engine = resolveSearchEngine(engineId, customEngines);
   return engine.search.replace('{query}', encodeSearchQuery(query));
 }
 
@@ -202,6 +207,7 @@ export const INTERNAL_PAGES = {
   'vespera://account': { title: 'Account', icon: 'user' },
   'vespera://history': { title: 'History', icon: 'clock' },
   'vespera://bookmarks': { title: 'Bookmarks', icon: 'bookmark' },
+  'vespera://reading-list': { title: 'Reading List', icon: 'reader' },
   'vespera://downloads': { title: 'Downloads', icon: 'download' },
   'vespera://shields': { title: 'Shields', icon: 'shield' },
   'vespera://extensions': { title: 'Extensions', icon: 'split' },

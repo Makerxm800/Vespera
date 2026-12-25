@@ -1,4 +1,4 @@
-/** Site permission rules. Pure functions so the policy can be unit-tested without Electron. */
+/** Site permission rules. Pure functions so the policy can be unit-tested without a shell. */
 'use strict';
 
 /** Harmless capabilities that pages expect to just work (video fullscreen, "Copy" buttons). */

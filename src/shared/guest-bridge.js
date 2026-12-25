@@ -1,8 +1,11 @@
-/** The guest bridge script injected into every proxied page.
+/** The guest bridge script injected into every proxied page (iframe fallback).
  *  Single source of truth: the Rust proxy (src-tauri) embeds this exact script
  *  (see build.rs) so the preview behaves identically in the Tauri app and the
  *  browser preview. It reports page state, routes link gestures to the host,
- *  counts blocked resources and manages tab audio muting. */
+ *  counts blocked resources, manages tab audio muting, and reports login
+ *  form submits to the host UI as vespera:login { origin, username, password }
+ *  so the password manager can offer to save them. Passwords are only ever
+ *  posted to the parent UI on submit — never stored in the page. */
 'use strict';
 
 function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
@@ -77,6 +80,7 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
       }else if(event.data.type==='vespera:find')findInPage(event.data);
       else if(event.data.type==='vespera:find-clear')clearFind();
       else if(event.data.type==='vespera:ext-exec'&&event.source===parent&&typeof event.data.code==='string'){try{(0,eval)(event.data.code)}catch(e){console.error('[Vespera extension]',e)}}
+      else if(event.data.type==='vespera:autofill'){fillLogin(event.data.username,event.data.password)}
       else if(event.data.type==='vespera:print'){try{window.print()}catch{}}
     });
     const routeShortcut=event=>{
@@ -147,8 +151,46 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
       const a=e.target.closest?.('a[href]'),img=e.target.closest?.('img');
       parent.postMessage({type:'vespera:context',x:e.clientX,y:e.clientY,link:a?original(a.getAttribute('href')):null,image:img?original(img.getAttribute('src')):null,selection:String(window.getSelection()||'').slice(0,2000)},'*');
     },true);
+    const pageOrigin=()=>{try{return new URL(cfg.url).origin}catch{return ''}};
+    const usernameFor=(form,passwordField)=>{
+      const fields=[...form.querySelectorAll('input')];
+      const named=fields.find(f=>/username|email|login/i.test(f.autocomplete||'')||f.type==='email');
+      if(named?.value)return named.value;
+      const before=fields.slice(0,fields.indexOf(passwordField)).reverse().find(f=>['text','email','tel',''].includes(f.type)&&f.value);
+      return before?.value||'';
+    };
+    function fillLogin(username,password){
+      const passwordField=document.querySelector('input[type="password"]');
+      if(!passwordField)return;
+      const form=passwordField.closest('form')||document;
+      const fields=[...form.querySelectorAll('input')];
+      const usernameField=fields.find(f=>/username|email|login/i.test(f.autocomplete||'')||f.type==='email')
+        ||fields.slice(0,fields.indexOf(passwordField)).reverse().find(f=>['text','email','tel',''].includes(f.type));
+      const setValue=(field,value)=>{
+        if(!field)return;
+        const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')?.set;
+        if(setter)setter.call(field,value);else field.value=value;
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+        field.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      setValue(usernameField,String(username||''));
+      setValue(passwordField,String(password||''));
+      passwordField.focus();
+    }
+    let loginFormReported=false;
+    const reportLoginForm=()=>{
+      if(loginFormReported||typeof document.querySelector!=='function'||!document.querySelector('input[type="password"]'))return;
+      loginFormReported=true;
+      parent.postMessage({type:'vespera:login-form',origin:pageOrigin(),url:cfg.url,hasPassword:true},'*');
+    };
+    document.addEventListener('DOMContentLoaded',reportLoginForm);
+    setTimeout(reportLoginForm,600);setTimeout(reportLoginForm,2000);
     document.addEventListener('submit',e=>{
       const f=e.target;if(!(f instanceof HTMLFormElement))return;
+      const passwordField=f.querySelector('input[type="password"]');
+      if(passwordField?.value){
+        parent.postMessage({type:'vespera:login',origin:pageOrigin(),url:cfg.url,username:usernameFor(f,passwordField),password:passwordField.value},'*');
+      }
       e.preventDefault();
       if((f.method||'get').toLowerCase()!=='get'){alert('This form needs the desktop app. The web preview does not submit account or payment forms.');return;}
       const url=new URL(original(f.getAttribute('action'))||cfg.url);
