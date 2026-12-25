@@ -302,6 +302,19 @@ try {
     assert.match(await page.locator('.default-browser-row').textContent(), /installed desktop app/i);
     assert.doesNotMatch(await page.locator('.default-browser-row').textContent(), /now your default/i);
     assert.equal(await page.locator('#replay-tour-2').count(), 1, 'the tour can be replayed from Settings');
+    // Clicking a mid-page section must stay active after the smooth scroll
+    // settles — scroll-spy must not overwrite it with a neighbouring section.
+    await page.locator('.settings-layout .settings-nav [data-section="search"]').click();
+    await page.waitForFunction(() => document.querySelector('.settings-layout .settings-nav a.active')?.dataset.section === 'search', null, { timeout: 10000 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.page-scroll:not(.hidden)');
+      if (!el) return false;
+      const w = window.__vesperaSettle2 || (window.__vesperaSettle2 = { top: -1, stable: 0 });
+      w.stable = el.scrollTop === w.top ? w.stable + 1 : 0;
+      w.top = el.scrollTop;
+      return w.stable >= 5;
+    }, null, { timeout: 15000, polling: 100 });
+    assert.equal(await page.locator('.settings-layout .settings-nav a.active').getAttribute('data-section'), 'search', 'clicked Search section stays active after scrolling settles');
     await page.locator('.settings-nav [data-section="appearance"]').click();
   });
   await step('command-palette searches and utility pages open in new tabs without replacing current work', async () => {
