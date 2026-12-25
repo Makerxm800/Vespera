@@ -4,7 +4,7 @@ import { escapeHtml } from './toasts.js';
 import { icon } from './icons.js';
 import { INTERNAL_PAGES, classifyInput } from '../../shared/privacy-utils.mjs';
 
-export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
+export function initOmnibox({ onNavigate }) {
   const input = document.getElementById('omni-input');
   const dropdown = document.getElementById('suggestions');
   const engineTag = document.getElementById('engine-tag');
@@ -20,10 +20,10 @@ export function initOmnibox({ onNavigate, isPreviewSearch = () => false }) {
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', 'suggestions'); input.setAttribute('aria-expanded', 'false');
   dropdown.setAttribute('role', 'listbox');
-  const engineName = () => isPreviewSearch() ? 'GitHub preview' : ({ startpage: 'Startpage', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || (state.settings.customSearchEngines || []).find((e) => e.id === state.settings.searchEngine)?.name || 'Startpage');
+  const engineName = () => ({ startpage: 'Startpage', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || (state.settings.customSearchEngines || []).find((e) => e.id === state.settings.searchEngine)?.name || 'Startpage');
   function refreshEngine() {
     engineTag.textContent = engineName();
-    input.placeholder = isPreviewSearch() ? 'Search GitHub or enter an allowed website' : 'Search the web or type a URL';
+    input.placeholder = 'Search the web or type a URL';
   }
   function highlight(text, q) {
     const raw = String(text || ''), i = raw.toLowerCase().indexOf(q.toLowerCase());

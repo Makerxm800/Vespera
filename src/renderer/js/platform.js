@@ -1,31 +1,17 @@
-/** Platform bridge. Website frames are isolated from the privileged browser UI.
+/** Platform bridge. Website tabs are native Tauri child browser views.
  *
- * Desktop (Tauri): each website tab is a native child webview ("guest")
- * positioned over a placeholder div in the tab's view. The placeholder
- * reports its bounds; the guest is shown only while its tab is active and
- * no HTML overlay (popover, menu, dialog, palette, settings popup) needs
- * the space — a native webview always composites above the UI layer.
+ * Each website tab is a native child browser view ("guest") positioned over
+ * a placeholder div in the tab's view. The placeholder reports its bounds;
+ * the browser view is shown only while its tab is active and no HTML overlay
+ * (popover, menu, dialog, palette, settings popup) needs the space — a native
+ * browser view always composites above the UI layer.
  *
- * Web preview (no guest API): pages load in a sandboxed iframe through
- * the proxy, exactly as before.
+ * There is no web preview: without the desktop shell the placeholder stays
+ * empty and says websites open in the Vespera app.
  */
 import { state } from './state.js';
 import { safeTabUrl } from '../../shared/privacy-utils.mjs';
 import { loginDetectionScript, pendingLoginScript, autofillScript } from './passwords.js';
-
-export function previewPrefsMask(docUrl) {
-  const s = state.settings.shields;
-  let mask = (s.enabled ? 1 : 0) | (s.blockTrackers ? 2 : 0) | (s.blockAds ? 4 : 0) | (s.blockAnnoyances ? 8 : 0) | (s.gpc ? 16 : 0);
-  try { if (state.settings.allowlist[new URL(docUrl).hostname]) mask |= 32; } catch {}
-  return mask;
-}
-export function proxyUrl(url, docUrl = url) {
-  const u = new URL('/proxy', location.origin);
-  u.searchParams.set('url', url);
-  if (state.settings.extensions?.darkPages) u.searchParams.set('vespera_dark', '1');
-  u.searchParams.set('vp', String(previewPrefsMask(docUrl)));
-  return u.href;
-}
 
 const guestApi = () => {
   const guest = window.vespera?.guest;
@@ -33,7 +19,7 @@ const guestApi = () => {
 };
 
 /* ------------------------------------------------------------------ */
-/* Guest registry: one native child webview per website tab.          */
+/* Guest registry: one native child browser view per website tab.          */
 /* Records outlive individual view bindings (navigating to an         */
 /* internal page and back reuses the guest); they are closed when     */
 /* the tab closes or sleeps.                                          */
@@ -252,7 +238,7 @@ function applyGuestMute(record) {
 export const platform = {
   /** Desktop app (Tauri shell exposes window.vespera). */
   get isDesktop() { return typeof window.vespera === 'object' && window.vespera !== null; },
-  /** True when native child-webview guests exist; false = iframe proxy. */
+  /** True when native child browser views exist (desktop app). */
   get hasGuest() { return Boolean(guestApi()); },
   get isPrivate() { return Boolean(window.vespera?.window?.isPrivate); },
   minimize() { window.vespera?.window?.minimize(); },
@@ -280,17 +266,13 @@ export const platform = {
       applyGuestMute(record);
       return true;
     }
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
-      try { frame.contentWindow.postMessage({ type: 'vespera:mute', muted: Boolean(muted) }, '*'); return true; } catch {}
-    }
     return false;
   },
   async memoryBytes() {
     if (!this.isDesktop || typeof window.vespera?.app?.tabMemory !== 'function') return null;
     try {
       // Tauri reports the memory of Vespera's native process; there is no
-      // honest per-tab figure for system-webview guests.
+      // honest per-tab figure for browser-view guests.
       const result = await window.vespera.app.tabMemory();
       return result?.ok && Number.isFinite(result.bytes) && result.bytes >= 0 ? result.bytes : null;
     } catch { return null; }
@@ -305,59 +287,25 @@ export const platform = {
     } catch { /* not exposed by this browser */ }
     return null;
   },
-  async capturePreview(view) {
-    // Native guests cannot be snapshotted from the UI layer; tab hover
-    // shows its placeholder instead of a stale or fake image.
-    if (this.isGuestView(view)) return null;
-    const frame = this.inner(view);
-    if (frame?.tagName !== 'IFRAME' || !frame.contentWindow) return null;
-    const source = frame.contentWindow;
-    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
-    const validImage = (value) => typeof value === 'string'
-      && value.length <= 900000
-      && /^data:image\/(?:jpeg|png);base64,[a-z0-9+/]+=*$/i.test(value);
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        window.removeEventListener('message', onMessage);
-        resolve(validImage(value) ? value : null);
-      };
-      const onMessage = (event) => {
-        if (event.source !== source || event.data?.type !== 'vespera:preview' || event.data.id !== id) return;
-        finish(event.data.image);
-      };
-      const timeout = setTimeout(() => finish(null), 2800);
-      window.addEventListener('message', onMessage);
-      try { source.postMessage({ type: 'vespera:capture-preview', id }, '*'); }
-      catch { finish(null); }
-    });
+  async capturePreview() {
+    // Native browser views cannot be snapshotted from the UI layer; tab
+    // hover shows its placeholder instead of a stale or fake image.
+    return null;
   },
   createView(tab) {
     const wrapper = document.createElement('div');
     wrapper.className = 'web-frame';
     wrapper.dataset.tabId = tab.id;
-    let frame;
-    if (this.hasGuest) {
-      // Placeholder: the native guest is positioned over this box.
-      frame = document.createElement('div');
-      frame.className = 'content-frame guest-placeholder';
-      frame.dataset.guestId = tab.id;
-      frame.setAttribute('role', 'document');
-      frame.setAttribute('aria-label', 'Website: ' + tab.title);
-      frame.tabIndex = -1;
-    } else {
-      frame = document.createElement('iframe');
-      // The app binds load and message handlers before navigateView assigns src.
-      // A fast proxy error can otherwise post its only error message too early.
-      // Never combine allow-scripts with allow-same-origin for proxied websites.
-      frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-downloads allow-modals');
-      frame.setAttribute('referrerpolicy', 'no-referrer');
-      frame.setAttribute('allow', 'fullscreen');
-      frame.className = 'content-frame';
-      frame.setAttribute('title', 'Website: ' + tab.title);
+    // Placeholder: the native browser view is positioned over this box.
+    const frame = document.createElement('div');
+    frame.className = 'content-frame guest-placeholder';
+    frame.dataset.guestId = tab.id;
+    frame.setAttribute('role', 'document');
+    frame.setAttribute('aria-label', 'Website: ' + tab.title);
+    frame.tabIndex = -1;
+    if (!this.hasGuest) {
+      frame.classList.add('guest-unavailable');
+      frame.innerHTML = '<div class="guest-unavailable-card"><h1>Websites open in the Vespera app</h1><p>This tab is a native browser view in the desktop app. There is no web preview.</p></div>';
     }
     wrapper.appendChild(frame);
     return wrapper;
@@ -390,53 +338,7 @@ export const platform = {
         syncGuest(record); // hides the guest; the record stays for reuse
       };
     }
-    const controller = new AbortController();
-    const options = { signal: controller.signal };
-    frame.addEventListener('load', () => {
-      handlers.onLoading(false);
-      if (tab.muted) this.setAudioMuted(view, true);
-      // Ask the bridge to re-report title/url; a report posted before the
-      // host listener was ready (or during back/forward restore) is lost
-      // otherwise and the tab title stays stale.
-      const ask = () => { try { frame.contentWindow?.postMessage({ type: 'vespera:report' }, '*'); } catch {} };
-      ask(); setTimeout(ask, 300); setTimeout(ask, 1200);
-    }, options);
-    const onMessage = (e) => {
-      // Only this tab's opaque-origin frame may report its navigation.
-      if (e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;
-      const data = e.data;
-      if (data.type === 'vespera:page') {
-        if (typeof data.title === 'string') handlers.onTitle(data.title.slice(0, 500));
-        if (typeof data.url === 'string' && /^https?:/.test(data.url)) handlers.onUrl(data.url);
-        handlers.onLoading(false);
-        handlers.onLoaded?.({ url: data.url, title: data.title });
-        if (data.error) handlers.onError(String(data.error).slice(0, 300));
-      } else if (data.type === 'vespera:login' && typeof data.password === 'string') {
-        handlers.onLogin?.(data);
-      } else if (data.type === 'vespera:login-form') {
-        handlers.onLoginForm?.(data);
-      } else if (data.type === 'vespera:audio') {
-        handlers.onAudioState?.({ audible: Boolean(data.audible) });
-      } else if (data.type === 'vespera:navigate' && typeof data.url === 'string' && /^https?:\/\//i.test(data.url)) {
-        handlers.onLink?.(data.url, Boolean(data.newTab), data.foreground !== false, data.gesture || '');
-      } else if (data.type === 'vespera:context') {
-        const rect = frame.getBoundingClientRect();
-        const scale = tab.zoom || 1;
-        handlers.onContext?.({ link: data.link, image: data.image, selection: data.selection }, rect.left + (Number(data.x) || 0) * scale, rect.top + (Number(data.y) || 0) * scale);
-      } else if (data.type === 'vespera:shield' && ['tracker', 'ad'].includes(data.kind)) {
-        handlers.onShield?.(data.kind, Math.max(0, Math.min(1000, Number(data.count) || 0)));
-      } else if (data.type === 'vespera:download') {
-        handlers.onDownload?.(data.url, data.name);
-      } else if (data.type === 'vespera:found' && data.result && typeof data.result === 'object') {
-        const matches = Math.max(0, Math.min(100000, Number(data.result.matches) || 0));
-        const activeMatchOrdinal = Math.max(0, Math.min(matches, Number(data.result.activeMatchOrdinal) || 0));
-        handlers.onFound?.({ matches, activeMatchOrdinal, query: typeof data.result.query === 'string' ? data.result.query.slice(0, 250) : undefined });
-      } else if (data.type === 'vespera:shortcut' && typeof data.action === 'string' && /^[a-z0-9-]{1,32}$/.test(data.action)) {
-        handlers.onShortcut?.(data.action);
-      }
-    };
-    window.addEventListener('message', onMessage, options);
-    return () => controller.abort();
+    return () => {};
   },
   navigateView(view, url, { reuseIfSame = false } = {}) {
     const frame = this.inner(view);
@@ -444,7 +346,8 @@ export const platform = {
     if (frame.classList.contains('guest-placeholder')) {
       const guest = guestApi();
       const record = recordForView(view);
-      if (!guest || !record) return;
+      if (!record) return;
+      if (!guest) { record.url = url; record.handlers?.onLoading?.(false); return; }
       record.handlers?.onLoading?.(true);
       if (!record.created) {
         record.created = true;
@@ -456,7 +359,7 @@ export const platform = {
           .then(() => { record.boundsKey = ''; record.visible = true; syncGuest(record); })
           .catch((err) => {
             record.created = false;
-            record.handlers?.onError?.(err?.message || 'This page could not be opened in the desktop webview.');
+            record.handlers?.onError?.(err?.message || 'This page could not be opened in the desktop browser view.');
           });
       } else if (reuseIfSame && record.url === url) {
         record.handlers?.onLoading?.(false);
@@ -476,7 +379,6 @@ export const platform = {
       syncGuests();
       return;
     }
-    frame.src = proxyUrl(url, url);
   },
   canGoBack(view) {
     const record = recordForView(view);
@@ -509,8 +411,6 @@ export const platform = {
       Promise.resolve(guestApi().reload(record.id)).catch(() => {});
       return true;
     }
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME') { frame.src = frame.getAttribute('src'); return true; }
     return false;
   },
   /** Give the page keyboard focus so site shortcuts work without an extra click. */
@@ -521,15 +421,10 @@ export const platform = {
   stop(view) {
     const record = recordForView(view);
     if (record?.created) { Promise.resolve(guestApi().stop(record.id)).catch(() => {}); return; }
-    this.inner(view)?.setAttribute('src', 'about:blank');
   },
   async evalInPage(view, script) {
     const record = recordForView(view);
     if (record) return evalGuest(record, script);
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
-      frame.contentWindow.postMessage({ type: 'vespera:ext-exec', code: String(script || '') }, '*');
-    }
     return undefined;
   },
   async injectCss(view, css) {
@@ -544,11 +439,6 @@ export const platform = {
     if (record) {
       const result = await evalGuest(record, autofillScript(username, password));
       return result !== false;
-    }
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
-      frame.contentWindow.postMessage({ type: 'vespera:autofill', username, password }, '*');
-      return true;
     }
     return false;
   },
@@ -572,11 +462,9 @@ export const platform = {
       try { await guestApi().zoom(record.id, factor); } catch { /* guest gone */ }
       return;
     }
-    const frame = this.inner(view);
     if (view) {
       view.style.setProperty('--page-zoom', factor);
-      if (frame) { frame.style.width = `${100 / factor}%`; frame.style.height = `${100 / factor}%`; frame.style.transform = `scale(${factor})`; }
-      else view.style.zoom = factor;
+      view.style.zoom = factor;
     }
   },
   find(view, text, opts = {}) {
@@ -612,10 +500,6 @@ export const platform = {
         .catch(() => {});
       return;
     }
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
-      try { frame.contentWindow.postMessage({ type: 'vespera:find', text: String(text || '').slice(0, 250), forward: opts.forward !== false, findNext: Boolean(opts.findNext) }, '*'); } catch {}
-    }
   },
   stopFind(view) {
     const record = recordForView(view);
@@ -624,10 +508,6 @@ export const platform = {
       record.handlers?.onFound?.({ matches: 0, activeMatchOrdinal: 0, query: '' });
       return;
     }
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
-      try { frame.contentWindow.postMessage({ type: 'vespera:find-clear' }, '*'); } catch {}
-    }
   },
   print(view) {
     const record = recordForView(view);
@@ -635,17 +515,12 @@ export const platform = {
       evalGuest(record, `window.print()`).catch(() => {});
       return true;
     }
-    const frame = this.inner(view);
-    if (frame?.tagName === 'IFRAME' && frame.contentWindow) {
-      try { frame.contentWindow.postMessage({ type: 'vespera:print' }, '*'); return true; } catch {}
-    }
     return false;
   },
   download(url) {
     const safe = safeTabUrl(url, { allowFile: this.isDesktop });
     if (!safe) return false;
     if (window.vespera?.app?.download) { window.vespera.app.download(safe).catch(() => {}); return true; }
-    window.open(safe, '_blank', 'noopener');
-    return true;
+    return false; // downloads run in the desktop app
   },
 };

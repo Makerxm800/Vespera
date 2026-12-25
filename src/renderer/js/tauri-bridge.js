@@ -1,13 +1,12 @@
 /**
  * Tauri bridge — installs `window.vespera`, the contract the renderer uses
- * in the desktop app. The web preview has no bridge and falls back to the
- * sandboxed iframe proxy instead.
+ * in the desktop app. There is no web preview.
  *
  * Uses Tauri's low-level `window.__TAURI_INTERNALS__` (invoke/listen)
  * directly: no bundler, no extra npm runtime — the bridge works in both
  * `tauri dev` and packaged builds.
  *
- * Guest (child webview) contract, one guest per website tab:
+ * Guest (child browser view) contract, one guest per website tab:
  *   vespera.guest.create(id, url, private, bounds)
  *   vespera.guest.navigate(id, url)   vespera.guest.bounds(id, bounds)
  *   vespera.guest.show(id)            vespera.guest.hide(id)

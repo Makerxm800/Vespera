@@ -7,7 +7,7 @@ const SEEN_KEY = 'vespera.whatsNewSeen';
 
 export const APP_VERSION = '1.1.0';
 export const SLIDES = [
-  { icon: 'sparkle', title: 'Lighter, on Tauri', body: 'Vespera 1.1.0 runs on Tauri with your system webview — no bundled Chromium or Electron — keeping the Twilight identity and every feature.' },
+  { icon: 'sparkle', title: 'Lighter, on Tauri', body: 'Vespera 1.1.0 runs on Tauri with native browser views — no bundled Chromium or Electron — keeping the Twilight identity and every feature.' },
   { icon: 'lock', title: 'Passwords, encrypted', body: 'Save sign-ins encrypted on this device, fill them with one click, and manage them in Settings → Passwords. Never in private windows.' },
   { icon: 'puzzle', title: 'Extensions, honestly', body: 'Web Store, package and unpacked installs with popups and options — Vespera supports a subset of Chrome extension APIs, with honest warnings where one is missing.' },
   { icon: 'shield', title: 'Shields up', body: 'Per-site counters and blocked domains, aggressive mode, cookie and fingerprinting controls, custom filters and clear-data ranges.' },

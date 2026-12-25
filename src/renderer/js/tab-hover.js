@@ -282,7 +282,7 @@ export function initTabHover(tabs, getSettings) {
         const image = await platform.capturePreview(tab.view);
         if (!image) {
           // A just-loaded page may need one short retry. Never spin if a page
-          // or platform cannot be captured (for example, the web preview).
+          // or the browser view cannot be captured.
           if (!tab._previewAutoRetried) {
             tab._previewAutoRetried = true;
             clearTimeout(tab._previewRetryTimer);

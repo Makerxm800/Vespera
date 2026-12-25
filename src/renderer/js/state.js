@@ -2,9 +2,8 @@
 import * as api from './api.jsx';
 import { applyWallpaper } from './wallpaper.js';
 import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
-import { isPreviewPrivate, isPrivateSession } from './private-window.js';
+import { isPrivateSession } from './private-window.js';
 
-const previewPrivate = isPreviewPrivate();
 const privateSession = isPrivateSession();
 const SETTINGS_KEY = 'vespera.settings';
 const BOOKMARKS_KEY = 'vespera.bookmarks';
@@ -81,7 +80,6 @@ export const DEFAULT_SETTINGS = {
 };
 
 function load(key, fallback) {
-  if (previewPrivate) return structuredClone(fallback);
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return structuredClone(fallback);
@@ -122,7 +120,6 @@ function normalizedExtras(settings) {
 function save(key, value) {
   // Private windows share the renderer origin, so guard every write here:
   // only an explicitly created bookmark may persist (normal browser behavior).
-  if (previewPrivate) return true;
   if (privateSession && key !== BOOKMARKS_KEY) return true;
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { queueMicrotask(() => bus.emit('storage-error', 'Device storage is full or unavailable. This change could not be saved.')); return false; }
@@ -149,7 +146,7 @@ export const bus = new Emitter();
 // localStorage is empty (or holds only earlier private-session leftovers).
 // Seed settings read-only from the normal profile's prefs instead; changes
 // made in private are kept in memory only (see save()/saveSettings()).
-const prefsSeed = (!previewPrivate && privateSession
+const prefsSeed = (privateSession
   && window.vespera?.prefs?.seed && typeof window.vespera.prefs.seed === 'object'
   && !Array.isArray(window.vespera.prefs.seed))
   ? structuredClone(window.vespera.prefs.seed)
@@ -166,7 +163,7 @@ initialSettings.allowlist = (initialSettings.allowlist && typeof initialSettings
 // Mirror normal settings into main-process prefs so a private window opened
 // later can seed from them even if no setting changed this session.
 if (!privateSession) {
-  try { window.vespera?.prefs?.save(structuredClone(initialSettings)); } catch { /* preview */ }
+  try { window.vespera?.prefs?.save(structuredClone(initialSettings)); } catch { /* renderer test harness has no native prefs */ }
 }
 
 const validItems = (value, check) => (Array.isArray(value) ? value.filter(check) : []);
@@ -391,7 +388,7 @@ export const state = {
         allowlist: { ...(settings.allowlist || {}) },
       };
       save(SETTINGS_KEY, this.settings);
-      if (!this.private) { try { window.vespera?.prefs?.save(structuredClone(this.settings)); } catch { /* preview */ } }
+      if (!this.private) { try { window.vespera?.prefs?.save(structuredClone(this.settings)); } catch { /* renderer test harness has no native prefs */ } }
       bus.emit('settings', this.settings);
     }
     if (bookmarks && Array.isArray(bookmarks.items)) {

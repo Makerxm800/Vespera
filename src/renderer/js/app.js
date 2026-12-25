@@ -25,7 +25,7 @@ import { initPasswords, handleLoginSubmit, maybeOfferAutofill } from './password
 import { renderLogs } from './pages/logs.js';
 import { renderExtensions, extensionPermissionsPopover } from './pages/extensions.js';
 import { extensionSiteAccess } from '../../shared/extensions.mjs';
-import { renderReader, renderSearch, renderWebSearch, renderNotFound } from './pages/tools.js';
+import { renderReader, renderNotFound } from './pages/tools.js';
 import { renderUpdates } from './pages/updates.js';
 import { bridge } from './app-bridge.js';
 import { initProfileMenu } from './profile-menu.js';
@@ -40,16 +40,15 @@ const PAGE_RENDERERS = {
   'vespera://history': renderHistory, 'vespera://bookmarks': renderBookmarks, 'vespera://reading-list': renderReadingList,
   'vespera://downloads': renderDownloads, 'vespera://shields': renderPrivacy,
   'vespera://logs': renderLogs, 'vespera://extensions': renderExtensions,
-  'vespera://reader': renderReader, 'vespera://search': renderSearch, 'vespera://websearch': renderWebSearch,
+  'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, previewRestricted = !platform.isDesktop, previewAllowedHosts = [], serviceVersion = '1.1.0';
+let tabs, omnibox, saveTimer, serviceVersion = '1.1.0';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
 let extensionActionRequest = 0;
 let updateAvailable = false;
-let installPrompt = null;
 let storeDismissed = null;
 /** id -> extension details, kept fresh for the toolbar menu and page "Open" buttons. */
 const extensionCache = new Map();
@@ -58,17 +57,6 @@ const $ = (id) => document.getElementById(id);
 const DESKTOP_RELEASES = 'https://github.com/Makerxm800/Vespera/releases/latest';
 const diagnostics = [];
 function diagnostic(message) { diagnostics.unshift({ at: Date.now(), message: String(message) }); if (diagnostics.length > 100) diagnostics.pop(); }
-function isPreviewSearchRestricted() {
-  if (!previewRestricted || platform.isDesktop) return false;
-  const engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.startpage;
-  let searchHost = '';
-  try { searchHost = new URL(engine.search.replace('{query}', 'vespera')).hostname.toLowerCase(); } catch {}
-  if (!searchHost) return true;
-  return !previewAllowedHosts.some((value) => {
-    const allowed = String(value || '').trim().toLowerCase().replace(/\.$/, '');
-    return allowed && (searchHost === allowed || searchHost.endsWith('.' + allowed));
-  });
-}
 window.addEventListener('error', (e) => diagnostic(e.message));
 window.addEventListener('unhandledrejection', (e) => diagnostic(e.reason?.message || e.reason));
 
@@ -80,14 +68,6 @@ function navigate(input, opts = {}) {
   if (!tab) return;
   const target = opts.kind === 'search' ? { kind: 'search', value } : opts.kind === 'url' ? classifyInput(value) : classifyInput(value);
   let url = target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine, state.settings.customSearchEngines) : target.value;
-  if (target.kind === 'search' && !platform.isDesktop) {
-    // Proxy-rendered pages run in an opaque-origin sandbox, so search engines
-    // that build their results with JavaScript come back blank. Render results
-    // natively from a plain feed instead of sending people to an empty page.
-    url = isPreviewSearchRestricted()
-      ? 'vespera://search?q=' + encodeSearchQuery(target.value)
-      : 'vespera://websearch?q=' + encodeSearchQuery(target.value);
-  }
   if (!safeTabUrl(url)) return toast('That address is not a safe web page. Use an http:// or https:// address.', 'error');
   const sh = state.settings.shields;
   if (sh.enabled && sh.cleanLinks && !isInternal(url)) {
@@ -126,7 +106,6 @@ function openSettingsPopup(section = '') {
     rerenderPage: () => renderSettings(body, ctx),
     refreshPage: () => renderSettings(body, ctx),
     reload: () => reload(), reader: () => openReader(),
-    previewRestricted: isPreviewSearchRestricted,
     version: () => serviceVersion, diagnostics: () => diagnostics,
     download: downloadUrl, back: () => goBack(),
   };
@@ -212,7 +191,7 @@ function openInTab(tab, url, { push = true, reuseGuest = false } = {}) {
     tab.disposeView = platform.bindView(tab.view, tab, {
       onLoading: (loading) => {
         tab.loading = loading;
-        if (!loading) { clearTimeout(tab.loadTimer); applyPageExtensions(tab); state.addHistory({ title: tab.title, url: tab.url }); capturePreviewSoon(tab); }
+        if (!loading) { clearTimeout(tab.loadTimer); applyPageExtensions(tab); state.addHistory({ title: tab.title, url: tab.url }); }
         tabs.update(tab);
       },
       onTitle: (title) => { if (title) { tabs.update(tab, { title }); state.addHistory({ title, url: tab.url }); } },
@@ -298,7 +277,6 @@ function renderInternalPage(page, url, tab) {
       if (website && website.id !== tabs.activeId) tabs.activate(website.id);
       return openReader(website || tab);
     },
-    previewRestricted: isPreviewSearchRestricted,
     version: () => serviceVersion, diagnostics: () => diagnostics,
     download: downloadUrl,
     back: () => goBack(tab),
@@ -325,12 +303,10 @@ function updateChromeFor(tab) {
   $('btn-bookmark').classList.toggle('is-active', marked);
   $('btn-bookmark').title = marked ? 'Remove bookmark' : 'Bookmark this page (Ctrl+D)';
   document.title = (tab.title || 'New Tab') + ' — Vespera' + (state.private ? ' (Private)' : '');
-  $('open-original').classList.toggle('hidden', tab._internal);
-  if (!tab._internal) $('open-original').href = tab.url;
   document.querySelectorAll('[data-nav]').forEach((el) => el.classList.toggle('active',
     Boolean(tab._internal && el.dataset.nav === internalPageKey(tab.url))));
   syncStoreBanner(tab);
-  capturePreviewSoon(tab);
+ 
 }
 /** Chrome Web Store detail URLs carry a 32-character extension id in the path. */
 function storeExtId(url) {
@@ -514,10 +490,9 @@ function toggleTabMute(id) {
 }
 function createPrivateSession() {
   if (!openPrivateWindow()) {
-    toast(platform.isDesktop ? 'Could not open a private window.' : 'Allow popups to open a separate Vespera session.', 'info');
+    toast('Private windows open in the Vespera desktop app.', 'info');
     return false;
   }
-  if (!platform.isDesktop) toast('Opened a temporary Vespera session. This does not replace your browser’s private mode.', 'info', 6500);
   return true;
 }
 function closeFind() { $('find-bar').classList.add('hidden'); platform.stopFind(tabs?.active?.view); }
@@ -569,24 +544,6 @@ function inspectTab(tab = tabs.active, x, y) {
     if (!result?.ok) toast(result?.message || 'The page inspector could not be opened.', 'error');
   }).catch((err) => toast(err.message || 'The page inspector could not be opened.', 'error'));
 }
-/**
- * Snapshot the active tab while it is visible so every tab can show a
- * preview on hover. Capped so navigation/chrome refreshes don't trigger a
- * capture storm (the expensive part) — only on URL change or at most every
- * 8s, and never while the page is still loading.
- */
-function capturePreviewSoon(tab) {
-  if (!tab || tab._internal || !platform.isDesktop || platform.isGuestView(tab.view) || !tab.view || tab.loading) return;
-  const now = Date.now();
-  if (tab._previewUrl === tab.url && now - (tab._previewAt || 0) < 8000) return;
-  clearTimeout(tab._previewCaptureTimer);
-  tab._previewCaptureTimer = setTimeout(() => {
-    tab._previewCaptureTimer = null;
-    tab._previewUrl = tab.url;
-    tab._previewAt = Date.now();
-    tabHover?.captureForTab(tab);
-  }, 450);
-}
 async function openReader(tab = tabs.active) {
   const previousArticle = tab?.entries.slice(0, tab.entryIndex).reverse().find((e) => /^https?:/.test(e.url));
   const sourceUrl = tab?._internal ? previousArticle?.url : tab?.url;
@@ -595,11 +552,12 @@ async function openReader(tab = tabs.active) {
   try {
     if (platform.hasGuest && !tab._internal) {
       tab.reader = await platform.readerText(tab.view);
-      if (!tab.reader) throw new Error('Reader View could not read this page from the system webview yet.');
+      if (!tab.reader) throw new Error('Reader View could not read this page from the browser view yet.');
     } else {
+      // Previous article in this tab: the app's local service extracts it.
       const response = await fetch('/api/reader?url=' + encodeURIComponent(sourceUrl));
       const result = await response.json();
-      if (!response.ok) throw new Error(result.message || 'This article is not reachable from the preview.');
+      if (!response.ok) throw new Error(result.message || 'This article is not reachable.');
       tab.reader = result;
     }
     if (!tab.reader?.text || tab.reader.text.length < 80) throw new Error('No readable article was found on this page.');
@@ -731,7 +689,7 @@ function wireInAppLinks() {
     const link = e.target.closest('a[href]');
     if (!link || !link.closest('#content')) return;
     // "Open original" is the deliberate escape hatch to the system browser.
-    if (link.id === 'open-original' || link.hasAttribute('download')) return;
+    if (link.hasAttribute('download')) return;
     const raw = link.getAttribute('href') || '';
     if (!raw || raw.startsWith('#') || /^(javascript|data|blob):/i.test(raw)) return;
     if (/^(mailto|tel|sms):/i.test(raw)) {
@@ -827,9 +785,7 @@ function openMenu(anchor) {
   const toggle = (act, ic, label, on) => `<button class="menu-item menu-toggle-row" role="menuitemcheckbox" aria-checked="${Boolean(on)}" data-menu-toggle="${act}">${icon(ic)}<span class="menu-toggle-label">${label}</span><span class="menu-switch" aria-hidden="true"><i></i></span></button>`;
   const pop = openPopover(anchor, `
     ${item('newtab', 'plus', 'New tab', 'Ctrl+T')}
-    ${item('private', 'eyeOff', platform.isDesktop ? state.private ? 'Private window' : 'New private window' : 'New temporary preview session', 'Ctrl+Shift+N')}
-    ${!platform.isDesktop ? item('download-desktop', 'download', 'Download Vespera for desktop') : ''}
-    ${!platform.isDesktop ? `<button class="menu-item ${installPrompt ? '' : 'hidden'}" data-act="install">${icon('download')} Install this preview as an app</button>` : ''}
+    ${item('private', 'eyeOff', state.private ? 'Private window' : 'New private window', 'Ctrl+Shift+N')}
     <div class="menu-sep"></div>
     ${item('history', 'history', 'History')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('reading-list', 'reader', 'Reading list')}${item('downloads', 'download', 'Downloads')}${item('extensions', 'puzzle', 'Extensions')}
     <div class="menu-sep"></div>
@@ -853,7 +809,6 @@ function openMenu(anchor) {
     const el = pop.el.querySelector('#menu-version');
     if (version && el?.isConnected) el.textContent = version;
   }).catch(() => {});
-  if (!platform.isDesktop && typeof window.open !== 'function') pop.el.querySelector('[data-act="private"]').disabled = true;
   pop.el.addEventListener('click', async (e) => {
     const menuToggle = e.target.closest('[data-menu-toggle]');
     if (menuToggle) {
@@ -879,9 +834,7 @@ function openMenu(anchor) {
     switch (act) {
       case 'newtab': tabs.add('vespera://newtab', { besideId: null }); break;
       case 'tab-settings': navigate('vespera://settings#tabs'); break;
-      case 'download-desktop': tabs.add(DESKTOP_RELEASES); break;
       case 'tour': showTour(); break;
-      case 'install': if (installPrompt) { installPrompt.prompt(); const choice = await installPrompt.userChoice; if (choice.outcome === 'accepted') toast('Vespera is installing as an app.', 'ok'); installPrompt = null; } break;
       case 'private': createPrivateSession(); break;
       case 'history': case 'bookmarks': case 'reading-list': case 'downloads': case 'extensions': case 'privacy': case 'community': case 'account': case 'logs': case 'welcome': case 'updates': tabs.add('vespera://' + act); break;
       case 'settings': openSettingsPage(); break;
@@ -901,14 +854,14 @@ function openMenu(anchor) {
     }
   });
 }
-/** F11 is the only fullscreen entry point in the hosted preview, matching a normal browser. */
+/** Fullscreen goes through the native window in the desktop app. */
 function toggleFullscreen() {
   if (platform.isDesktop) { window.vespera.window.toggleFullscreen(); return; }
   if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
   document.documentElement.requestFullscreen().catch(() => toast('Fullscreen is unavailable in this browser tab.', 'info'));
 }
 function wireWindowControls() {
-  document.body.classList.add(platform.isDesktop ? 'desktop' : 'web-preview');
+  document.body.classList.add(platform.isDesktop ? 'desktop' : 'renderer-test');
   if (platform.hasGuest) document.body.classList.add('guest-mode');
   if (state.private) document.body.classList.add('private-mode');
   $('private-badge')?.classList.toggle('hidden', !state.private);
@@ -931,26 +884,12 @@ function wireWindowControls() {
     window.vespera.on('window:maximized', paintMaximize);
     return;
   }
-  // A browser tab has no operating-system window to maximize, so the button
-  // that would do that on the desktop is removed here instead of impersonating
-  // fullscreen. F11 stays the one way into fullscreen, exactly like any browser.
+  // Renderer test harness only: there is no native window to control.
   max.remove();
-  min.title = 'Minimize preview to dock';
-  close.title = state.private ? 'Hide temporary session (not saved)' : 'Hide preview (tabs are saved)';
-  const hide = (description) => { persistSession(); $('app').classList.add('hidden'); $('web-window-dock').classList.remove('hidden'); $('dock-description').textContent = description; $('web-restore').focus(); };
-  min.onclick = () => hide('Minimized. Your tabs are still here.');
-  close.onclick = async () => {
-    const privateSession = state.private;
-    const confirmed = await confirmAction({
-      title: privateSession ? 'Hide temporary session?' : 'Hide Vespera preview?',
-      message: privateSession
-        ? 'This temporary session will not be restored after you close the preview tab. The browser page cannot close its own operating-system window.'
-        : 'Your tabs are saved on this device. A browser tab cannot close its own operating-system window; you can reopen this preview from the dock.',
-      confirmText: 'Hide preview',
-    });
-    if (confirmed) hide(privateSession ? 'Temporary session hidden. It will not be restored after closing this tab.' : 'Preview hidden. Reopen whenever you’re ready.');
-  };
-  $('web-restore').onclick = () => { $('app').classList.remove('hidden'); $('web-window-dock').classList.add('hidden'); tabs.active?.view && updateChromeFor(tabs.active); };
+  for (const btn of [min, close]) {
+    btn.disabled = true;
+    btn.title = 'Window controls are available in the Vespera app';
+  }
 }
 function paletteActions() {
   // Utility destinations opened from the palette live in a new tab so running
@@ -961,7 +900,7 @@ function paletteActions() {
     { title: 'Close Tab', icon: 'x', kbd: 'Ctrl+W', run: () => tabs.close(tabs.activeId) },
     { title: 'Reopen Closed Tab', icon: 'refresh', kbd: 'Ctrl+Shift+T', run: () => tabs.reopenClosed() || toast('No recently closed tabs.', 'info') },
     { title: 'Take the Vespera Tour', icon: 'sparkle', run: showTour },
-    { title: platform.isDesktop ? 'New Private Window' : 'New Temporary Vespera Session', icon: 'eyeOff', kbd: 'Ctrl+Shift+N', run: createPrivateSession },
+    { title: 'New Private Window', icon: 'eyeOff', kbd: 'Ctrl+Shift+N', run: createPrivateSession },
     ...['settings', 'extensions', 'privacy', 'community', 'history', 'bookmarks', 'reading-list', 'downloads', 'logs', 'account', 'welcome', 'updates'].map((page) => ({ title: 'Open ' + (INTERNAL_PAGES['vespera://' + page]?.title || page), icon: INTERNAL_PAGES['vespera://' + page]?.icon || 'sparkle', run: go('vespera://' + page) })),
     { title: 'Customize wallpaper & colors', icon: 'palette', run: go('vespera://settings#appearance') },
     { title: 'Toggle Theme', icon: 'moon', run: () => state.set('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
@@ -1003,7 +942,7 @@ async function showExtensionsMenu(anchor) {
     ? 'Only load code from sources you trust. Unpacked folders require a permission review. Vespera supports a subset of Chrome extension APIs; popups, options and background contexts run; webRequest blocking is not supported.'
     : platform.isDesktop
       ? 'This desktop build does not expose third-party extension management. Vespera’s built-in tools are available in Manage extensions.'
-      : 'Third-party extensions are unavailable in this hosted preview. Manage Vespera’s built-in tools from the Extensions page.';
+      : 'Third-party extensions need the desktop app. Manage Vespera’s built-in tools from the Extensions page.';
   const extensionMenuAction = !hasExtensionRuntime ? 'Extensions unavailable' : devMode ? 'Load unpacked' : 'Developer mode';
   pop.el.innerHTML = '<div class="menu-label">Extensions <span class="chip">' + items.length + '</span></div>' + rows + '<div class="extension-menu-actions"><button class="btn btn-primary" data-ext-manage>Manage extensions</button><button class="btn" data-ext-load ' + (!hasExtensionRuntime || state.private || !devMode ? 'disabled' : '') + '>' + extensionMenuAction + '</button></div><p class="small faint">' + extensionMenuNote + '</p>';
   const syncRows = async () => {
@@ -1521,7 +1460,6 @@ function scheduleUpdateCheck() {
 
 function boot() {
   Object.assign(bridge, {
-    previewRestricted: isPreviewSearchRestricted,
     version: () => serviceVersion,
     navigate: (value, opts) => navigate(value, opts),
     openTab: (value) => tabs.add(value),
@@ -1565,15 +1503,11 @@ function boot() {
   });
   tabHover = initTabHover(tabs, () => state.settings);
   buildRail(); positionTabUI(); renderBookmarksBar();
-  omnibox = initOmnibox({ onNavigate: (target) => { if (target.newTab) tabs.add(target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine, state.settings.customSearchEngines) : target.value); else navigate(target.value, { kind: target.kind }); focusPageSoon(); }, isPreviewSearch: isPreviewSearchRestricted });
+  omnibox = initOmnibox({ onNavigate: (target) => { if (target.newTab) tabs.add(target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine, state.settings.customSearchEngines) : target.value); else navigate(target.value, { kind: target.kind }); focusPageSoon(); }, });
   window.__vesperaPaletteSearch = (value) => {
     const query = String(value || '').trim();
     if (!query) return;
-    const url = platform.isDesktop
-      ? buildSearchUrl(query, state.settings.searchEngine, state.settings.customSearchEngines)
-      : isPreviewSearchRestricted()
-        ? 'vespera://search?q=' + encodeSearchQuery(query)
-        : 'vespera://websearch?q=' + encodeSearchQuery(query);
+    const url = buildSearchUrl(query, state.settings.searchEngine, state.settings.customSearchEngines);
     tabs.add(url);
   };
   $('btn-back').onclick = () => { goBack(); focusPageSoon(); }; $('btn-forward').onclick = () => { goForward(); focusPageSoon(); };
@@ -1603,31 +1537,21 @@ function boot() {
     if (!e.ctrlKey || !tabs.active || e.deltaY === 0) return;
     e.preventDefault(); setZoom(e.deltaY < 0 ? .1 : -.1);
   }, { passive: false });
-  $('preview-details').onclick = (e) => openPopover(e.currentTarget, `<div class="menu-label">How Vespera loads websites</div><p class="popover-copy">Tabs, back and forward, bookmarks, history, downloads, Reader View, Find, print and built-in privacy tools are available here. Website pages are fetched and rendered inside Vespera’s built-in privacy sandbox rather than a full browser tab, so sign-ins, cookies, complex sites, streaming and third-party extensions may not work.</p><p class="popover-copy">Some destinations can’t be reached through the sandbox. “Open original” opens them in your default browser. Use your browser’s own private mode if you need to keep a site out of this app’s history.</p><p class="popover-copy">Right-click pages, links and images for browser actions. Use the menu to install Vespera as an app when your browser offers it.</p><button class="btn" data-dismiss>Got it</button>`, { className: 'popover info-popover', label: 'About this browser' });
-  try { if (localStorage.getItem('vespera.previewBannerSeen')) $('preview-banner').classList.add('hidden'); } catch {}
-  $('dismiss-preview').onclick = () => { $('preview-banner').classList.add('hidden'); try { localStorage.setItem('vespera.previewBannerSeen', '1'); } catch {} };
   $('store-install').onclick = () => installFromStorePage();
   $('store-dismiss').onclick = () => { storeDismissed = storeExtId(tabs.active?.url); $('store-banner').classList.add('hidden'); };
-  $('open-original').target = '_blank'; $('open-original').rel = 'noopener noreferrer';
   $('find-input').addEventListener('input', (e) => { $('find-count').textContent = ''; platform.find(tabs.active?.view, e.target.value); });
   $('find-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') platform.find(tabs.active?.view, e.target.value, { forward: !e.shiftKey, findNext: true }); });
   $('find-next').onclick = () => platform.find(tabs.active?.view, $('find-input').value, { forward: true, findNext: true });
   $('find-prev').onclick = () => platform.find(tabs.active?.view, $('find-input').value, { forward: false, findNext: true });
   $('find-close').onclick = closeFind;
   wireKeyboard(); wireContextMenus(); wireMiddleClickLinks(); wireInAppLinks();
-  if (!platform.isDesktop) {
-    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
-    window.addEventListener('appinstalled', () => { installPrompt = null; toast('Vespera installed. Launch it from your apps.', 'ok'); });
-    if ('serviceWorker' in navigator && !state.private) navigator.serviceWorker.register('/sw.js').catch((err) => diagnostic('App shell cache unavailable: ' + err.message));
-  }
   bus.on('storage-error', (message) => toast(message, 'error', 6000));
   bus.on('sync-error', (message) => toast(message, 'error', 5000));
   bus.on('settings', () => {
     const shieldPrefs = JSON.stringify({ shields: state.settings.shields, allowlist: state.settings.allowlist });
     if (previousShieldPrefs && shieldPrefs !== previousShieldPrefs) {
       previousShieldPrefs = shieldPrefs;
-      // Proxy shields are baked into each website iframe URL. Rebuild open
-      // website frames so their new privacy settings take effect right away.
+      // Reload open website tabs so new Shields settings take effect.
       for (const tab of tabs.tabs) if (!tab._internal && !tab.sleeping && tab.view) reload(tab);
     }
     applyAppearance(); omnibox?.refreshEngine(); positionTabUI(); tabs.render(); renderBookmarksBar(); updateExtensionActions();
@@ -1685,7 +1609,7 @@ function boot() {
     window.vespera.on('browser:new-tab', (request) => {
       const url = typeof request === 'string' ? request : request?.url;
       if (!safeTabUrl(url, { allowFile: true })) return;
-      // A background webview can open a link too. Keep the new tab beside the
+      // A background browser view can open a link too. Keep the new tab beside the
       // page that actually opened it instead of whichever tab is active now.
       const sourceId = request?.sourceTabId ?? request?.tabId ?? request?.id ?? request?.sourceWebContentsId;
       const source = sourceId !== undefined && sourceId !== null
@@ -1756,19 +1680,7 @@ function boot() {
   setTourPrivate(state.private);
   if (!state.private) maybeShowTour();
   scheduleUpdateCheck();
-  fetch('/api/health').then((r) => r.json()).then((health) => {
-    previewRestricted = Boolean(health.previewRestricted);
-    previewAllowedHosts = Array.isArray(health.allowedHosts) ? health.allowedHosts.filter((host) => typeof host === 'string') : [];
-    serviceVersion = health.version || '';
-    omnibox?.refreshEngine();
-    if (previewRestricted) {
-      const engineName = SEARCH_ENGINES[state.settings.searchEngine]?.name || 'Web';
-      $('preview-label').textContent = isPreviewSearchRestricted()
-        ? 'Live browser · GitHub search & browsing ready · Some sites may be limited'
-        : `Live browser · ${engineName} search & browsing ready · Some sites may be limited`;
-    }
-    for (const tab of tabs.tabs) if (tab._internal && internalPageKey(tab.url) === 'vespera://newtab') renderInternalPage(tab.view, tab.url, tab);
-  }).catch(() => { $('preview-label').textContent = 'Vespera · local service unavailable'; });
+  fetch('/api/health').then((r) => r.json()).then((health) => { serviceVersion = health.version || serviceVersion; }).catch(() => {});
   window.addEventListener('beforeunload', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) persistSession(); });
   if (api.getToken() && !state.private) api.auth.me().then((r) => {

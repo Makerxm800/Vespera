@@ -5,7 +5,7 @@ const KEY = 'vespera.downloads';
 function load() { try { const a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
 export const downloads = { items: state.private ? [] : load() };
 function persist() {
-  if (!state.private && !window.vespera) {
+  if (!state.private) {
     try { localStorage.setItem(KEY, JSON.stringify(downloads.items.slice(0, 100))); } catch { /* Metadata only; the file is independent. */ }
   }
   bus.emit('downloads', downloads.items);
@@ -41,26 +41,11 @@ export async function downloadUrl(url, name = '') {
     if (!result?.ok) toast(result?.message || 'Download could not start.', 'error');
     return;
   }
-  const id = 'preview-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-  let filename = name;
-  try { filename ||= decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download'); } catch { filename ||= 'download'; }
-  filename = filename.replace(/[\\/:*?"<>|]/g, '_').slice(0, 160) || 'download';
-  upsertDownload({ id, name: filename, url, status: 'progressing', received: 0, size: 0, at: Date.now(), preview: true });
-  try {
-    const response = await fetch('/proxy?download=1&url=' + encodeURIComponent(url), { signal: AbortSignal.timeout(60000) });
-    if (!response.ok) throw new Error('The preview service could not retrieve this file.');
-    const blob = await response.blob();
-    saveBlob(blob, filename);
-    upsertDownload({ id, status: 'browser', received: blob.size, size: blob.size });
-    toast('File sent to your browser’s downloads.', 'ok');
-  } catch (err) {
-    upsertDownload({ id, status: 'interrupted', error: err.message });
-    toast('Download failed. Try the original site or desktop mode.', 'error');
-  }
+  toast('Downloads run in the Vespera desktop app.', 'info');
 }
 export function downloadText(text, name, type = 'text/plain;charset=utf-8') {
   saveBlob(new Blob([text], { type }), name);
-  upsertDownload({ id: 'local-' + Date.now(), name, url: '', status: window.vespera ? 'completed' : 'browser', received: new Blob([text]).size, at: Date.now(), preview: !window.vespera });
+  upsertDownload({ id: 'local-' + Date.now(), name, url: '', status: 'completed', received: new Blob([text]).size, at: Date.now() });
   toast('File sent to downloads.', 'ok');
 }
 export async function downloadAction(action, id) {

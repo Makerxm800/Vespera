@@ -58,7 +58,7 @@ async function listFor(origin) {
 
 /* ------------------------------------------------------------------ */
 /* Scripts injected into pages (child webview via guest.eval; the     */
-/* iframe fallback uses the same logic inside guest-bridge.js).       */
+/* native browser views report submits the same way).       */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -388,7 +388,7 @@ export async function renderPasswordsSection(container) {
     return;
   }
   if (!passwordsAvailable()) {
-    container.innerHTML = '<p class="small muted">Saved passwords live in the desktop app, encrypted on this device. This web preview cannot store or fill them.</p>';
+    container.innerHTML = '<p class="small muted">Saved passwords live in the desktop app, encrypted on this device.</p>';
     return;
   }
   container.innerHTML = '<p class="small muted">Loading saved passwords…</p>';
