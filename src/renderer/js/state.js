@@ -1,6 +1,6 @@
 /** Vespera state — settings, bookmarks, history; local-first with account sync. */
 import * as api from './api.js';
-import { applyWallpaper } from './wallpaper.js';
+import { applyWallpaper, clampAdjust } from './wallpaper.js';
 import { SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
 import { isPrivateSession } from './private-window.js';
 
@@ -115,6 +115,21 @@ function normalizedExtras(settings) {
   out.accessibility = { ...DEFAULT_SETTINGS.accessibility, ...(settings.accessibility || {}) };
   if (!['small', 'medium', 'large', 'xlarge'].includes(out.fontSize)) out.fontSize = 'medium';
   out.pageZoomDefault = Math.max(.5, Math.min(2, Number(out.pageZoomDefault) || 1));
+  // Appearance values are normalized here so a stale/corrupt persisted value
+  // (e.g. theme "Dark", a wallpaper saved as a bare string) can never leave
+  // applyAppearance with nothing valid to apply.
+  if (!['dark', 'light', 'system'].includes(out.theme)) out.theme = DEFAULT_SETTINGS.theme;
+  if (!['gold', 'violet', 'teal', 'rose', 'custom'].includes(out.accent)) out.accent = DEFAULT_SETTINGS.accent;
+  if (!/^#[0-9a-f]{6}$/i.test(out.customAccent || '')) out.customAccent = DEFAULT_SETTINGS.customAccent;
+  const wp = out.wallpaper;
+  out.wallpaper = (wp && typeof wp === 'object' && ['builtin', 'custom'].includes(wp.type)
+    && typeof wp.id === 'string' && wp.id && wp.id.length <= 128)
+    ? { type: wp.type, id: wp.id }
+    : { ...DEFAULT_SETTINGS.wallpaper };
+  out.wallpaperDim = Math.max(0, Math.min(85, Number.isFinite(Number(out.wallpaperDim)) ? Number(out.wallpaperDim) : DEFAULT_SETTINGS.wallpaperDim));
+  out.wallpaperAdjust = clampAdjust(out.wallpaperAdjust || {});
+  out.showWallpaper = out.showWallpaper !== false;
+  out.wallpaperDrift = out.wallpaperDrift !== false;
   return out;
 }
 
@@ -210,9 +225,11 @@ export const state = {
     };
     this.settings = merged;
     const saved = save(SETTINGS_KEY, merged);
-    if (!this.private) window.vespera?.prefs?.save(merged);
-    bus.emit('settings', merged);
+    // A throwing native prefs bridge must not stop the theme/wallpaper from
+    // applying live — appearance first, then notify listeners.
+    if (!this.private) { try { window.vespera?.prefs?.save(merged); } catch { /* prefs mirror is best-effort */ } }
     try { applyAppearance(); } catch { /* DOM not ready in harness */ }
+    bus.emit('settings', merged);
     // Developer mode is a local security control; never enable it on another
     // device just because that account syncs ordinary appearance preferences.
     const syncSettings = { ...merged, extensions: { ...merged.extensions, developerMode: false } };
@@ -391,6 +408,7 @@ export const state = {
       };
       save(SETTINGS_KEY, this.settings);
       if (!this.private) { try { window.vespera?.prefs?.save(structuredClone(this.settings)); } catch { /* renderer test harness has no native prefs */ } }
+      try { applyAppearance(); } catch { /* DOM not ready in harness */ }
       bus.emit('settings', this.settings);
     }
     if (bookmarks && Array.isArray(bookmarks.items)) {
@@ -455,15 +473,25 @@ export const state = {
   },
 };
 
+/** Write a data attribute only when it actually changes: redundant writes
+ *  still invalidate style for the whole document in some engines, which is
+ *  part of the settings-page redraw glitch when saves fire in bursts. */
+function setData(root, key, value) {
+  if (root.dataset[key] !== value) root.dataset[key] = value;
+}
+
 /** Apply theme + accent to <html>. Custom image bytes never enter settings/sync. */
 export function applyAppearance() {
   const s = state.settings;
-  const media = matchMedia('(prefers-color-scheme: light)');
-  const theme = s.theme === 'system' ? (media.matches ? 'light' : 'dark') : s.theme;
+  const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+  const theme = s.theme === 'system' ? (media?.matches ? 'light' : 'dark') : s.theme;
   const root = document.documentElement;
-  root.dataset.theme = ['light', 'dark'].includes(theme) ? theme : 'dark';
-  root.dataset.accent = ['gold', 'violet', 'teal', 'rose'].includes(s.accent) ? s.accent : 'custom';
-  root.dataset.density = s.density === 'compact' ? 'compact' : 'comfortable';
+  const resolvedTheme = ['light', 'dark'].includes(theme) ? theme : 'dark';
+  setData(root, 'theme', resolvedTheme);
+  setData(root, 'themePreference', ['dark', 'light', 'system'].includes(s.theme) ? s.theme : 'dark');
+  if (root.style.colorScheme !== resolvedTheme) root.style.colorScheme = resolvedTheme;
+  setData(root, 'accent', ['gold', 'violet', 'teal', 'rose'].includes(s.accent) ? s.accent : 'custom');
+  setData(root, 'density', s.density === 'compact' ? 'compact' : 'comfortable');
   if (s.accent === 'custom' && /^#[0-9a-f]{6}$/i.test(s.customAccent || '')) {
     const hex = s.customAccent;
     const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -477,13 +505,22 @@ export function applyAppearance() {
   }
   document.body.classList.toggle('vertical-tabs', s.tabLayout === 'vertical');
   document.body.classList.toggle('focus-mode', Boolean(s.extensions?.focusMode));
-  root.dataset.fontSize = s.fontSize || 'medium';
-  root.dataset.contrast = s.accessibility?.highContrast ? 'high' : 'normal';
-  root.dataset.focusHighlight = s.accessibility?.focusHighlight === false ? 'off' : 'on';
+  setData(root, 'fontSize', s.fontSize || 'medium');
+  setData(root, 'contrast', s.accessibility?.highContrast ? 'high' : 'normal');
+  setData(root, 'focusHighlight', s.accessibility?.focusHighlight === false ? 'off' : 'on');
   const omni = document.getElementById('omni-input');
   if (omni) omni.spellcheck = s.spellcheck !== false;
-  document.documentElement.dataset.wpDrift = s.wallpaperDrift === false ? 'off' : 'on';
-  const wpKey = [s.wallpaper, s.wallpaperZoom, s.wallpaperBlur, s.wallpaperPosition, s.customWallpaperId].join('|');
+  setData(root, 'wpDrift', s.wallpaperDrift === false ? 'off' : 'on');
+  // The cache key must describe the actual wallpaper choice. The old key
+  // joined the wallpaper *object* ("[object Object]") plus fields that do
+  // not exist (stale fields), so it never changed after
+  // the first apply: preset picks, custom uploads, dimming and the
+  // show-wallpaper toggle saved but never appeared until restart.
+  const wpKey = JSON.stringify([
+    s.wallpaper?.type || 'builtin', s.wallpaper?.id || 'twilight',
+    s.showWallpaper !== false, s.wallpaperDim ?? 40,
+    clampAdjust(s.wallpaperAdjust || {}),
+  ]);
   if (wpKey !== applyAppearance._wpKey) { applyAppearance._wpKey = wpKey; void applyWallpaper(s); }
 }
 

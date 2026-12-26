@@ -9,6 +9,23 @@ export const WALLPAPERS = [
   { id: 'none', name: 'Quiet solid', color: '#101626', css: 'none' },
 ];
 
+/** Upload limits: source file, decoded pixels, and the bytes actually kept
+ *  in IndexedDB. The stored cap matters because the PNG fallback for a
+ *  2400px photo can be several MB — enough to exhaust the origin quota and
+ *  make every later save fail. Re-encode smaller instead of storing it. */
+export const MAX_WALLPAPER_FILE_BYTES = 12 * 1024 * 1024;
+export const MAX_WALLPAPER_STORED_BYTES = 4 * 1024 * 1024;
+export const MAX_WALLPAPER_PIXELS = 60 * 1000 * 1000;
+
+export function validateWallpaperFile(file) {
+  if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+  if (!file.size) throw new Error('That image file is empty. Try another file.');
+  if (file.size > MAX_WALLPAPER_FILE_BYTES) throw new Error('Please choose an image smaller than 12 MB.');
+  return file;
+}
+
 const LEGACY_CUSTOM_ID = 'custom';
 let customUrl = null;
 let customUrlId = null;
@@ -85,25 +102,34 @@ export async function listCustomWallpapers() {
 
 /** Downscale each upload before storing it; multiple independent images are supported. */
 export async function saveWallpaper(file) {
-  if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-    throw new Error('Choose a JPG, PNG, or WebP image.');
-  }
-  if (file.size > 12 * 1024 * 1024) throw new Error('Please choose an image smaller than 12 MB.');
+  validateWallpaperFile(file);
   const sourceUrl = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = sourceUrl;
-    await img.decode();
-    const scale = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('This image could not be processed. Try another file.');
-    context.drawImage(img, 0, 0, canvas.width, canvas.height);
-    let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.88));
-    if (!blob) blob = await new Promise((resolve) => canvas.toBlob(resolve, file.type));
-    if (!blob) throw new Error('This image could not be read. Try another file.');
+    try { await img.decode(); }
+    catch { throw new Error('This image could not be read. Try another file.'); }
+    if (!img.naturalWidth || !img.naturalHeight
+      || img.naturalWidth * img.naturalHeight > MAX_WALLPAPER_PIXELS) {
+      throw new Error('That image is too large to use as a wallpaper. Try a smaller one.');
+    }
+    // Encode under the stored-size cap: step quality down first, then
+    // dimensions, so a noisy photo still saves instead of failing on quota.
+    let blob = null;
+    for (const [maxSide, quality] of [[2400, 0.88], [2400, 0.72], [1920, 0.72], [1600, 0.62], [1280, 0.55]]) {
+      const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('This image could not be processed. Try another file.');
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+      if (!blob) blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (blob && blob.size <= MAX_WALLPAPER_STORED_BYTES) break;
+      blob = null;
+    }
+    if (!blob) throw new Error('This image is too detailed to store as a wallpaper. Try a smaller one.');
     const id = globalThis.crypto?.randomUUID?.()
       || `wp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
     await writeRecord(id, { blob, name: safeName(file.name), createdAt: Date.now() });
@@ -139,7 +165,7 @@ export function wallpaperStyle(adjust = {}) {
   };
 }
 function applyPreset(root, preset, adjust) {
-  const image = preset.image ? `url(\"${new URL(preset.image, location.href).href}\")` : (preset.css || 'none');
+  const image = preset.image ? `url(\"${new URL(preset.image, document.baseURI).href}\")` : (preset.css || 'none');
   root.style.setProperty('--wallpaper-image', image);
   root.style.setProperty('--wp-size', 'cover');
   root.style.setProperty('--wp-pos', 'center');
@@ -186,7 +212,14 @@ export async function applyWallpaper(settings) {
     applyPreset(root, preset, adjust);
   }
   root.style.setProperty('--wallpaper-dim', String(Math.max(0, Math.min(85, Number(settings.wallpaperDim ?? 40)) / 100)));
-  root.dataset.wallpaper = settings.showWallpaper === false ? 'off' : 'on';
+  // The "Quiet solid" preset means no image at all: turn the wallpaper layer
+  // (and its dark shade) off so the chosen theme shows on the new tab page
+  // instead of a permanently dark home screen.
+  const quietSolid = choice.type !== 'custom' && choice.id === 'none';
+  const wallpaperOn = settings.showWallpaper !== false && !quietSolid;
+  if (root.dataset.wallpaper !== (wallpaperOn ? 'on' : 'off')) {
+    root.dataset.wallpaper = wallpaperOn ? 'on' : 'off';
+  }
 }
 
 /** Re-apply just the adjustment variables after an editor tweak (no blob reload). */

@@ -568,6 +568,136 @@ fn split_cosmetic(line: &str) -> Option<(String, &'static str, String)> {
     None
 }
 
+/// Domains that count as "ads" (vs trackers) in the Shields panel, by
+/// label token. Everything else in the bundled list counts as a tracker.
+fn is_ad_domain(host: &str) -> bool {
+    const AD_TOKENS: &[&str] = &[
+        "doubleclick", "googlesyndication", "googleadservices", "adservice",
+        "adnxs", "adsystem", "adroll", "criteo", "taboola", "outbrain",
+        "pubmatic", "openx", "rubiconproject", "casalemedia", "smartadserver",
+        "adsrvr", "adform", "teads", "triplelift", "sharethrough", "sovrn",
+        "lijit", "zedo", "bidswitch", "contextweb", "33across", "mediaads",
+        "moatads", "doubleverify", "ads-twitter", "serving-sys", "flashtalking",
+        "innovid", "spotx", "springserve", "advertising", "adtech", "2mdn",
+        "pagead", "adsense", "adserver", "admanager", "fundingchoicesmessages",
+    ];
+    AD_TOKENS.iter().any(|t| host.contains(t))
+        || host.split('.').any(|label| label == "ads" || label == "ad")
+}
+
+/// Cosmetic selectors that are annoyances (cookie walls etc.), gated by
+/// the blockAnnoyances toggle instead of blockAds.
+const ANNOYANCE_SELECTORS: &[&str] = &[
+    ".cookie-banner", ".cookie-consent", ".cookie-notice",
+    ".cookie-banner-wrapper", ".gdpr-banner", ".newsletter-modal",
+    ".newsletter-popup", ".signup-modal", ".share-bar", ".social-share-bar",
+    ".sticky-share", ".follow-prompt",
+];
+
+/// Build the config object injected into guest pages (see
+/// assets/shields-inject.js) from the persisted prefs value: global
+/// toggles, the per-site allowlist, and the domain/selector lists parsed
+/// from the bundled rules plus the user's custom filters. This is the
+/// wiring that was missing: the engine and rules existed, but nothing
+/// ever reached a guest page, so Shields blocked 0 requests.
+pub fn shields_config(prefs: &serde_json::Value) -> serde_json::Value {
+    let shields = prefs.get("shields").cloned().unwrap_or_else(|| serde_json::json!({}));
+    let b = |key: &str, default: bool| {
+        shields.get(key).and_then(serde_json::Value::as_bool).unwrap_or(default)
+    };
+    let allowlist: Vec<String> = prefs
+        .get("allowlist")
+        .and_then(serde_json::Value::as_object)
+        .map(|m| {
+            m.iter()
+                .filter(|(_, v)| v.as_bool().unwrap_or(false))
+                .map(|(k, _)| k.to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut domains: Vec<String> = Vec::new();
+    let mut ad_domains: Vec<String> = Vec::new();
+    let mut cosmetic: Vec<String> = Vec::new();
+    let mut annoyance: Vec<String> = Vec::new();
+    let mut custom_cosmetic: Vec<serde_json::Value> = Vec::new();
+
+    let bundled = include_str!("../assets/rules.txt");
+    let custom = shields
+        .get("customFilters")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    for (line, is_custom) in bundled
+        .lines()
+        .map(|l| (l, false))
+        .chain(custom.lines().map(|l| (l, true)))
+    {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('!') || line.starts_with('[')
+            || line.starts_with('#') && !line.starts_with("##")
+        {
+            continue;
+        }
+        if line.starts_with("@@") {
+            continue; // exceptions: page-level guard has no exception pass
+        }
+        if let Some((host, marker, selector)) = split_cosmetic(line) {
+            if marker != "##" {
+                continue;
+            }
+            let selector = selector.trim().to_string();
+            if is_custom {
+                custom_cosmetic.push(serde_json::json!({
+                    "host": if host.is_empty() || host == "*" { String::new() } else { host.to_lowercase() },
+                    "selector": selector,
+                }));
+            } else if ANNOYANCE_SELECTORS.contains(&selector.as_str()) {
+                annoyance.push(selector);
+            } else if host.is_empty() || host == "*" {
+                cosmetic.push(selector);
+            } else {
+                custom_cosmetic.push(serde_json::json!({
+                    "host": host.to_lowercase(), "selector": selector,
+                }));
+            }
+            continue;
+        }
+        if let Some(host) = extract_rule_host(line) {
+            // Path-scoped rules (||youtube.com/pagead^) must not become a
+            // whole-domain block; the inject script's path patterns cover
+            // those endpoints instead.
+            let rest = &line[2 + host.len()..];
+            if rest.starts_with('/') {
+                continue;
+            }
+            if is_ad_domain(&host) {
+                if !ad_domains.contains(&host) {
+                    ad_domains.push(host);
+                }
+            } else if !domains.contains(&host) {
+                domains.push(host);
+            }
+        }
+    }
+
+    serde_json::json!({
+        "enabled": b("enabled", true),
+        "blockAds": b("blockAds", true),
+        "blockTrackers": b("blockTrackers", true),
+        "blockAnnoyances": b("blockAnnoyances", true),
+        "cleanLinks": b("cleanLinks", true),
+        "mode": shields.get("mode").and_then(serde_json::Value::as_str).unwrap_or("standard"),
+        "allowlist": allowlist,
+        "domains": domains,
+        "adDomains": ad_domains,
+        "cosmetic": cosmetic,
+        "annoyanceCosmetic": annoyance,
+        "customCosmetic": custom_cosmetic,
+        "authHosts": crate::guest::AUTH_HOSTS,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -626,5 +756,26 @@ mod tests {
         let e = FilterEngine::from_bundled_rules();
         assert!(e.stats.network > 50, "bundled lists should compile to many rules");
         assert!(e.match_req("https://doubleclick.net/ad", "script", true, "example.com").blocked);
+    }
+
+    #[test]
+    fn shields_config_reaches_guest() {
+        let prefs = serde_json::json!({
+            "shields": { "enabled": true, "blockAds": true, "blockTrackers": true,
+                         "customFilters": "||ads.custom.example^\nexample.com##.my-ad" },
+            "allowlist": { "news.example": true, "off.example": false },
+        });
+        let cfg = shields_config(&prefs);
+        let ads = cfg["adDomains"].as_array().unwrap();
+        assert!(ads.iter().any(|d| d == "doubleclick.net"));
+        assert!(ads.iter().any(|d| d == "googlesyndication.com"));
+        assert!(ads.iter().any(|d| d == "ads.custom.example"));
+        // Path-scoped rules never become whole-domain blocks.
+        assert!(!ads.iter().any(|d| d == "youtube.com"));
+        assert!(!cfg["domains"].as_array().unwrap().iter().any(|d| d == "facebook.com"));
+        assert_eq!(cfg["allowlist"], serde_json::json!(["news.example"]));
+        assert!(cfg["cosmetic"].as_array().unwrap().iter().any(|s| s == "ins.adsbygoogle"));
+        assert!(cfg["customCosmetic"].as_array().unwrap().iter()
+            .any(|r| r["host"] == "example.com" && r["selector"] == ".my-ad"));
     }
 }

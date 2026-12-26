@@ -236,23 +236,23 @@ fn default_downloads_dir() -> std::path::PathBuf {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-fn window_minimize(app: AppHandle) -> Result<(), String> {
-    window::minimize(&app)
+fn window_minimize(calling_window: tauri::WebviewWindow) -> Result<(), String> {
+    window::minimize(&calling_window)
 }
 
 #[tauri::command]
-fn window_maximize(app: AppHandle) -> Result<(), String> {
-    window::maximize(&app)
+fn window_maximize(calling_window: tauri::WebviewWindow) -> Result<(), String> {
+    window::maximize(&calling_window)
 }
 
 #[tauri::command]
-fn window_close(app: AppHandle) -> Result<(), String> {
-    window::close(&app)
+fn window_close(calling_window: tauri::WebviewWindow) -> Result<(), String> {
+    window::close(&calling_window)
 }
 
 #[tauri::command]
-fn window_fullscreen_toggle(app: AppHandle) -> Result<(), String> {
-    window::toggle_fullscreen(&app)
+fn window_fullscreen_toggle(calling_window: tauri::WebviewWindow) -> Result<(), String> {
+    window::toggle_fullscreen(&calling_window)
 }
 
 #[tauri::command]
@@ -266,13 +266,19 @@ fn window_open_url(app: AppHandle, url: String, private: bool) -> Result<(), Str
 }
 
 #[tauri::command]
-fn prefs_save(state: tauri::State<AppState>, value: Value) -> Result<Value, String> {
+fn prefs_save(app: AppHandle, state: tauri::State<AppState>, value: Value) -> Result<Value, String> {
     if !value.is_object() {
         return Ok(json!({ "ok": true }));
     }
-    let mut guard = state.prefs.lock().unwrap();
-    guard.merge(&value);
-    guard.persist().map_err(|e| e.to_string())?;
+    let cfg = {
+        let mut guard = state.prefs.lock().unwrap();
+        guard.merge(&value);
+        guard.persist().map_err(|e| e.to_string())?;
+        filters::shields_config(&guard.data)
+    };
+    // Push the new Shields config into open guests immediately; the
+    // panel's deferred reload then runs with the new settings too.
+    guest::set_shields_config(&app, cfg);
     Ok(json!({ "ok": true }))
 }
 
@@ -346,8 +352,8 @@ async fn app_update_install(app: AppHandle, release_info: Value) -> Value {
 }
 
 #[tauri::command]
-fn app_inspect_tab(app: AppHandle) -> Value {
-    match window::inspect_tab(&app) {
+fn app_inspect_tab(calling_window: tauri::WebviewWindow) -> Value {
+    match window::inspect_tab(&calling_window) {
         Ok(()) => json!({ "ok": true }),
         Err(message) => json!({ "ok": false, "message": message }),
     }
@@ -527,7 +533,13 @@ fn install_outcome(app: &AppHandle, state: &AppState, outcome: Result<(String, S
             }
             state.log(format!("Extension installed: {name} ({id})"));
             let list = sync_extensions(app, state);
-            json!({ "ok": true, "id": id, "name": name, "note": note, "extensions": list })
+            // Permissions are only known once the package is unpacked, so
+            // the pre-install confirm is by name/id; return them here so
+            // the UI can show what was just granted (Extensions page).
+            let installed = list.iter().find(|e| e["id"] == id.as_str()).cloned();
+            json!({ "ok": true, "id": id, "name": name, "note": note, "extensions": list,
+                    "permissions": installed.as_ref().map(|e| e["permissions"].clone()).unwrap_or_else(|| json!([])),
+                    "hostPermissions": installed.as_ref().map(|e| e["hostPermissions"].clone()).unwrap_or_else(|| json!([])) })
         }
         Err(message) => {
             state.log(format!("Extension install failed: {message}"));
@@ -616,6 +628,11 @@ async fn extensions_load_unpacked(app: AppHandle, state: tauri::State<'_, AppSta
     Ok(install_outcome(&app, &state, outcome))
 }
 
+/// Install from the Chrome Web Store. The .crx is downloaded directly in
+/// Rust (90s timeout in download_package) and unpacked into the extension
+/// store — it never goes through the downloads manager, so no entry is
+/// added to the downloads list. The renderer confirms with the user first
+/// (extension:store-install event from guest.rs / store banner).
 #[tauri::command]
 async fn extensions_install_store(app: AppHandle, state: tauri::State<'_, AppState>, url: String) -> Result<Value, String> {
     let url = url.trim().to_string();
@@ -685,7 +702,8 @@ fn extensions_remove(app: AppHandle, state: tauri::State<AppState>, id: String) 
 // --- Guest tabs + passwords (1.1.0) ---
 fn is_private_window(window:&tauri::Window)->bool{ window.label()=="private" }
 #[tauri::command] async fn guest_create(app:AppHandle,state:tauri::State<'_,AppState>,id:String,url:String,private:bool,bounds:Value)->Result<Value,String>{
-    Ok(guest::create(app,state.data_dir.clone(),id,url,private,bounds).await) }
+    let cfg = filters::shields_config(&state.prefs.lock().unwrap().data);
+    Ok(guest::create(app,state.data_dir.clone(),id,url,private,bounds,cfg).await) }
 #[tauri::command] fn guest_navigate(app:AppHandle,id:String,url:String)->Value{ guest::navigate(&app,&id,&url) }
 #[tauri::command] fn guest_bounds(app:AppHandle,id:String,bounds:Value)->Value{ guest::bounds(&app,&id,&bounds) }
 #[tauri::command] fn guest_show(app:AppHandle,id:String)->Value{ guest::show(&app,&id) }

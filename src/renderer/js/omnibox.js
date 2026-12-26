@@ -21,8 +21,11 @@ export function initOmnibox({ onNavigate }) {
   input.setAttribute('aria-controls', 'suggestions'); input.setAttribute('aria-expanded', 'false');
   dropdown.setAttribute('role', 'listbox');
   const engineName = () => ({ startpage: 'Startpage', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave', google: 'Google', ecosia: 'Ecosia', mojeek: 'Mojeek', wikipedia: 'Wikipedia' }[state.settings.searchEngine] || (state.settings.customSearchEngines || []).find((e) => e.id === state.settings.searchEngine)?.name || 'Startpage');
+  const isStartPage = (url) => !url || url === 'vespera://newtab' || url === 'vespera://welcome' || url === 'about:blank';
   function refreshEngine() {
     engineTag.textContent = engineName();
+    // Engine pill only on new tab / startup page, never on normal sites.
+    engineTag.classList.toggle('hidden', !isStartPage(currentUrl));
     input.placeholder = 'Search the web or type a URL';
   }
   function highlight(text, q) {
@@ -104,8 +107,14 @@ export function initOmnibox({ onNavigate }) {
   // pages + a search row), so there is no network wait — and
   // requestAnimationFrame can stall in occluded/headless windows, leaving
   // the dropdown empty while the user types.
-  input.addEventListener('input', () => { input.dataset.dirty = '1'; render(input.value); });
+  input.addEventListener('input', (e) => { e.stopPropagation(); input.dataset.dirty = '1'; render(input.value); });
   input.addEventListener('keydown', (e) => {
+    // Searching in the omnibox must never trigger global shortcuts: typing,
+    // Enter and arrows stay here. Only a fresh Ctrl/Cmd+K (the command
+    // palette shortcut, not an auto-repeat) is allowed to bubble up.
+    const paletteKey = (e.ctrlKey || e.metaKey) && !e.altKey
+      && typeof e.key === 'string' && e.key.toLowerCase() === 'k';
+    if (!paletteKey || e.repeat) e.stopPropagation();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (dropdown.classList.contains('hidden')) render(input.value);
@@ -123,6 +132,7 @@ export function initOmnibox({ onNavigate }) {
   return {
     setUrl(url, internal) {
       currentUrl = url; input.dataset.currentUrl = url;
+      refreshEngine();
       // Never erase what the user is typing because the page updated.
       const editing = document.activeElement === input && input.dataset.dirty === '1';
       if (!editing) input.value = url === 'vespera://newtab' ? '' : url;
