@@ -161,6 +161,22 @@ test('Vespera renderer boots in jsdom and renders its chrome', async () => {
   assert.equal(state.settings.extensions.pinnedIds.length, 0);
 });
 
+test('vertical layout shows tab rows and visible content (blank-window regression)', async () => {
+  state.set('tabLayout', 'vertical');
+  await tick(60);
+  assert.ok(document.body.classList.contains('vertical-tabs'));
+  const rows = document.querySelectorAll('#vtabs-list .vtab');
+  assert.ok(rows.length >= 1, 'vertical sidebar lists the startup tab');
+  assert.equal(document.querySelector('[data-tab-count]').textContent, String(rows.length));
+  const visible = [...document.querySelectorAll('#content > *')].filter((el) => !el.classList.contains('hidden'));
+  assert.ok(visible.length >= 1, 'active tab content is visible, not blank');
+  click(document.querySelector('#btn-newtab-vt'));
+  await tick(60);
+  assert.ok(document.querySelectorAll('#vtabs-list .vtab').length >= 2, 'new tab appears in vertical list');
+  state.set('tabLayout', 'horizontal');
+  await tick(30);
+});
+
 test('app view entrances honor reduced-motion and lite-effects preferences', async () => {
   const { animateViewEntry } = await import('../src/renderer/js/tabs.js');
   const previousEffects = document.documentElement.dataset.effects;
@@ -576,7 +592,7 @@ test('settings page renders every section and tab toggles live here', async () =
   assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
   assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Tauri app version bridge');
   delete window.vespera.app.version;
-  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.2.0', 'package version is 1.2.0');
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.3.0', 'package version is 1.3.0');
   assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
   assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
   assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');

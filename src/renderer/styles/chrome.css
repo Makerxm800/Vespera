@@ -770,6 +770,8 @@ body.vertical-tabs .main-row .sidebar { display: flex; }
 .status-bar { display: flex; align-items: center; gap: 15px; height: 24px; flex: none; padding: 0 12px; border-top: 1px solid var(--border); background: var(--bg-2); color: var(--text-faint); font-size: 10px; }
 #page-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
 .web-frame { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.web-frame.split-left { right: calc(50% + 2px); border-right: 2px solid var(--border); }
+.web-frame.split-right { left: calc(50% + 2px); }
 .web-frame iframe { transform-origin: top left; }
 
 /* Animate only the incoming view, using composited opacity/transform properties. */

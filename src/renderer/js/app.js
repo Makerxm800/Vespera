@@ -43,7 +43,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.2.0';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.0';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -800,6 +800,43 @@ function wireContextMenus() {
     });
   });
 }
+
+async function pagePictureInPicture() {
+  const t = tabs.active;
+  if (!t || t._internal) return toast('Open a website with a video first.', 'info');
+  const r = await platform.evalInPage(t.view, `(async () => { const v = [...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]; if (!v) return 'novideo'; try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await v.requestPictureInPicture(); return 'ok'; } catch(e) { return 'err:' + e.message; } })()`).catch(() => null);
+  toast(r === 'ok' ? 'Picture-in-picture toggled.' : r === 'novideo' ? 'No video found on this page.' : 'Picture-in-picture is not available for this video.', r === 'ok' ? 'ok' : 'info');
+}
+function translatePage() {
+  const t = tabs.active;
+  if (!t || t._internal || !/^https?:/.test(t.url)) return toast('Open a website to translate it.', 'info');
+  const tl = (state.settings.translateLanguage || navigator.language || 'en').split('-')[0];
+  tabs.add('https://translate.google.com/translate?sl=auto&tl=' + encodeURIComponent(tl) + '&u=' + encodeURIComponent(t.url));
+  toast('Translating via Google Translate — the page URL is sent to Google.', 'info', 5000);
+}
+async function savePageScreenshot() {
+  const t = tabs.active;
+  if (!t) return;
+  const shot = await platform.capturePreview(t.view).catch(() => null);
+  if (!shot) return toast('Screenshot is not available for native website views yet — internal and preview pages work.', 'info', 6000);
+  const a = document.createElement('a');
+  a.href = shot; a.download = 'vespera-' + (t.title || 'page').replace(/[^a-z0-9]+/gi, '-').slice(0, 40) + '.svg';
+  a.click(); toast('Screenshot saved.', 'ok');
+}
+function toggleSplitView() {
+  const r = tabs.toggleSplit();
+  if (r === false) toast('Open another tab to split the view.', 'info');
+  else toast(r ? 'Split view on — ' + (r.title || 'tab') + ' beside this tab.' : 'Split view off.', 'ok');
+  syncGuestsSoon();
+}
+function syncGuestsSoon() { requestAnimationFrame(() => platform.syncGuests?.()); }
+function toggleDarkPages() {
+  const next = !state.settings.extensions.darkPages;
+  state.set('extensions.darkPages', next);
+  for (const t of tabs.tabs) applyPageExtensions(t);
+  toast(next ? 'Force dark mode on for pages.' : 'Force dark mode off.', 'ok');
+  return next;
+}
 function openMenu(anchor) {
   const s = state.settings;
   const item = (act, ic, label, kbd = '') => `<button class="menu-item" data-act="${act}">${icon(ic)} ${label}${kbd ? `<span class="kbd">${kbd}</span>` : ''}</button>`;
@@ -812,6 +849,7 @@ function openMenu(anchor) {
     <div class="menu-sep"></div>
     <div class="zoom-row"><span>Zoom</span><button class="icon-btn" data-act="zoom-out" title="Zoom out">−</button><b id="zoom-value">${Math.round(tabs.active.zoom * 100)}%</b><button class="icon-btn" data-act="zoom-in" title="Zoom in">+</button><button class="icon-btn" data-act="zoom-reset" title="Reset zoom">${icon('refresh')}</button><button class="icon-btn" data-act="fullscreen" title="Fullscreen (F11)">${icon('expand')}</button></div>
     ${item('find', 'search', 'Find and edit', 'Ctrl+F')}${item('print', 'reader', 'Print…', 'Ctrl+P')}${item('share', 'share', 'Save and share')}${item('more-tools', 'wrench', 'More tools')}
+    ${item('split-view', 'split', tabs.splitId ? 'Exit split view' : 'Split view', 'Ctrl+Shift+S')}${item('pip', 'pip', 'Picture-in-picture')}${item('translate', 'languages', 'Translate page')}${item('screenshot', 'camera', 'Save page screenshot')}${toggle('darkpages', 'moon', 'Force dark pages', s.extensions.darkPages)}
     <div class="menu-sep"></div>
     <div class="menu-label">Tabs</div>
     ${item('tab-settings', 'split', 'Tab settings')}
@@ -839,6 +877,7 @@ function openMenu(anchor) {
       else if (act === 'railhide') state.set('railHidden', next);
       else if (act === 'bookbar') state.set('showBookmarksBar', next);
       else if (act === 'focus') state.set('extensions.focusMode', next);
+      else if (act === 'darkpages') { if (Boolean(state.settings.extensions.darkPages) !== next) toggleDarkPages(); }
       menuToggle.setAttribute('aria-checked', String(next));
       return; // toggles keep the menu open so the new state is visible
     }
@@ -872,6 +911,16 @@ function openMenu(anchor) {
       case 'zoom-reset': setZoom(0, true); break;
       case 'find': openFind(); break;
       case 'print': if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); else toast('Open a website tab to print it.', 'info'); break;
+      case 'newwindow': if (platform.isDesktop) window.vespera.window.openUrl('vespera://newtab', false); else window.open(location.href, '_blank'); break;
+      case 'tab-groups': { const g = tabs.createGroup('New group', tabs.activeId); if (g) toast('Tab group created — right-click the group to save it.', 'ok'); break; }
+      case 'delete-data': navigate('vespera://settings#privacy'); break;
+      case 'fullscreen': toggleFullscreen(); break;
+      case 'share': { const t = tabs.active; if (t && !t._internal) { navigator.clipboard?.writeText(t.url).then(() => toast('Link copied — share it anywhere.', 'ok')).catch(() => toast(t.url, 'info')); } else toast('Open a website to share it.', 'info'); break; }
+      case 'more-tools': navigate('vespera://settings#system'); break;
+      case 'split-view': toggleSplitView(); break;
+      case 'pip': pagePictureInPicture(); break;
+      case 'translate': translatePage(); break;
+      case 'screenshot': savePageScreenshot(); break;
     }
   });
 }
@@ -929,6 +978,11 @@ function paletteActions() {
     { title: 'Toggle Theme', icon: 'moon', run: () => state.set('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
     { title: 'Toggle Vertical Tabs', icon: 'split', run: () => state.set('tabLayout', state.settings.tabLayout === 'vertical' ? 'horizontal' : 'vertical') },
     { title: 'Reader View', icon: 'eye', run: () => openReader() },
+    { title: 'Split View', icon: 'split', kbd: 'Ctrl+Shift+S', run: toggleSplitView },
+    { title: 'Picture-in-Picture', icon: 'pip', run: pagePictureInPicture },
+    { title: 'Translate Page', icon: 'languages', run: translatePage },
+    { title: 'Save Page Screenshot', icon: 'camera', run: savePageScreenshot },
+    { title: 'Force Dark Pages', icon: 'moon', run: toggleDarkPages },
     { title: 'Bookmark This Page', icon: 'star', kbd: 'Ctrl+D', run: bookmarkActive },
     { title: 'Clear Browsing History', icon: 'trash', run: async () => { if (await confirmAction({ title: 'Clear browsing history?', message: 'This removes history on this device and from your connected sync store.', confirmText: 'Clear history', danger: true })) { state.clearHistory(); toast('History cleared', 'ok'); } } },
   ];
@@ -1440,6 +1494,7 @@ function wireKeyboard() {
     else if (mod && !e.shiftKey && !e.altKey && (key === ',' || e.code === 'Comma')) { e.preventDefault(); openSettingsPopup(); }
     else if (mod && e.shiftKey && key === 't') { e.preventDefault(); tabs.reopenClosed() || toast('No recently closed tabs.', 'info'); }
     else if (mod && e.shiftKey && key === 'n') { e.preventDefault(); createPrivateSession(); }
+    else if (mod && e.shiftKey && key === 's') { e.preventDefault(); toggleSplitView(); }
     else if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(key)) { e.preventDefault(); tabShortcut('tab-' + key); }
     else if (mod && e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) { e.preventDefault(); tabShortcut(e.key === 'PageUp' ? 'tab-move-left' : 'tab-move-right'); }
     else if (mod && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) { e.preventDefault(); e.key === 'PageUp' ? tabs.prev() : tabs.next(); }
@@ -1651,6 +1706,14 @@ function boot() {
     if (startupPages.length) startupPages.forEach((url, i) => tabs.add(url, { activate: i === 0, besideId: null }));
     else tabs.add(state.private ? 'vespera://private' : 'vespera://newtab');
   }
+  // Startup watchdog: never leave a blank window with no visible tab/content
+  // (restored sleeping tab, mount/render throw). Force a visible home tab.
+  try {
+    if (!tabs.tabs.length) tabs.add('vespera://newtab');
+    else if (!tabs.active) tabs.activate(tabs.tabs[0].id);
+    else if (!tabs.active.view || tabs.active.view.classList.contains('hidden')) { wakeTab(tabs.active); tabs.activate(tabs.active.id); }
+    tabs.render();
+  } catch (err) { diagnostic('Startup tab recovery: ' + err.message); try { tabs.add('vespera://newtab'); } catch { /* give up quietly */ } }
   initDownloads().catch((err) => diagnostic(err.message));
   if (platform.isDesktop) {
     window.vespera.on('browser:extensions-changed', (items) => bus.emit('extensions', Array.isArray(items) ? items : []));

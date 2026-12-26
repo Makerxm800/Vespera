@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 — 2026-12-26
+
+- Faster, smaller downloads everywhere: the Windows setup is now a few MB with an embedded bootstrapper that visibly downloads WebView2 during install only if it is missing (internet needed for that first install; the 288 MB offline bundle and its slow extract are gone — portable unchanged). All builds shrink: size-optimized Rust profile, symbol stripping on macOS/Linux, no bundled media framework in the AppImage.
+- New: split view (Ctrl+Shift+S) — two tabs side by side; picture-in-picture for page video; Translate page; Force dark pages toggle in menu, palette and Settings; save page screenshot (internal/preview pages).
+- Fixed: blank window on startup (no tab row, empty content) — tab rendering is isolated per strip, a restored sleeping active tab wakes on activate, and a startup watchdog forces a visible home tab.
+- Fixed: menu items New window, Tab groups, Delete browsing data, Fullscreen, Save and share and More tools now actually run.
+
 ## 1.2.0 — 2026-12-25
 
 - Fixed (root cause): the desktop window now loads the bundled frontend instead of the local HTTP server. A remote 127.0.0.1 origin received no Tauri IPC, which silently removed the maximize button, native browser views, and bridge-backed toggles in 1.1.0.
