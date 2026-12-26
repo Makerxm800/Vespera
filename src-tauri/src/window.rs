@@ -51,7 +51,7 @@ pub fn incognito(app: &AppHandle) -> Result<(), String> {
         .inner_size(1320.0, 860.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
-        .drag_and_drop(false)
+        .disable_drag_drop_handler()
         .build();
     Ok(())
 }
@@ -99,7 +99,7 @@ pub fn open_url(app: &AppHandle, url: &str, private: bool) -> Result<(), String>
         .inner_size(1320.0, 860.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
-        .drag_and_drop(false);
+        .disable_drag_drop_handler();
     if private {
         builder = builder.initialization_script("window.__VESPERA_PRIVATE__ = true;");
     } else if url.starts_with("http://") || url.starts_with("https://") {
