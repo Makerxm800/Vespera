@@ -178,8 +178,8 @@ static GUEST_IDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new
 /// guest id -> host window was already fullscreen (F11) before the page
 /// element went fullscreen, so exiting the video must not un-fullscreen
 /// a window the user put there themselves.
-static FULLSCREEN_WAS: std::sync::Mutex<std::collections::HashMap<String, bool>> =
-    std::sync::Mutex::new(std::collections::HashMap::new());
+static FULLSCREEN_WAS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
 fn shields_update_script(cfg: &Value) -> String {
     format!("window.__vesperaShieldsConfig={cfg};window.__vesperaShields&&window.__vesperaShields.update(window.__vesperaShieldsConfig);")
