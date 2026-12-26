@@ -23,6 +23,10 @@ jobs:
     name: Build on ${{ matrix.os }} (${{ matrix.arch }})
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.artifact_run_id == '' }}
     runs-on: ${{ matrix.os }}
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_INCREMENTAL: "0"
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -83,10 +87,15 @@ jobs:
         with:
           targets: ${{ matrix.rust_targets }}
 
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: vespera-${{ matrix.os }}-${{ matrix.arch }}
+          cache-targets: "false"
+          cache-all-crates: "true"
           # Reuse the compiled dependency graph across releases. Version-only
           # changes to Cargo.lock used to invalidate every job and force a full
           # rebuild (slowest on the Intel macOS runner); cargo still rebuilds any
