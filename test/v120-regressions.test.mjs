@@ -80,7 +80,7 @@ test('no duplicated tauri command attributes (release build E0255)', () => {
   assert.equal((lib.match(/fn app_server_origin/g) || []).length, 1);
 });
 
-test('windows setup stays small (bootstrapper, not offline WebView2)', () => {
+test('windows setup bundles offline WebView2 (small bootstrapper did not work on owner PC)', () => {
   const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
+  assert.equal(conf.bundle.windows.webviewInstallMode.type, 'offlineInstaller');
 });
