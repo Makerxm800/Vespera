@@ -24,8 +24,6 @@ jobs:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.artifact_run_id == '' }}
     runs-on: ${{ matrix.os }}
     env:
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
       CARGO_INCREMENTAL: "0"
     timeout-minutes: 90
     strategy:
@@ -87,8 +85,6 @@ jobs:
         with:
           targets: ${{ matrix.rust_targets }}
 
-      - name: Set up sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:

@@ -157,6 +157,8 @@ body.desktop .window-controls { display: flex; }
   place-items: center;
 }
 .window-controls button:hover { background: var(--surface-2); color: var(--text); }
+.window-controls button.wc-pressed, .window-controls button:active { background: var(--surface-3, var(--surface-2)); color: var(--text); transition: none; }
+.window-controls .wc-close.wc-pressed { background: #c50f1f; color: #fff; }
 .window-controls .wc-close:hover { background: #e81123; color: #fff; }
 .window-controls svg { width: 11px; height: 11px; }
 
@@ -891,6 +893,8 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
   transition: background var(--fast), color var(--fast), transform var(--fast), border-radius var(--fast);
 }
 .window-controls button:hover { background: var(--surface-2); color: var(--text); }
+.window-controls button.wc-pressed, .window-controls button:active { background: var(--surface-3, var(--surface-2)); color: var(--text); transition: none; }
+.window-controls .wc-close.wc-pressed { background: #c50f1f; color: #fff; }
 .window-controls button:active { transform: scale(.9); }
 .window-controls .wc-close:hover { background: rgba(248, 113, 113, .16); color: #f87171; }
 [data-theme="light"] .window-controls .wc-close:hover { background: rgba(220, 38, 38, .10); color: #b91c1c; }
@@ -977,8 +981,18 @@ body.browser-fullscreen .titlebar,
 body.browser-fullscreen #toolbar,
 body.browser-fullscreen #sidebar,
 body.browser-fullscreen .bookmarks-bar,
-body.browser-fullscreen .status-bar { display:none !important; }
-body.browser-fullscreen .content-col { height:100dvh; }
+body.browser-fullscreen .status-bar,
+body.guest-fullscreen .titlebar,
+body.guest-fullscreen #toolbar,
+body.guest-fullscreen #sidebar,
+body.guest-fullscreen .toolbar-vt,
+body.guest-fullscreen .bookmarks-bar,
+body.guest-fullscreen .find-bar,
+body.guest-fullscreen .store-banner,
+body.guest-fullscreen .status-bar { display:none !important; }
+body.browser-fullscreen .content-col,
+body.guest-fullscreen .content-col { height:100dvh; }
+body.guest-fullscreen .main-row { height:100dvh; }
 @media (max-width:560px) {
   .tabstrip .tab { min-width:58px; }
 }
@@ -1240,7 +1254,12 @@ dialog.vespera-tour::backdrop { background: rgba(5, 7, 18, .60); backdrop-filter
 .settings-gear-btn:hover svg { transform: rotate(40deg); }
 .settings-gear-btn:active svg { transform: rotate(40deg) scale(.92); }
 dialog.settings-popup {
-  width: min(980px, calc(100vw - 32px)); height: min(820px, calc(100dvh - 40px));
+  /* Fixed + inset/margin auto: UA dialog positioning with display:flex
+     clipped the top under the titlebar on shorter windows. */
+  position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+  width: min(980px, calc(100vw - 32px));
+  height: min(820px, calc(100dvh - 32px));
+  max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px);
   padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-xl);
   background: var(--surface); color: var(--text); box-shadow: var(--shadow);
   overflow: hidden;
@@ -1355,3 +1374,5 @@ html[data-effects="lite"] .menu-toggle-row .menu-switch i { transition: none; }
 
 .zoom-pill { flex:none; padding:2px 9px; border:none; border-radius:999px; background:var(--surface-3); color:var(--text); font-size:12px; font-weight:600; cursor:pointer; }
 .zoom-pill:hover { background:var(--accent-soft); }
+.toast-action { margin-left: auto; background: none; border: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 2px 4px; }
+.toast-action:hover { text-decoration: underline; }

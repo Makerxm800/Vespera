@@ -52,6 +52,28 @@ const CONTEXT_SCRIPT: &str = r#"
   }, true);
 })();
 "#;
+
+// HTML5 fullscreen (YouTube etc.): the element only fills the child
+// browser view, so Vespera's tab/toolbar bars stayed visible around the
+// video. Report fullscreenchange to Rust, which puts the host window in
+// native fullscreen; the renderer then hides its chrome and expands the
+// guest to the whole window. Esc exits the element natively in the
+// engine, which fires this again with active=false and restores all.
+const FULLSCREEN_SCRIPT: &str = r#"
+(() => { if (window.__vesperaFullscreenHook) return; window.__vesperaFullscreenHook = true;
+  let last = null;
+  const report = () => { try {
+    const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (active === last) return; last = active;
+    const data = btoa(unescape(encodeURIComponent(JSON.stringify({ active }))))
+      .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const a = document.createElement('a'); a.href = 'vespera-fullscreen://state/' + data; a.style.display='none';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch {} };
+  document.addEventListener('fullscreenchange', report, true);
+  document.addEventListener('webkitfullscreenchange', report, true);
+})();
+"#;
 const LOGIN_SCRIPT: &str = r#"
 (() => { if (window.__vesperaLoginHook) return; window.__vesperaLoginHook = true;
   document.addEventListener('submit', (e) => { try {
@@ -153,6 +175,11 @@ const SHIELDS_SCRIPT: &str = include_str!("../assets/shields-inject.js");
 /// the panel performs, without recreating the guest view.
 static SHIELDS_CONFIG: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
 static GUEST_IDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// guest id -> host window was already fullscreen (F11) before the page
+/// element went fullscreen, so exiting the video must not un-fullscreen
+/// a window the user put there themselves.
+static FULLSCREEN_WAS: std::sync::Mutex<std::collections::HashMap<String, bool>> =
+    std::sync::Mutex::new(std::collections::HashMap::new());
 
 fn shields_update_script(cfg: &Value) -> String {
     format!("window.__vesperaShieldsConfig={cfg};window.__vesperaShields&&window.__vesperaShields.update(window.__vesperaShieldsConfig);")
@@ -180,7 +207,7 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
         return json!({"ok":false,"message":"Main window not found."}); };
     let (x,y,w,h) = (bounds["x"].as_f64().unwrap_or(0.0), bounds["y"].as_f64().unwrap_or(120.0),
                       bounds["width"].as_f64().unwrap_or(1000.0).max(50.0), bounds["height"].as_f64().unwrap_or(700.0).max(50.0));
-    let app_nav = app.clone(); let id_nav = id.clone();
+    let app_nav = app.clone(); let id_nav = id.clone(); let owner_label = window.label().to_string();
     let app_load = app.clone(); let id_load = id.clone();
     let app_title = app.clone(); let id_title = id.clone();
     let app_new = app.clone();
@@ -192,6 +219,7 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
         .initialization_script(SHIELDS_SCRIPT)
         .initialization_script(LOGIN_SCRIPT)
         .initialization_script(CONTEXT_SCRIPT)
+        .initialization_script(FULLSCREEN_SCRIPT)
         .initialization_script(WEB_STORE_SCRIPT)
         .on_navigation(move |url| {
             if url.scheme() == "vespera-extension" {
@@ -216,6 +244,31 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
                                     "domain": v["domain"], "host": v["host"],
                                     "count": v["count"].as_u64().unwrap_or(1).min(1000),
                                 }));
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+            if url.scheme() == "vespera-fullscreen" {
+                if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
+                    use base64::Engine as _;
+                    if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data) {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                            let active = v["active"].as_bool().unwrap_or(false);
+                            if let Some(win) = app_nav.get_webview_window(&owner_label) {
+                                if active {
+                                    let was = win.is_fullscreen().unwrap_or(false);
+                                    if let Ok(mut m) = FULLSCREEN_WAS.lock() { m.insert(id_nav.clone(), was); }
+                                    if !was { let _ = win.set_fullscreen(true); }
+                                } else {
+                                    let was = FULLSCREEN_WAS.lock().ok()
+                                        .and_then(|mut m| m.remove(&id_nav)).unwrap_or(false);
+                                    if !was { let _ = win.set_fullscreen(false); }
+                                }
+                                let window_fs = win.is_fullscreen().unwrap_or(active);
+                                let _ = win.emit("guest:fullscreen", json!({"id": id_nav, "active": active}));
+                                let _ = win.emit("browser:fullscreen", window_fs);
                             }
                         }
                     }
@@ -296,7 +349,7 @@ pub fn bounds(app:&AppHandle,id:&str,b:&Value)->Value{ let Some(w)=wv(app,id) el
     json!({"ok":true}) }
 pub fn show(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.show();json!({"ok":true})},None=>json!({"ok":false})} }
 pub fn hide(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.hide();json!({"ok":true})},None=>json!({"ok":false})} }
-pub fn close(app:&AppHandle,id:&str)->Value{ if let Ok(mut ids)=GUEST_IDS.lock(){ ids.retain(|g| g!=id); } match wv(app,id){Some(w)=>{let _=w.close();json!({"ok":true})},None=>json!({"ok":false})} }
+pub fn close(app:&AppHandle,id:&str)->Value{ if let Ok(mut ids)=GUEST_IDS.lock(){ ids.retain(|g| g!=id); } if let Ok(mut m)=FULLSCREEN_WAS.lock(){ m.remove(id); } match wv(app,id){Some(w)=>{let _=w.close();json!({"ok":true})},None=>json!({"ok":false})} }
 pub fn back(app:&AppHandle,id:&str)->Value{ eval(app,id,"history.back()") }
 pub fn forward(app:&AppHandle,id:&str)->Value{ eval(app,id,"history.forward()") }
 pub fn reload(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.reload();json!({"ok":true})},None=>json!({"ok":false})} }

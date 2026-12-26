@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.4 — 2026-12-26
+
+- Fixed: Settings popup no longer clipped at the top — fixed centered bounds with viewport max-height, guest hides/restores correctly around it.
+- Fixed: site-info/lock panel (and every popover — Shields, menus, palette, toasts) no longer leaves the page blank: guest hide/restore re-checks overlay state fresh and popovers announce open/close.
+- Fixed: HTML5 fullscreen (YouTube and other sites) now fills the whole screen — tab/toolbar bars hide, the site view expands to the full window and the window enters native fullscreen; Esc or exiting the video restores everything (a window already fullscreen via F11 stays fullscreen).
+
+- Fixed: bookmark toasts no longer stack duplicates — toggling shows one toast with the latest state and an Undo button; toast stack capped at 3 and can no longer blank most of the page (guest inset capped, full bounds restore when toasts clear).
+- Faster: window min/max/close act on pointerdown with instant pressed feedback and optimistic maximize glyph; guest bounds sync is rAF-coalesced with per-frame overlay caching and a settle sync after resize/maximize (no full rerender).
+
 ## 1.3.3 — 2026-12-26
 
 - Fixed: Shields actually blocks now — cosmetic ad hiding (incl. YouTube sponsored/promoted slots, auto-skip), page-level ad/tracker request guard, tracking-parameter cleaning, honest live counts (blocked requests + ad elements hidden). Per-site toggle affects only that site and reloads only that tab; global toggle stays in Settings.
