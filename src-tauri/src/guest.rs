@@ -19,6 +19,39 @@ pub fn clean_user_agent() -> String {
 pub const AUTH_HOSTS: &[&str] = &["accounts.google.com","login.microsoftonline.com","appleid.apple.com","github.com","login.live.com","auth.openai.com","accounts.youtube.com"];
 pub fn is_auth_host(host: &str) -> bool { AUTH_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) }
 
+const CONTEXT_SCRIPT: &str = r#"
+(() => { if (window.__vesperaContextHook) return; window.__vesperaContextHook = true;
+  const send = (scheme, payload) => { try {
+    const data = btoa(unescape(encodeURIComponent(JSON.stringify(payload)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const a = document.createElement('a'); a.href = scheme + '://menu/' + data; a.style.display='none';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch {} };
+  // Ctrl/Cmd-click and middle-click a link: open in a new Vespera tab
+  // (background), like Helium/Chrome, instead of navigating this tab.
+  const modified = (e) => {
+    const link = e.target.closest?.('a[href]');
+    if (!link || !/^https?:/i.test(link.href)) return;
+    e.preventDefault(); e.stopPropagation();
+    send('vespera-newtab', { url: link.href, gesture: e.type === 'auxclick' ? 'middle' : 'ctrl' });
+  };
+  document.addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey) modified(e); }, true);
+  document.addEventListener('auxclick', (e) => { if (e.button === 1) modified(e); }, true);
+  document.addEventListener('contextmenu', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    try {
+      const link = e.target.closest?.('a[href]');
+      const img = e.target.closest?.('img[src]');
+      const data = btoa(unescape(encodeURIComponent(JSON.stringify({
+        x: e.clientX, y: e.clientY,
+        link: link ? link.href : '', image: img ? img.src : '',
+        selection: String(window.getSelection() || '').slice(0, 2000),
+      }))));
+      const a = document.createElement('a'); a.href = 'vespera-context://menu/' + data; a.style.display='none';
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch {}
+  }, true);
+})();
+"#;
 const LOGIN_SCRIPT: &str = r#"
 (() => { if (window.__vesperaLoginHook) return; window.__vesperaLoginHook = true;
   document.addEventListener('submit', (e) => { try {
@@ -50,7 +83,28 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
     let mut builder = WebviewBuilder::new(&lbl, WebviewUrl::External(parsed))
         .user_agent(&clean_user_agent())
         .initialization_script(LOGIN_SCRIPT)
+        .initialization_script(CONTEXT_SCRIPT)
         .on_navigation(move |url| {
+            if url.scheme() == "vespera-context" {
+                if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
+                    let _ = app_nav.emit("guest:context", json!({"id": id_nav, "data": data}));
+                }
+                return false;
+            }
+            if url.scheme() == "vespera-newtab" {
+                if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
+                    use base64::Engine as _;
+                    if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data) {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                            let _ = app_nav.emit("browser:new-tab", json!({
+                                "url": v["url"], "foreground": false,
+                                "gesture": v["gesture"], "sourceTabId": id_nav,
+                            }));
+                        }
+                    }
+                }
+                return false;
+            }
             if url.scheme() == "vespera-login" {
                 // Intercepted before any network/log: hand candidate to UI only.
                 if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {

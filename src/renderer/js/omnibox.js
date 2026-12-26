@@ -50,15 +50,29 @@ export function initOmnibox({ onNavigate }) {
       else items.push({ kind: 'search', title: query, sub: 'Search with ' + engineName() + ' · Enter', query });
     }
     selectedIndex = -1;
-    dropdown.innerHTML = items.map((it, i) => `<div class="suggestion" id="suggestion-${i}" role="option" aria-selected="false" data-i="${i}">${icon(it.kind === 'search' ? 'search' : it.kind === 'internal' ? 'sparkle' : it.kind === 'bookmark' ? 'bookmark' : it.kind === 'url' ? 'globe' : 'clock')}<div class="s-main"><div class="s-title">${highlight(it.title, query)}</div><div class="s-sub">${highlight(it.sub, query)}</div></div><span class="s-kind">${it.kind}</span></div>`).join('');
+    dropdown.innerHTML = items.map((it, i) => `<div class="suggestion" id="suggestion-${i}" role="option" aria-selected="false" data-i="${i}" draggable="true" title="Drag to open in a new tab · Right-click to copy link">${icon(it.kind === 'search' ? 'search' : it.kind === 'internal' ? 'sparkle' : it.kind === 'bookmark' ? 'bookmark' : it.kind === 'url' ? 'globe' : 'clock')}<div class="s-main"><div class="s-title">${highlight(it.title, query)}</div><div class="s-sub">${highlight(it.sub, query)}</div></div><span class="s-kind">${it.kind}</span></div>`).join('');
     dropdown.classList.toggle('hidden', !items.length);
     input.setAttribute('aria-expanded', String(Boolean(items.length)));
-    dropdown.querySelectorAll('.suggestion').forEach((el) => el.addEventListener('mousedown', (e) => {
+    dropdown.querySelectorAll('.suggestion').forEach((el) => {
+      const itemUrl = () => { const it = items[Number(el.dataset.i)]; return it ? (it.kind === 'search' ? '' : it.url || '') : ''; };
+      el.addEventListener('dragstart', (e) => {
+        const url = itemUrl(); if (!url) return;
+        e.dataTransfer.setData('text/uri-list', url);
+        e.dataTransfer.setData('text/plain', url);
+        e.dataTransfer.effectAllowed = 'copy';
+      });
+      el.addEventListener('contextmenu', async (e) => {
+        const url = itemUrl(); if (!url) return;
+        e.preventDefault(); e.stopPropagation();
+        try { await navigator.clipboard.writeText(url); } catch { /* clipboard may be blocked */ }
+      });
+      el.addEventListener('mousedown', (e) => {
       if (e.button === 2) return; // right-click must not navigate
       e.preventDefault();
       if (e.button === 1) { const it = items[Number(el.dataset.i)]; close(); if (it) onNavigate(it.kind === 'search' ? { kind: 'search', value: it.query || it.title, newTab: true } : { kind: 'url', value: it.url, newTab: true }); return; }
       choose(Number(el.dataset.i));
-    }));
+      });
+    });
   }
   function close() { dropdown.classList.add('hidden'); selectedIndex = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function choose(i) {

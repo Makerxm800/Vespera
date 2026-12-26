@@ -9,6 +9,7 @@ import { openPalette, closePalette, paletteOpen } from './palette.js';
 import { toast, escapeHtml } from './toasts.js';
 import { icon } from './icons.js';
 import { classifyInput, buildSearchUrl, encodeSearchQuery, isInternal, internalPageKey, INTERNAL_PAGES, cleanTrackingParams, safeTabUrl, SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
+import { droppedLink, isLinkDrag } from '../../shared/link-input.mjs';
 import { closePopover, openPopover } from './popover.js';
 import { confirmAction } from './dialog.js';
 import { initDownloads, downloadUrl, downloads, downloadAction, formatBytes } from './downloads.js';
@@ -43,7 +44,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.3.1';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.2';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -687,6 +688,35 @@ function showContextMenu(tab, x, y, info = {}) {
     }
   });
 }
+/** Paste and go: clipboard link/text opens in the current tab (Ctrl+Shift+V). */
+async function pasteAndGo() {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!text) return toast('Clipboard is empty — copy a link first.', 'info');
+    navigate(text, { kind: 'auto' });
+  } catch { toast('Clipboard access was blocked. Focus the address bar and press Ctrl+V, then Enter.', 'info', 6000); }
+}
+/** Drag a link/text from anywhere (another browser, chat, suggestion row)
+ * onto the window, address bar or tab strip: opens in a new tab. Internal
+ * tab/group drags are ignored here so reordering keeps working. */
+function wireLinkDrop() {
+  document.addEventListener('dragover', (e) => {
+    if (!isLinkDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('drop', (e) => {
+    if (!isLinkDrag(e.dataTransfer)) return;
+    const target = droppedLink(e.dataTransfer);
+    if (!target) return;
+    e.preventDefault(); e.stopPropagation();
+    const active = tabs.active;
+    const value = target.kind === 'search'
+      ? buildSearchUrl(target.value, state.settings.searchEngine, state.settings.customSearchEngines)
+      : target.value;
+    tabs.add(value, { activate: true, besideId: active?.id, groupId: active?.groupId || null });
+  });
+}
 function wireMiddleClickLinks() {
   document.addEventListener('auxclick', (e) => {
     if (e.button !== 1 || e.target.closest('#tabstrip,#vtabs-list')) return;
@@ -787,10 +817,22 @@ function wireContextMenus() {
       });
       return;
     }
-    if (e.target.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
     if (e.target.closest('#tabstrip,#vtabs-list')) return; // tab-specific menu
-    if (!e.target.closest('#content')) return;
-    e.preventDefault();
+    e.preventDefault(); // Vespera menu everywhere — never the native Edge menu
+    const editable = e.target.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""]');
+    if (editable) {
+      const item = (act, label) => `<button class="menu-item" data-edit-act="${act}">${icon('copy')} ${label}</button>`;
+      const pop = openMenuAtCursor(e.clientX, e.clientY,
+        item('cut', 'Cut') + item('copy', 'Copy') + item('paste', 'Paste') + '<div class="menu-sep"></div>' + item('select-all', 'Select all'), 'Edit menu');
+      pop?.el.addEventListener('click', async (ev) => {
+        const act = ev.target.closest('[data-edit-act]')?.dataset.editAct; if (!act) return;
+        pop.close(); editable.focus();
+        if (act === 'select-all') editable.select?.();
+        else if (act === 'paste') { try { document.execCommand('insertText', false, await navigator.clipboard.readText()); } catch { toast('Clipboard access was blocked. Press Ctrl+V instead.', 'info'); } }
+        else document.execCommand(act);
+      });
+      return;
+    }
     const linkEl = e.target.closest('a[href],[data-url],[data-bookmark-url]');
     const imgEl = e.target.closest('img[src]');
     showContextMenu(tabs.active, e.clientX, e.clientY, {
@@ -1492,6 +1534,7 @@ function wireKeyboard() {
       return;
     }
     else if (mod && !e.shiftKey && !e.altKey && (key === ',' || e.code === 'Comma')) { e.preventDefault(); openSettingsPopup(); }
+    else if (mod && e.shiftKey && key === 'v') { e.preventDefault(); pasteAndGo(); }
     else if (mod && e.shiftKey && key === 't') { e.preventDefault(); tabs.reopenClosed() || toast('No recently closed tabs.', 'info'); }
     else if (mod && e.shiftKey && key === 'n') { e.preventDefault(); createPrivateSession(); }
     else if (mod && e.shiftKey && key === 's') { e.preventDefault(); toggleSplitView(); }
@@ -1652,7 +1695,7 @@ function boot() {
   $('find-next').onclick = () => platform.find(tabs.active?.view, $('find-input').value, { forward: true, findNext: true });
   $('find-prev').onclick = () => platform.find(tabs.active?.view, $('find-input').value, { forward: false, findNext: true });
   $('find-close').onclick = closeFind;
-  wireKeyboard(); wireContextMenus(); wireMiddleClickLinks(); wireInAppLinks();
+  wireKeyboard(); wireContextMenus(); wireMiddleClickLinks(); wireInAppLinks(); wireLinkDrop();
   bus.on('storage-error', (message) => toast(message, 'error', 6000));
   bus.on('sync-error', (message) => toast(message, 'error', 5000));
   bus.on('settings', () => {
@@ -1719,6 +1762,7 @@ function boot() {
   if (platform.isDesktop) {
     window.vespera.on('browser:extensions-changed', (items) => bus.emit('extensions', Array.isArray(items) ? items : []));
     // Opened from another app while Vespera is the default browser (cold start).
+    if (typeof window.__VESPERA_LAUNCH_URL__ === 'string' && safeTabUrl(window.__VESPERA_LAUNCH_URL__)) tabs.add(window.__VESPERA_LAUNCH_URL__, { activate: true });
     window.vespera.app.takeLaunchUrl?.().then((url) => {
       if (typeof url === 'string' && safeTabUrl(url)) tabs.add(url, { activate: true });
     }).catch(() => {});

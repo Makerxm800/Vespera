@@ -13,9 +13,24 @@ function persist() {
 export function upsertDownload(entry) {
   if (!entry?.id) return;
   const i = downloads.items.findIndex((d) => d.id === entry.id);
-  if (i < 0) downloads.items.unshift(entry);
-  else downloads.items[i] = { ...downloads.items[i], ...entry };
+  const now = Date.now();
+  if (i < 0) downloads.items.unshift({ ...entry, _prevReceived: entry.received || 0, _prevAt: now, speed: 0 });
+  else {
+    const prev = downloads.items[i];
+    const dt = (now - (prev._prevAt || now)) / 1000;
+    const delta = (entry.received ?? prev.received ?? 0) - (prev._prevReceived ?? prev.received ?? 0);
+    const speed = entry.status === 'progressing' && dt > 0.05 && delta >= 0 ? delta / dt : (entry.status === 'progressing' ? prev.speed || 0 : 0);
+    downloads.items[i] = { ...prev, ...entry, speed, _prevReceived: entry.received ?? prev.received ?? 0, _prevAt: now };
+  }
   persist();
+}
+export function downloadProgress(d) {
+  const received = d?.received || 0, size = d?.size || 0;
+  return { received, size, percent: size > 0 ? Math.min(100, Math.round(received / size * 100)) : null, speed: d?.speed || 0 };
+}
+export function formatSpeed(bytesPerSecond) {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return '';
+  return `${formatBytes(bytesPerSecond)}/s`;
 }
 export async function initDownloads() {
   if (!window.vespera) return;
@@ -43,10 +58,18 @@ export async function downloadUrl(url, name = '') {
   }
   toast('Downloads run in the Vespera desktop app.', 'info');
 }
-export function downloadText(text, name, type = 'text/plain;charset=utf-8') {
-  saveBlob(new Blob([text], { type }), name);
-  upsertDownload({ id: 'local-' + Date.now(), name, url: '', status: 'completed', received: new Blob([text]).size, at: Date.now() });
-  toast('File sent to downloads.', 'ok');
+export function downloadText(text, name, type = 'text/plain;charset=utf-8', opts = {}) {
+  const blob = new Blob([text], { type });
+  const id = opts.id || 'local-' + Date.now();
+  // One entry for the whole save (progressing -> completed, same id), so a
+  // backup never appears as a confusing extra/duplicate download.
+  upsertDownload({ id, name, url: '', status: 'progressing', received: 0, size: blob.size, detail: opts.detail || '', at: Date.now() });
+  opts.onProgress?.({ percent: 90, label: `Saving ${name} (${formatBytes(blob.size)})…` });
+  saveBlob(blob, name);
+  upsertDownload({ id, name, status: 'completed', received: blob.size, size: blob.size, detail: opts.detail || '', at: Date.now() });
+  opts.onProgress?.({ percent: 100, label: `Saved ${name} (${formatBytes(blob.size)}) to your Downloads folder.` });
+  if (!opts.quiet) toast(`Saved ${name}`, 'ok');
+  return id;
 }
 export async function downloadAction(action, id) {
   if (!window.vespera) return;

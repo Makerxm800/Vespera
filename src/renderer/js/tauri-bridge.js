@@ -29,13 +29,34 @@
  */
 (() => {
   const internals = window.__TAURI_INTERNALS__;
-  if (!internals || typeof internals.invoke !== 'function' || typeof internals.listen !== 'function') return;
+  // Tauri v2 internals expose invoke + transformCallback only; there is
+  // NO internals.listen (events go through plugin:event|listen). Requiring
+  // it here silently killed window.vespera in the desktop app: guest tabs
+  // showed the web placeholder, window controls/new window were dead.
+  if (!internals || typeof internals.invoke !== 'function') return;
 
   const invoke = (cmd, args) => internals.invoke(cmd, args || {});
   const listen = (event, cb) => {
-    let unlisten = null;
-    internals.listen(event, (e) => cb(e.payload)).then((fn) => { unlisten = fn; }).catch(() => {});
-    return () => { try { unlisten?.(); } catch { /* already gone */ } };
+    let eventId = null;
+    let callbackId = null;
+    let cancelled = false;
+    if (typeof internals.listen === 'function') {
+      let unlisten = null;
+      internals.listen(event, (e) => cb(e.payload)).then((fn) => { unlisten = fn; }).catch(() => {});
+      return () => { try { unlisten?.(); } catch { /* already gone */ } };
+    }
+    if (typeof internals.transformCallback === 'function') {
+      callbackId = internals.transformCallback((e) => cb(e?.payload));
+      invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler: callbackId })
+        .then((id) => { eventId = id; if (cancelled) unlistenNow(); })
+        .catch(() => {});
+    }
+    const unlistenNow = () => {
+      try { window.__TAURI_EVENT_PLUGIN_INTERNALS__?.unregisterListener?.(event, eventId); } catch {}
+      if (eventId !== null) invoke('plugin:event|unlisten', { event, eventId }).catch(() => {});
+      try { internals.unregisterCallback?.(callbackId); } catch {}
+    };
+    return () => { cancelled = true; if (eventId !== null) unlistenNow(); };
   };
   const isPrivate = window.__VESPERA_PRIVATE__ === true || new URLSearchParams(location.search).get('private') === '1';
 

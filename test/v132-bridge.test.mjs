@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
+
+// v1.3.1 desktop: placeholder "Websites open in the Vespera app", dead
+// features, dead New window. Root cause: bridge required
+// __TAURI_INTERNALS__.listen, which Tauri v2 does not provide.
+test('bridge installs with real Tauri v2 internals shape (no listen)', async () => {
+  const calls = [];
+  const callbacks = new Map();
+  let nextCb = 1;
+  const window = {
+    __TAURI_INTERNALS__: {
+      invoke: async (cmd, args) => { calls.push([cmd, args]); return cmd === 'app_server_origin' ? 'http://127.0.0.1:1' : 7; },
+      transformCallback: (cb) => { const id = nextCb++; callbacks.set(id, cb); return id; },
+      unregisterCallback: (id) => callbacks.delete(id),
+    },
+    addEventListener() {},
+    __vesperaBooted: true,
+  };
+  const document = { readyState: 'complete', getElementById: () => null, createElement: () => ({ style: {}, setAttribute() {} }), body: { appendChild() {} } };
+  const ctx = vm.createContext({ window, document, location: { search: '', reload() {} }, URLSearchParams, setTimeout, console });
+  ctx.window = window;
+  vm.runInContext(read('src/renderer/js/tauri-bridge.js'), ctx);
+  assert.ok(window.vespera, 'window.vespera installed');
+  assert.equal(typeof window.vespera.guest.create, 'function');
+  await window.vespera.guest.create('t1', 'https://example.com', false, { x: 0, y: 0, width: 800, height: 600 });
+  assert.ok(calls.some(([c]) => c === 'guest_create'), 'guest_create invoked, not placeholder path');
+  await window.vespera.window.openUrl('https://example.com', false);
+  assert.ok(calls.some(([c, a]) => c === 'window_open_url' && a.url === 'https://example.com'));
+  // Events via plugin:event|listen + transformCallback, payload unwrapped.
+  let got = null;
+  const off = window.vespera.on('guest:loaded', (p) => { got = p; });
+  const listenCall = calls.find(([c]) => c === 'plugin:event|listen');
+  assert.ok(listenCall, 'plugin:event|listen used');
+  callbacks.get(listenCall[1].handler)({ event: 'guest:loaded', id: 7, payload: { id: 't1', url: 'https://example.com' } });
+  assert.deepEqual(got, { id: 't1', url: 'https://example.com' });
+  off();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(calls.some(([c]) => c === 'plugin:event|unlisten'), 'unlisten invoked');
+});
+
+test('window_open_url registered in Rust + capability covers new windows', () => {
+  const lib = read('src-tauri/src/lib.rs');
+  assert.match(lib, /window_open_url,\n/);
+  assert.match(lib, /fn window_open_url/);
+  assert.match(read('src-tauri/src/window.rs'), /pub fn open_url/);
+  assert.match(read('src-tauri/capabilities/default.json'), /window-\*/);
+});
+
+test('tab drag: native drag-drop interception disabled on app windows', () => {
+  assert.match(read('src-tauri/src/lib.rs'), /\.drag_and_drop\(false\)/);
+  const win = read('src-tauri/src/window.rs');
+  assert.ok((win.match(/drag_and_drop\(false\)/g) || []).length >= 2, 'private + new windows');
+  assert.match(read('src/renderer/js/tabs.js'), /draggable="true"/);
+  assert.match(read('src/renderer/js/tabs.js'), /addEventListener\('dragstart'/);
+  assert.match(read('src/renderer/js/tabs.js'), /addEventListener\('drop'/);
+});
+
+test('theme applies on save directly, not only via bus handler', () => {
+  const state = read('src/renderer/js/state.js');
+  assert.match(state, /bus\.emit\('settings', merged\);\s*\n\s*try \{ applyAppearance\(\); \}/);
+  assert.match(state, /root\.dataset\.theme/);
+});
+
+test('maximize is normal maximize/restore, not fullscreen', () => {
+  const win = read('src-tauri/src/window.rs');
+  const maxFn = win.slice(win.indexOf('pub fn maximize'), win.indexOf('pub fn close'));
+  assert.match(maxFn, /win\.maximize\(\)/);
+  assert.match(maxFn, /win\.unmaximize\(\)/);
+  assert.doesNotMatch(maxFn, /set_fullscreen/);
+  // Desktop maximize button must not fall into preview fullscreen path:
+  // bridge installs (above) so isDesktop is true and platform.maximize runs.
+  assert.match(read('src/renderer/js/app.js'), /max\.onclick = \(\) => platform\.maximize\(\)/);
+});
+
+test('own context menu everywhere, native Edge menu disabled', () => {
+  const guest = read('src-tauri/src/guest.rs');
+  assert.match(guest, /CONTEXT_SCRIPT/);
+  assert.match(guest, /contextmenu/);
+  assert.match(guest, /vespera-context/);
+  assert.match(guest, /guest:context/);
+  assert.match(read('src/renderer/js/platform.js'), /guest:context/);
+  const app = read('src/renderer/js/app.js');
+  assert.match(app, /never the native Edge menu/);
+});
+
+test('settings left nav sticky + scroll-spy follows scroll', () => {
+  const css = read('src/renderer/styles/tab-settings.css');
+  assert.match(css, /\.settings-layout \.settings-nav \{[^}]*position: sticky/);
+  assert.match(css, /max-height: calc\(100vh/);
+  const js = read('src/renderer/js/pages/settings.js');
+  assert.match(js, /addEventListener\('scroll'/);
+  assert.match(js, /spySection/);
+});

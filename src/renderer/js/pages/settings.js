@@ -211,7 +211,7 @@ export function renderSettings(container, ctx) {
     </section>
     <section class="section" id="account"><h2>${icon('user')} You &amp; sync</h2><div class="setting-row"><div><div class="s-label">${state.user ? escapeHtml(state.user.displayName) : 'Not signed in'}</div><div class="s-desc">Sync settings, bookmarks and history with your Vespera service.</div></div><button class="btn btn-primary" id="btn-account">${state.user ? 'Manage account' : 'Sign in'}</button></div>
       ${toggleRow('showProfileButton', 'Show profile button in toolbar', 'Adds a profile menu to the toolbar for your account, sync and private windows.', s.showProfileButton !== false)}
-      <div class="setting-row"><div><div class="s-label">Download a local backup</div><div class="s-desc">Export settings, bookmarks and browsing history as a JSON file. Passwords, session tokens and sign-in credentials are never included.</div></div><button class="btn" id="download-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('download')} Save backup</button></div></section>
+      <div class="setting-row"><div><div class="s-label">Download a local backup</div><div class="s-desc">Export settings, bookmarks and browsing history as a JSON file. Passwords, session tokens and sign-in credentials are never included.</div></div><button class="btn" id="download-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('download')} Save backup</button></div><div id="backup-progress" class="backup-progress hidden" role="status" aria-live="polite"><div class="small" id="backup-progress-label"></div><progress id="backup-progress-bar" max="100" value="0" aria-label="Backup progress"></progress></div></section>
     <section class="section" id="about"><h2>${icon('info')} About & updates</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version <span id="about-version">${escapeHtml(ctx.version() || '1.3.0')}</span> · ${window.vespera ? 'Tauri desktop · system webview' : 'Web preview'} · MIT licensed</div><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><div class="s-control"><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div></div><div id="update-settings-detail"></div><div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button><button class="btn btn-sm" id="replay-tour-2">Product tour</button></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced. Vespera 1.3.0 runs on Tauri with your system webview — no bundled Chromium — and supports a subset of Chrome extension APIs.</p></div>
       ${toggleRow('updateCheck', 'Check for updates automatically', 'Look for a newer Vespera release after startup. You choose when to install.', s.updateCheck !== false)}
 </section>
@@ -314,6 +314,11 @@ export function renderSettings(container, ctx) {
     setActiveSection(sectionId);
   };
   container.addEventListener('wheel', manualScroll, { passive: true });
+  let spyFrame = 0;
+  container.addEventListener('scroll', () => {
+    if (pinnedSection || spyFrame) return;
+    spyFrame = requestAnimationFrame(() => { spyFrame = 0; if (!pinnedSection) spySection(); });
+  }, { passive: true });
   container.addEventListener('touchmove', manualScroll, { passive: true });
   const manualKey = (e) => {
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) manualScroll();
@@ -573,11 +578,33 @@ export function renderSettings(container, ctx) {
   container.querySelector('#btn-clear-allowlist').onclick = () => { state.set('allowlist', {}); ctx.rerenderPage(); ctx.toast('Site exceptions cleared. Reload open sites to apply.', 'ok'); };
   container.querySelector('#btn-clear-history').onclick = async () => { if (await confirmAction({ title: 'Clear browsing history?', message: 'This removes saved history from this device and your connected sync store. Open tabs stay open.', confirmText: 'Clear history', danger: true })) { state.clearHistory(); ctx.toast('Browsing history cleared', 'ok'); } };
   container.querySelector('#btn-account').onclick = () => ctx.navigate('vespera://account');
-  container.querySelector('#download-local-backup').onclick = () => {
+  container.querySelector('#download-local-backup').onclick = async (e) => {
     if (state.private) return ctx.toast('Local backups are disabled in private windows.', 'info');
-    const backup = { format: 'vespera-local-backup', schemaVersion: 1, exportedAt: new Date().toISOString(), settings: state.settings, bookmarks: state.bookmarks, history: state.history };
-    const date = new Date().toISOString().slice(0, 10);
-    downloadText(JSON.stringify(backup, null, 2), `Vespera-Backup-${date}.json`, 'application/json;charset=utf-8');
+    const btn = e.currentTarget, box = container.querySelector('#backup-progress');
+    const label = container.querySelector('#backup-progress-label'), bar = container.querySelector('#backup-progress-bar');
+    const show = (percent, text) => { box?.classList.remove('hidden'); if (bar) bar.value = percent; if (label) label.textContent = `${text} (${percent}%)`; };
+    const tick = () => new Promise((r) => setTimeout(r, 30));
+    btn.disabled = true;
+    try {
+      const backup = { format: 'vespera-local-backup', schemaVersion: 1, exportedAt: new Date().toISOString() };
+      const steps = [
+        ['settings', 'Collecting settings', () => { backup.settings = state.settings; return 'settings'; }],
+        ['bookmarks', 'Collecting bookmarks', () => { backup.bookmarks = state.bookmarks; return `${state.bookmarks?.length || 0} bookmarks`; }],
+        ['history', 'Collecting history', () => { backup.history = state.history; return `${state.history?.length || 0} history entries`; }],
+      ];
+      const done = [];
+      for (let i = 0; i < steps.length; i++) {
+        show(Math.round(i / (steps.length + 1) * 100), steps[i][1] + '…'); await tick();
+        done.push(steps[i][2]());
+      }
+      show(75, `Packing backup (${done.join(', ')})…`); await tick();
+      const date = new Date().toISOString().slice(0, 10);
+      downloadText(JSON.stringify(backup, null, 2), `Vespera-Backup-${date}.json`, 'application/json;charset=utf-8', {
+        detail: done.join(', '), quiet: true,
+        onProgress: ({ percent, label: text }) => show(percent, text),
+      });
+      ctx.toast('Backup saved to your Downloads folder.', 'ok');
+    } finally { btn.disabled = false; }
   };
   container.querySelector('#settings-extensions').onclick = () => ctx.openTab('vespera://extensions');
   container.querySelector('[data-open-extensions]')?.addEventListener('click', () => ctx.openTab('vespera://extensions'));
