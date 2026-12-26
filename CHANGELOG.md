@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 — 2026-12-26
+
+- Fixed (root cause): blank window with no tab rows on desktop. The renderer imported `api.jsx`; the bundled Tauri asset protocol serves `.jsx` with a non-JavaScript MIME type, so the browser engine blocked the whole module graph and only the static HTML shell showed (empty sidebar, stale tab count, blank content). Renamed to `api.js` — every module import now resolves to a JavaScript-MIME extension, guarded by a regression test. A boot watchdog now shows a reload prompt instead of a blank window if the interface ever fails to load.
+
 ## 1.3.0 — 2026-12-26
 
 - Faster, smaller downloads everywhere: the Windows setup is now a few MB with an embedded bootstrapper that visibly downloads WebView2 during install only if it is missing (internet needed for that first install; the 288 MB offline bundle and its slow extract are gone — portable unchanged). All builds shrink: size-optimized Rust profile, symbol stripping on macOS/Linux, no bundled media framework in the AppImage.

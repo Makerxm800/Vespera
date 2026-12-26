@@ -12,7 +12,7 @@ import { classifyInput, buildSearchUrl, encodeSearchQuery, isInternal, internalP
 import { closePopover, openPopover } from './popover.js';
 import { confirmAction } from './dialog.js';
 import { initDownloads, downloadUrl, downloads, downloadAction, formatBytes } from './downloads.js';
-import * as api from './api.jsx';
+import * as api from './api.js';
 import { renderWelcome } from './pages/welcome.js';
 import { renderNewtab } from './pages/newtab.js';
 import { renderPrivate } from './pages/private.js';
@@ -43,7 +43,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.3.0';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.1';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -1557,6 +1557,7 @@ function scheduleUpdateCheck() {
 }
 
 function boot() {
+  window.__vesperaBooted = true; // disarms the tauri-bridge boot watchdog
   Object.assign(bridge, {
     version: () => serviceVersion,
     navigate: (value, opts) => navigate(value, opts),

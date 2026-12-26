@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { handleProxy } = require('./lib/proxy');
 const ROOT = path.join(__dirname, '..', 'src');
-const TYPES = { '.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2','.ico':'image/x-icon' };
+const TYPES = { '.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.jsx':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2','.ico':'image/x-icon' };
 function createPreviewServer() {
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
