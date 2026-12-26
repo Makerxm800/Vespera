@@ -151,7 +151,7 @@ pub fn run() {
                 .inner_size(1320.0, 860.0)
                 .min_inner_size(720.0, 500.0)
                 .decorations(false)
-                .drag_and_drop(false)
+                .disable_drag_drop_handler()
                 .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")).expect("vespera icon")).expect("window icon")
                 .build();
 
