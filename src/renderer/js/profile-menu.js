@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { state, bus } from './state.js';
 import { escapeHtml, toast } from './toasts.js';
 import { openPopover } from './popover.js';
-import * as api from './api.jsx';
+import * as api from './api.js';
 
 const nameOf = (user) => user?.displayName || user?.name || (user?.email ? user.email.split('@')[0] : '');
 const initialOf = (user) => (nameOf(user).trim().charAt(0) || '?').toUpperCase();

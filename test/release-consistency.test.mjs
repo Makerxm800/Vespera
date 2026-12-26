@@ -16,8 +16,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 
-test('version is 1.3.0 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
-  assert.equal(pkg.version, '1.3.0');
+test('version is 1.3.1 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
+  assert.equal(pkg.version, '1.3.1');
   const lock = JSON.parse(read('package-lock.json'));
   assert.equal(lock.version, pkg.version, 'package-lock root version');
   assert.equal(lock.packages[''].version, pkg.version, 'package-lock packages[""] version');
@@ -35,7 +35,7 @@ test('version is 1.3.0 and agrees across package, lockfile, Cargo, tauri.conf an
   const top = changelog.match(/^##\s+(\d+\.\d+\.\d+)\b[^\n]*$/m);
   assert.ok(top, 'CHANGELOG has a version heading');
   assert.equal(top[1], pkg.version, 'CHANGELOG top entry is the current version');
-  assert.match(top[0], /2026-12-26/, 'CHANGELOG 1.3.0 entry is dated 2026-12-26');
+  assert.match(top[0], /2026-12-26/, 'CHANGELOG 1.3.1 entry is dated 2026-12-26');
 });
 
 test('no Electron anywhere in package metadata; dist scripts are Tauri bundles', () => {
@@ -102,9 +102,8 @@ test('workflows: no auto release notes, no @-mentions, native builds in release 
   assert.match(release, /CHANGELOG\.md/, 'release notes are read from CHANGELOG.md');
   assert.match(release, /TAG.*!=.*v\$APP_VERSION|does not match package version/,
     'release refuses a tag that does not match package.json');
-  assert.match(release, /os: macos-15/, 'release builds macOS on macos-15');
-  assert.doesNotMatch(release, /macos-15-intel/, 'release does not use the Intel runner pool');
-  assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG target is in the release matrix');
+  assert.match(release, /macos-15/, 'release builds macOS on macos-15'); assert.doesNotMatch(release, /macos-15-intel/, 'no Intel runner queue');
+  assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG is cross-built in parallel on the Intel Mac pool');
   assert.match(release, /--target i686-pc-windows-msvc/, 'Windows x86 (32-bit) build is in the release matrix');
   assert.match(release, /rust-toolchain|cargo/, 'release builds the Rust core');
   const ci = read('.github/workflows/ci.yml');

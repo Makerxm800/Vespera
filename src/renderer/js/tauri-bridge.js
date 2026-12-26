@@ -157,3 +157,26 @@
     },
   };
 })();
+
+/* Boot watchdog (classic script, runs even if the module graph fails):
+   the bundled Tauri asset protocol serves unknown extensions with a non-JS
+   MIME type, and a single blocked module import (the old api.jsx) left the
+   static HTML shell on screen — blank content, no tab rows, stale count.
+   Never show that silently again: if app.js has not booted shortly after
+   load, say so with a reload button instead of a blank window. */
+(function bootWatchdog() {
+  var show = function () {
+    if (window.__vesperaBooted || document.getElementById('boot-failed')) return;
+    var box = document.createElement('div');
+    box.id = 'boot-failed';
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#0a0e1c;color:#e8ecf8;font:15px system-ui,sans-serif;text-align:center;padding:24px';
+    box.innerHTML = '<div><h1 style="font-size:20px;margin:0 0 8px">Vespera could not start</h1>'
+      + '<p style="opacity:.75;margin:0 0 16px">The browser interface failed to load. Reloading usually fixes it.</p>'
+      + '<button id="boot-reload" style="padding:9px 22px;border-radius:10px;border:1px solid #3a4568;background:#1b2340;color:inherit;cursor:pointer;font:inherit">Reload Vespera</button></div>';
+    document.body.appendChild(box);
+    document.getElementById('boot-reload').onclick = function () { location.reload(); };
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(show, 4000); });
+  else setTimeout(show, 4000);
+})();
