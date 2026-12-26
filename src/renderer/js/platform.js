@@ -44,6 +44,9 @@ const guests = new Map();
 let guestListenersInstalled = false;
 let overlayObserver = null;
 let syncQueued = false;
+let overlayCache = null;
+let overlayCacheFrame = 0;
+let resizeSettleTimer = null;
 
 function guestRecord(tab) {
   let record = guests.get(tab.id);
@@ -53,7 +56,7 @@ function guestRecord(tab) {
       url: '', visible: false, boundsKey: '', history: [], historyIndex: -1,
       desiredVisible: false, desiredBounds: null, desiredKey: '',
       syncPending: false, syncAttempts: 0, syncRetryTimer: null,
-      canGoBack: null, canGoForward: null, muted: false, resizeObserver: null, pollTimer: null,
+      canGoBack: null, canGoForward: null, muted: false, fullscreen: false, resizeObserver: null, pollTimer: null,
     };
     guests.set(tab.id, record);
   }
@@ -71,19 +74,38 @@ const BLOCKING_OVERLAYS = [
   '#suggestions:not(.hidden)', '.settings-popup', '.password-prompt',
 ].join(',');
 function overlayState() {
+  // Cache per animation frame: syncGuest runs per guest and each call did
+  // querySelectorAll + getBoundingClientRect (layout thrash on resize).
+  const frame = Math.floor(performance.now() / 16);
+  if (overlayCache && overlayCacheFrame === frame) return overlayCache;
+  const result = computeOverlayState();
+  overlayCache = result; overlayCacheFrame = frame;
+  return result;
+}
+function computeOverlayState() {
   const blocking = Boolean(document.querySelector(BLOCKING_OVERLAYS))
     || document.getElementById('app')?.classList.contains('hidden');
   // Toasts and the autofill offer sit at the bottom edge: shrink the
   // guest to make room instead of hiding the page behind them.
   let insetBottom = 0;
-  for (const el of document.querySelectorAll('.password-offer, .toasts .toast')) {
+  for (const el of document.querySelectorAll('.password-offer, .toasts .toast:not(.out)')) {
     const rect = el.getBoundingClientRect();
     if (rect.height > 0) insetBottom = Math.max(insetBottom, Math.ceil(innerHeight - rect.top) + 8);
   }
+  // Never blank more than a third of the page for toasts: the stack is
+  // capped/deduped in toasts.js, and this is the hard backstop. When the
+  // last toast is removed the MutationObserver re-syncs and the guest
+  // returns to full placeholder bounds.
+  insetBottom = Math.min(insetBottom, Math.floor(innerHeight / 3));
   return { blocking, insetBottom };
 }
 
 function placeholderBounds(record) {
+  // HTML5 fullscreen: guest fills the whole window (chrome hidden via
+  // body.guest-fullscreen), not just the placeholder under the toolbar.
+  if (record.fullscreen) {
+    return { x: 0, y: 0, width: Math.max(1, innerWidth), height: Math.max(1, innerHeight) };
+  }
   const frame = record.view?.querySelector('.guest-placeholder');
   const rect = frame?.getBoundingClientRect();
   if (rect && rect.width > 0 && rect.height > 0) {
@@ -132,7 +154,7 @@ function syncGuest(record, { retry = false } = {}) {
     && !record.view.classList.contains('hidden')
     && bounds && bounds.width > 0 && bounds.height > 0
     && document.visibilityState !== 'hidden'
-    && !overlayState().blocking,
+    && (record.fullscreen || !overlayState().blocking),
   );
   const boundsKey = shouldShow && bounds
     ? `${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : '';
@@ -199,6 +221,11 @@ export function syncGuests() {
     ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
   schedule(() => {
     syncQueued = false;
+    // Never reuse overlay state from before this frame's DOM change:
+    // a popover (lock/Shields/menu/palette) closing in the same frame
+    // bucket left blocking=true cached, no later sync ran, and the
+    // guest stayed hidden — whole page blank behind/after the panel.
+    overlayCache = null;
     for (const record of guests.values()) syncGuest(record);
   });
 }
@@ -264,6 +291,18 @@ function installGuestListeners() {
     const record = recordFor(payload);
     if (record && payload?.title) record.handlers?.onTitle?.(String(payload.title).slice(0, 500));
   });
+  window.vespera.on('guest:fullscreen', (payload) => {
+    const record = recordFor(payload);
+    if (!record) return;
+    record.fullscreen = Boolean(payload?.active);
+    document.body.classList.toggle('guest-fullscreen',
+      [...guests.values()].some((r) => r.fullscreen));
+    // Bounds change twice: now (chrome hiding) and after the native
+    // window finishes entering/leaving fullscreen (resize settle).
+    syncGuests();
+    setTimeout(syncGuests, 150);
+    setTimeout(syncGuests, 450);
+  });
   window.vespera.on('guest:error', (payload) => {
     const record = recordFor(payload);
     if (record) record.handlers?.onError?.(String(payload?.message || payload?.error || 'Failed to load page').slice(0, 300));
@@ -292,9 +331,16 @@ function installGuestListeners() {
     const record = recordFor(payload);
     if (record && payload?.result) record.handlers?.onFound?.(payload.result);
   });
-  window.addEventListener('resize', syncGuests);
+  window.addEventListener('resize', () => {
+    syncGuests(); // rAF-coalesced: at most one bounds sync per frame
+    clearTimeout(resizeSettleTimer);
+    resizeSettleTimer = setTimeout(syncGuests, 120); // final exact bounds after resize/maximize settles
+  }, { passive: true });
   window.visualViewport?.addEventListener('resize', syncGuests);
   document.addEventListener('visibilitychange', syncGuests);
+  // Popover open/close (lock, Shields, menus) announces itself so the
+  // guest hides/restores even if a mutation batch was coalesced.
+  window.addEventListener('vespera:overlay-changed', syncGuests);
   if (!overlayObserver && typeof MutationObserver === 'function') {
     overlayObserver = new MutationObserver(syncGuests);
     overlayObserver.observe(document.body, {

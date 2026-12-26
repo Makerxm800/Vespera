@@ -1,5 +1,5 @@
 /**
- * v1.3.3 slice: themes/wallpaper apply live, settings redraw thrash,
+ * v1.3.4 slice: themes/wallpaper apply live, settings redraw thrash,
  * command palette must not pop while searching the omnibox.
  */
 import test from 'node:test';

@@ -76,7 +76,7 @@ test('maximize is normal maximize/restore, not fullscreen', () => {
   assert.doesNotMatch(maxFn, /set_fullscreen/);
   // Desktop maximize button must not fall into preview fullscreen path:
   // bridge installs (above) so isDesktop is true and platform.maximize runs.
-  assert.match(read('src/renderer/js/app.js'), /max\.onclick = \(\) => platform\.maximize\(\)/);
+  assert.match(read('src/renderer/js/app.js'), /wireInstant\(max, \(\) => platform\.maximize\(\)/);
 });
 
 test('own context menu everywhere, native Edge menu disabled', () => {

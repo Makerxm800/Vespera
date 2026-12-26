@@ -44,7 +44,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.3.3';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.4';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -98,7 +98,7 @@ function openSettingsPopup(section = '') {
   dialog.innerHTML = `<div class="settings-popup-head"><span class="settings-popup-title">${icon('gear')} Settings</span><span class="grow"></span><button class="btn btn-ghost btn-sm" data-settings-full>Open full page</button><button class="icon-btn" data-settings-close aria-label="Close settings">${icon('x')}</button></div><div class="settings-popup-body page-scroll"></div>`;
   document.body.appendChild(dialog);
   const body = dialog.querySelector('.settings-popup-body');
-  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); platform.syncGuests(); };
+  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); platform.syncGuests(); };
   const ctx = {
     navigate: (v, o = {}) => { close(); navigate(v, o); },
     openTab: (v) => { close(); tabs.add(v); },
@@ -119,10 +119,11 @@ function openSettingsPopup(section = '') {
   dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
   dialog.querySelector('[data-settings-full]').onclick = () => { close(); openSettingsPage(section); };
   dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
-  dialog.addEventListener('cancel', () => { dialog.remove(); platform.syncGuests(); });
+  dialog.addEventListener('cancel', () => { dialog.remove(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); platform.syncGuests(); });
   if (typeof dialog.showModal === 'function') dialog.showModal();
   else dialog.setAttribute('open', '');
   dialog.querySelector('[data-settings-close]')?.focus({ preventScroll: true });
+  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   platform.syncGuests();
 }
 /** A sleeping tab keeps its place, title and history but frees the page it was showing. */
@@ -533,8 +534,15 @@ function bookmarkActive() {
   const tab = tabs.active;
   if (!tab || tab._internal) return toast('Open a website to bookmark it.', 'info');
   const existing = state.bookmarks.find((b) => b.url === tab.url);
-  if (existing) { state.removeBookmark(existing.id); toast('Bookmark removed', 'ok'); }
-  else { state.addBookmark({ title: tab.title, url: tab.url }); toast('Page saved to bookmarks', 'ok'); }
+  if (existing) {
+    state.removeBookmark(existing.id);
+    toast('Bookmark removed', { kind: 'ok', key: 'bookmark', actionLabel: 'Undo',
+      onAction: () => { state.addBookmark({ title: existing.title, url: existing.url, favicon: existing.favicon }); updateChromeFor(tab); } });
+  } else {
+    state.addBookmark({ title: tab.title, url: tab.url });
+    toast('Page saved to bookmarks', { kind: 'ok', key: 'bookmark', actionLabel: 'Undo',
+      onAction: () => { const b = state.bookmarks.find((x) => x.url === tab.url); if (b) state.removeBookmark(b.id); updateChromeFor(tab); } });
+  }
   updateChromeFor(tab);
 }
 async function setZoom(delta, reset = false) {
@@ -1047,8 +1055,27 @@ function wireWindowControls() {
       max.classList.toggle('is-maximized', maximized);
     };
     paintMaximize(false);
-    min.onclick = () => platform.minimize(); max.onclick = () => platform.maximize(); close.onclick = () => platform.close();
-    window.vespera.on('window:maximized', paintMaximize);
+    // Instant feedback: act on pointerdown (not click-release) and flip the
+    // maximize glyph optimistically; the native window:maximized event
+    // confirms/corrects it. Slow systems no longer feel unresponsive.
+    let maximizedNow = false;
+    const wireInstant = (btn, action, optimistic) => {
+      let firedAt = 0;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        firedAt = Date.now();
+        btn.classList.add('wc-pressed');
+        optimistic?.();
+        Promise.resolve(action()).catch(() => {});
+      });
+      btn.addEventListener('pointerup', () => btn.classList.remove('wc-pressed'));
+      btn.addEventListener('pointerleave', () => btn.classList.remove('wc-pressed'));
+      btn.onclick = (e) => { if (Date.now() - firedAt > 350) { optimistic?.(); action(); } };
+    };
+    wireInstant(min, () => platform.minimize());
+    wireInstant(max, () => platform.maximize(), () => { maximizedNow = !maximizedNow; paintMaximize(maximizedNow); });
+    wireInstant(close, () => platform.close());
+    window.vespera.on('window:maximized', (v) => { maximizedNow = Boolean(v); paintMaximize(v); });
     return;
   }
   // Web preview: keep all three controls present. Maximize toggles
@@ -1414,7 +1441,7 @@ function openBookmarkMenu(url, id, x, y) {
       else createPrivateSession();
     }
     else if (act === 'copy') copyText(url);
-    else if (act === 'delete') { const b = state.bookmarks.find((item) => item.id === id || item.url === url); if (b) { state.removeBookmark(b.id); toast('Bookmark removed', 'ok'); } }
+    else if (act === 'delete') { const b = state.bookmarks.find((item) => item.id === id || item.url === url); if (b) { state.removeBookmark(b.id); toast('Bookmark removed', { kind: 'ok', key: 'bookmark', actionLabel: 'Undo', onAction: () => state.addBookmark({ title: b.title, url: b.url, favicon: b.favicon }) }); } }
     else if (act === 'edit') {
       const b = state.bookmarks.find((item) => item.id === id || item.url === url);
       if (!b) return;

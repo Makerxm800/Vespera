@@ -8,7 +8,7 @@
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v1.3.3** — Vespera is back on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
+**v1.3.4** — Vespera is back on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
 
 ---
 
@@ -136,7 +136,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.3.3**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.3.4**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app

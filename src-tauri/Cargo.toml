@@ -1,6 +1,6 @@
 [package]
 name = "vespera"
-version = "1.3.3"
+version = "1.3.4"
 description = "Vespera — a privacy browser (Tauri v2 shell)"
 authors = ["Vespera Community"]
 license = "MIT"
@@ -41,7 +41,7 @@ custom-protocol = ["tauri/custom-protocol"]
 [profile.release]
 codegen-units = 16
 lto = "thin"
-opt-level = 2
+opt-level = "z"
 incremental = false
 # Do not set `strip = true`: Cargo's strip tool breaks Windows/MSVC releases.
 panic = "abort"

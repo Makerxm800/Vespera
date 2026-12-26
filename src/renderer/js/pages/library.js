@@ -64,7 +64,7 @@ export function renderBookmarks(container, ctx) {
       btn.onclick = (e) => { if (e.ctrlKey || e.metaKey) ctx.openTab(btn.dataset.url); else ctx.navigate(btn.dataset.url); };
       btn.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); ctx.openTab(btn.dataset.url); } };
     });
-    grid.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = () => { state.removeBookmark(btn.dataset.del); toast('Bookmark removed', 'ok'); });
+    grid.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = () => { const b = state.bookmarks.find((x) => x.id === btn.dataset.del); state.removeBookmark(btn.dataset.del); toast('Bookmark removed', { kind: 'ok', key: 'bookmark', actionLabel: 'Undo', onAction: () => { if (b) { state.addBookmark({ title: b.title, url: b.url, favicon: b.favicon }); renderGrid(); } } }); renderGrid(); });
     grid.querySelectorAll('[data-edit]').forEach((btn) => btn.onclick = () => editBookmark(btn.dataset.edit));
   };
   const editBookmark = (id) => {

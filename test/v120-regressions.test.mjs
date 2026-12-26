@@ -37,7 +37,7 @@ test('web preview restored: proxy iframe path, no dead placeholder text', () => 
 test('window controls: maximize never removed, wired in desktop and preview', () => {
   const app = read('src/renderer/js/app.js');
   assert.doesNotMatch(app, /max\.remove\(\)/);
-  assert.match(app, /max\.onclick = \(\) => platform\.maximize\(\)/);
+  assert.match(app, /wireInstant\(max, \(\) => platform\.maximize\(\)/);
   assert.match(app, /max\.onclick = \(\) => toggleFullscreen\(\)/);
   assert.match(read('src/renderer/js/tauri-bridge.js'), /invoke\('window_maximize'\)/);
   assert.match(read('src-tauri/src/lib.rs'), /window_maximize,/);

@@ -20,6 +20,7 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
   el.setAttribute('aria-label', label);
   el.innerHTML = html;
   document.body.appendChild(el);
+  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   anchor.setAttribute('aria-expanded', 'true');
   const place = () => {
     const r = anchor.getBoundingClientRect();
@@ -48,6 +49,7 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
     if (closed) return; // onClose (e.g. Shields' deferred reload) fires once
     closed = true;
     controller.abort(); el.remove(); anchor.setAttribute('aria-expanded', 'false');
+    window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
     if (current?.el === el) current = null;
     onClose?.();
     if (restoreFocus && previouslyFocused?.isConnected && el.contains(document.activeElement) === false && document.activeElement === document.body) previouslyFocused.focus?.({ preventScroll: true });
