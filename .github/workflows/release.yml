@@ -49,7 +49,7 @@ jobs:
           # the second parallel job sat in the pickup queue). The two
           # compiles share one Rust cache/checkout; wall time is the
           # two builds back-to-back instead of parallel.
-          - os: macos-15
+          - os: macos-15-intel
             arch: universal
             bundles: dmg
             args: --target aarch64-apple-darwin

@@ -102,7 +102,7 @@ test('workflows: no auto release notes, no @-mentions, native builds in release 
   assert.match(release, /CHANGELOG\.md/, 'release notes are read from CHANGELOG.md');
   assert.match(release, /TAG.*!=.*v\$APP_VERSION|does not match package version/,
     'release refuses a tag that does not match package.json');
-  assert.match(release, /macos-15/, 'release builds macOS on macos-15'); assert.doesNotMatch(release, /macos-15-intel/, 'no Intel runner queue');
+  assert.match(release, /macos-15/, 'release builds macOS on macos-15'); assert.match(release, /- os: macos-15-intel/, 'Intel runner avoids arm64 macOS capacity queue');
   assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG builds in the single macOS job');
   assert.equal((release.match(/os: macos-15\b/g) || []).length, 1, 'exactly one macOS job — one runner pickup, both DMGs sequential');
   assert.match(release, /arch: universal/, 'macOS artifact is vespera-macos-15-universal with both DMGs');
