@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2 — 2026-12-26
+
+- New: grab links like Helium — Paste and go (Ctrl+Shift+V or address-bar right-click), drag a link/text from another app or an address-bar suggestion onto the window/address bar/tab strip to open a new tab, right-click a suggestion to copy its link, Ctrl/middle-click page links opens a background tab.
+
+- Fixed: backup export shows live progress (settings/bookmarks/history counts, %, saved file + size) as one download entry instead of a confusing duplicate; downloads list shows %, speed and size while downloading.
+- Fixed: desktop bridge never installed — Tauri v2 internals have no `listen`, so requiring it killed `window.vespera`. Websites showed the "open in the Vespera app" placeholder and window controls/features were dead. Events now use `plugin:event|listen` + `transformCallback`.
+- Fixed: "New window" — `window_open_url` command was never registered in Rust; now implemented (normal/private, moved-tab URL).
+- Fixed: tab drag reorder — native drag-and-drop interception disabled on app windows so HTML5 tab dragging works on Windows.
+- Fixed: right-click shows Vespera menu everywhere (guest views intercept native Edge menu, renderer inputs/chrome too).
+- Fixed: theme changes apply immediately on save, not only via the settings bus handler.
+
 ## 1.3.1 — 2026-12-26
 
 - Fixed (root cause): blank window with no tab rows on desktop. The renderer imported `api.jsx`; the bundled Tauri asset protocol serves `.jsx` with a non-JavaScript MIME type, so the browser engine blocked the whole module graph and only the static HTML shell showed (empty sidebar, stale tab count, blank content). Renamed to `api.js` — every module import now resolves to a JavaScript-MIME extension, guarded by a regression test. A boot watchdog now shows a reload prompt instead of a blank window if the interface ever fails to load.

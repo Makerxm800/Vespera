@@ -51,6 +51,7 @@ pub fn incognito(app: &AppHandle) -> Result<(), String> {
         .inner_size(1320.0, 860.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
+        .drag_and_drop(false)
         .build();
     Ok(())
 }
@@ -84,4 +85,29 @@ pub fn tab_memory() -> Result<u64, String> {
 #[allow(dead_code)]
 pub fn memory_summary() -> serde_json::Value {
     json!({ "ok": true, "bytes": tab_memory().unwrap_or(0) })
+}
+
+/// Open a new normal (or private) Vespera window, optionally at a URL.
+/// The renderer calls this as window_open_url; it was never registered,
+/// so "New window" silently did nothing.
+pub fn open_url(app: &AppHandle, url: &str, private: bool) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let label = format!("window-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("renderer/index.html".into()))
+        .title(if private { "Vespera — Private" } else { "Vespera" })
+        .inner_size(1320.0, 860.0)
+        .min_inner_size(720.0, 500.0)
+        .decorations(false)
+        .drag_and_drop(false);
+    if private {
+        builder = builder.initialization_script("window.__VESPERA_PRIVATE__ = true;");
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        let escaped = url.replace('\\', "\\\\").replace('"', "\\\"");
+        builder = builder.initialization_script(&format!(
+            "window.__VESPERA_LAUNCH_URL__ = \"{escaped}\";"
+        ));
+    }
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
 }

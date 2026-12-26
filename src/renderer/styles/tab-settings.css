@@ -91,7 +91,7 @@ body.tab-groups-disabled #btn-new-group { display: none; }
 .settings-layout .settings-heading .chip { margin-bottom: 5px; }
 .settings-layout .settings-workspace { display: grid; grid-template-columns: minmax(170px, 190px) minmax(0, 1fr); align-items: start; gap: 28px; }
 .settings-layout .settings-nav {
-  position: sticky; top: 14px; justify-self: start; width: 100%; height: max-content;
+  position: sticky; top: 14px; align-self: start; justify-self: start; width: 100%; height: max-content; max-height: calc(100vh - 28px); overflow-y: auto; z-index: 6;
   display: flex; flex-direction: column; gap: 3px; padding: 7px;
   border: 1px solid var(--border); border-radius: 13px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);

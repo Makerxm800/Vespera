@@ -200,6 +200,17 @@ function installGuestListeners() {
     const record = recordFor(payload) || [...guests.values()].find((r) => r.visible);
     if (record) record.handlers?.onLoginForm?.({ ...payload, url: payload?.url || record.url });
   });
+  window.vespera.on('guest:context', (payload) => {
+    const record = recordFor(payload);
+    if (!record || !payload?.data) return;
+    try {
+      const info = JSON.parse(decodeURIComponent(escape(atob(payload.data))));
+      const rect = record.view?.querySelector('.guest-placeholder')?.getBoundingClientRect();
+      record.handlers?.onContext?.(
+        { link: info.link || '', image: info.image || '', selection: info.selection || '' },
+        (rect?.left || 0) + (Number(info.x) || 0), (rect?.top || 0) + (Number(info.y) || 0));
+    } catch { /* malformed context payload */ }
+  });
   window.vespera.on('guest:found', (payload) => {
     const record = recordFor(payload);
     if (record && payload?.result) record.handlers?.onFound?.(payload.result);

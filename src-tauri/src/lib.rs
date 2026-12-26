@@ -151,6 +151,7 @@ pub fn run() {
                 .inner_size(1320.0, 860.0)
                 .min_inner_size(720.0, 500.0)
                 .decorations(false)
+                .drag_and_drop(false)
                 .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")).expect("vespera icon")).expect("window icon")
                 .build();
 
@@ -163,6 +164,7 @@ pub fn run() {
             window_close,
             window_fullscreen_toggle,
             window_incognito,
+            window_open_url,
             // prefs + app
             prefs_save,
             app_version,
@@ -256,6 +258,11 @@ fn window_fullscreen_toggle(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn window_incognito(app: AppHandle) -> Result<(), String> {
     window::incognito(&app)
+}
+
+#[tauri::command]
+fn window_open_url(app: AppHandle, url: String, private: bool) -> Result<(), String> {
+    window::open_url(&app, &url, private)
 }
 
 #[tauri::command]

@@ -212,6 +212,7 @@ export const state = {
     const saved = save(SETTINGS_KEY, merged);
     if (!this.private) window.vespera?.prefs?.save(merged);
     bus.emit('settings', merged);
+    try { applyAppearance(); } catch { /* DOM not ready in harness */ }
     // Developer mode is a local security control; never enable it on another
     // device just because that account syncs ordinary appearance preferences.
     const syncSettings = { ...merged, extensions: { ...merged.extensions, developerMode: false } };
