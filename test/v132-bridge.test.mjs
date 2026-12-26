@@ -54,9 +54,9 @@ test('window_open_url registered in Rust + capability covers new windows', () =>
 });
 
 test('tab drag: native drag-drop interception disabled on app windows', () => {
-  assert.match(read('src-tauri/src/lib.rs'), /\.drag_and_drop\(false\)/);
+  assert.match(read('src-tauri/src/lib.rs'), /\.disable_drag_drop_handler\(\)/);
   const win = read('src-tauri/src/window.rs');
-  assert.ok((win.match(/drag_and_drop\(false\)/g) || []).length >= 2, 'private + new windows');
+  assert.ok((win.match(/disable_drag_drop_handler\(\)/g) || []).length >= 2, 'private + new windows');
   assert.match(read('src/renderer/js/tabs.js'), /draggable="true"/);
   assert.match(read('src/renderer/js/tabs.js'), /addEventListener\('dragstart'/);
   assert.match(read('src/renderer/js/tabs.js'), /addEventListener\('drop'/);
