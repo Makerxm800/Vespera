@@ -82,5 +82,5 @@ test('no duplicated tauri command attributes (release build E0255)', () => {
 
 test('windows setup is small embedded bootstrapper, visible (silent download failed on owner PC)', () => {
   const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.deepEqual(conf.bundle.windows.webviewInstallMode, { type: 'embeddedBootstrapper', silent: false });
+  assert.deepEqual(conf.bundle.windows.webviewInstallMode, { type: 'embedBootstrapper', silent: false });
 });

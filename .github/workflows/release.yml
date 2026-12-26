@@ -42,19 +42,18 @@ jobs:
             rust_targets: i686-pc-windows-msvc
             rustflags: ""
             target_dir: i686-pc-windows-msvc/release
-          # Both macOS DMGs build in PARALLEL on the Intel runner pool
-          # (arm64 cross-compiled). The arm64 pool (macos-15) has a GitHub
-          # capacity shortage and jobs sit queued / get cancelled without
-          # a runner; the Intel pool picks up immediately. Parallel jobs
-          # halve the wall time vs one job building both back-to-back.
-          - os: macos-15-intel
+          # Both macOS DMGs build in PARALLEL on macos-15 (arm64):
+          # arm64 native, x64 cross-compiled (--target x86_64-apple-darwin),
+          # avoiding the Intel runner queue. Parallel jobs halve the wall
+          # time vs one job building both back-to-back.
+          - os: macos-15
             arch: x64
             bundles: dmg
             args: --target x86_64-apple-darwin
             rust_targets: x86_64-apple-darwin
             rustflags: "-C strip=symbols"
             target_dir: x86_64-apple-darwin/release
-          - os: macos-15-intel
+          - os: macos-15
             arch: arm64
             bundles: dmg
             args: --target aarch64-apple-darwin
