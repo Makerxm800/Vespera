@@ -16,7 +16,7 @@ test('all builds shrink: opt-z, strip non-Windows, lean AppImage', () => {
   assert.match(read('src-tauri/Cargo.toml'), /opt-level = "z"/);
   assert.doesNotMatch(read('src-tauri/Cargo.toml'), /^strip = true/m);
   const wf = read('.github/workflows/release.yml');
-  assert.equal((wf.match(/strip=symbols/g) || []).length, 3, 'mac x64+arm64 and linux strip symbols');
+  assert.equal((wf.match(/strip=symbols/g) || []).length, 2, 'mac universal (both DMGs) and linux strip symbols');
   assert.match(wf, /RUSTFLAGS: \$\{\{ matrix\.rustflags \}\}/);
   assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).bundle.linux.appimage.bundleMediaFramework, false);
 });

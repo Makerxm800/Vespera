@@ -32,6 +32,7 @@ jobs:
             arch: x64
             bundles: nsis
             args: ""
+            extra_args: ""
             rust_targets: ""
             rustflags: ""
             target_dir: release
@@ -39,31 +40,28 @@ jobs:
             arch: x86
             bundles: nsis
             args: --target i686-pc-windows-msvc
+            extra_args: ""
             rust_targets: i686-pc-windows-msvc
             rustflags: ""
             target_dir: i686-pc-windows-msvc/release
-          # Both macOS DMGs build in PARALLEL on macos-15 (arm64):
-          # arm64 native, x64 cross-compiled (--target x86_64-apple-darwin),
-          # avoiding the Intel runner queue. Parallel jobs halve the wall
-          # time vs one job building both back-to-back.
+          # ONE macOS job builds both DMGs sequentially: only one
+          # macos-15 runner pickup to wait for (owner instruction —
+          # the second parallel job sat in the pickup queue). The two
+          # compiles share one Rust cache/checkout; wall time is the
+          # two builds back-to-back instead of parallel.
           - os: macos-15
-            arch: x64
-            bundles: dmg
-            args: --target x86_64-apple-darwin
-            rust_targets: x86_64-apple-darwin
-            rustflags: "-C strip=symbols"
-            target_dir: x86_64-apple-darwin/release
-          - os: macos-15
-            arch: arm64
+            arch: universal
             bundles: dmg
             args: --target aarch64-apple-darwin
-            rust_targets: aarch64-apple-darwin
+            extra_args: --target x86_64-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             rustflags: "-C strip=symbols"
             target_dir: aarch64-apple-darwin/release
           - os: ubuntu-24.04
             arch: x86_64
             bundles: deb,appimage
             args: ""
+            extra_args: ""
             rust_targets: ""
             rustflags: "-C strip=symbols"
             target_dir: release
@@ -142,6 +140,10 @@ jobs:
         run: |
           set -o pipefail
           npx tauri build ${{ matrix.args }} --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
+          # macOS universal job: second DMG (Intel) in the same job.
+          if [[ -n "${{ matrix.extra_args }}" ]]; then
+            npx tauri build ${{ matrix.extra_args }} --bundles "${{ matrix.bundles }}" 2>&1 | tee -a tauri-build.log
+          fi
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -292,8 +294,8 @@ jobs:
               [[ "$result" == "success" ]] || BUILD_FAILED=true
             done
             ASSET_COUNT="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name | startswith("vespera-")) | select(.expired == false)] | length')"
-            if [[ "$BUILD_COUNT" != "5" || "$BUILD_FAILED" != "false" || "$ASSET_COUNT" != "5" ]]; then
-              echo "Artifact run must contain five successful platform builds and five unexpired installer archives (got $BUILD_COUNT jobs, failed=$BUILD_FAILED, $ASSET_COUNT artifacts)." >&2
+            if [[ "$BUILD_COUNT" != "4" || "$BUILD_FAILED" != "false" || "$ASSET_COUNT" != "4" ]]; then
+              echo "Artifact run must contain four successful platform builds and four unexpired installer archives (got $BUILD_COUNT jobs, failed=$BUILD_FAILED, $ASSET_COUNT artifacts)." >&2
               exit 1
             fi
             TARGET="$BUILD_SHA"
