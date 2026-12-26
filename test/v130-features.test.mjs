@@ -12,9 +12,8 @@ test('1.3.3 version agrees everywhere', () => {
   assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.3.3');
   assert.match(read('CHANGELOG.md'), /^## 1\.3\.3 /m);
 });
-test('all builds shrink: opt-z, strip non-Windows, lean AppImage', () => {
-  assert.match(read('src-tauri/Cargo.toml'), /opt-level = "z"/);
-  assert.doesNotMatch(read('src-tauri/Cargo.toml'), /^strip = true/m);
+test('all builds shrink: opt2, strip non-Windows, lean AppImage', () => {
+  assert.match(read('src-tauri/Cargo.toml'), /opt-level = 2/);  assert.doesNotMatch(read('src-tauri/Cargo.toml'), /^strip = true/m);
   const wf = read('.github/workflows/release.yml');
   assert.equal((wf.match(/strip=symbols/g) || []).length, 2, 'mac universal (both DMGs) and linux strip symbols');
   assert.match(wf, /RUSTFLAGS: \$\{\{ matrix\.rustflags \}\}/);
