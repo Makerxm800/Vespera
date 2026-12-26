@@ -33,12 +33,14 @@ jobs:
             bundles: nsis
             args: ""
             rust_targets: ""
+            rustflags: ""
             target_dir: release
           - os: windows-latest
             arch: x86
             bundles: nsis
             args: --target i686-pc-windows-msvc
             rust_targets: i686-pc-windows-msvc
+            rustflags: ""
             target_dir: i686-pc-windows-msvc/release
           # Both macOS DMGs build in PARALLEL on the Intel runner pool
           # (arm64 cross-compiled). The arm64 pool (macos-15) has a GitHub
@@ -50,18 +52,21 @@ jobs:
             bundles: dmg
             args: --target x86_64-apple-darwin
             rust_targets: x86_64-apple-darwin
+            rustflags: "-C strip=symbols"
             target_dir: x86_64-apple-darwin/release
           - os: macos-15-intel
             arch: arm64
             bundles: dmg
             args: --target aarch64-apple-darwin
             rust_targets: aarch64-apple-darwin
+            rustflags: "-C strip=symbols"
             target_dir: aarch64-apple-darwin/release
           - os: ubuntu-24.04
             arch: x86_64
             bundles: deb,appimage
             args: ""
             rust_targets: ""
+            rustflags: "-C strip=symbols"
             target_dir: release
 
     steps:
@@ -139,6 +144,7 @@ jobs:
           set -o pipefail
           npx tauri build ${{ matrix.args }} --bundles "${{ matrix.bundles }}" 2>&1 | tee tauri-build.log
         env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Report build failure details
@@ -171,7 +177,7 @@ jobs:
             -exec cp {} dist/ \;
           # Windows portable: the raw Tauri exe from the same build (no
           # installer). It needs the WebView2 runtime already present,
-          # unlike the NSIS setup which bundles the offline installer.
+          # unlike the NSIS setup, which visibly downloads WebView2 on first install if missing (embedded bootstrapper).
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             APP_VERSION="$(node -p "require('./package.json').version")"
             RAW_EXE="$(find src-tauri/target/${{ matrix.target_dir }} -maxdepth 1 -iname '*.exe' -print -quit)"

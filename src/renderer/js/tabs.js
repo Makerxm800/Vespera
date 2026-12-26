@@ -58,6 +58,7 @@ export class TabManager {
     this.allowFileUrls = Boolean(allowFileUrls);
     this.groups = [];
     this.activeId = null;
+    this.splitId = null; // second tab shown side-by-side (split view)
     this.closedStack = [];
     this.groupCounter = 0;
     this.onActiveChange = onActiveChange || (() => {});
@@ -396,8 +397,10 @@ export class TabManager {
     if (typeof options.favicon === 'string') tab.favicon = options.favicon;
     this.tabs.splice(at, 0, tab);
     this.normalizeGroupOrder();
-    if (!tab.sleeping) this.onMount(tab); // restored background tabs load on first click, not at startup
-    this.render();
+    try {
+      if (!tab.sleeping) this.onMount(tab); // restored background tabs load on first click, not at startup
+    } catch (err) { console.error('[vespera] tab mount failed', err); tab.sleeping = false; }
+    try { this.render(); } catch (err) { console.error('[vespera] tab render failed', err); }
     if (activate || !this.activeId) this.activate(tab.id);
     else this.onChange();
     return tab;
@@ -422,8 +425,9 @@ export class TabManager {
     this.onClose(tab);
     this.pruneGroups();
     if (!this.tabs.length) { if (this.onLastTabClose?.()) return; this.add('vespera://newtab'); return; }
+    if (this.splitId === id) this.splitId = null;
     if (this.activeId === id) this.activate(this.tabs[Math.min(i, this.tabs.length - 1)].id);
-    else { this.render(); this.onChange(); }
+    else { this.paintSplit(); this.render(); this.onChange(); }
   }
   closeOthers(id) { for (const t of [...this.tabs]) if (t.id !== id && !t.pinned) this.close(t.id); this.activate(id); }
   closeToRight(id) {
@@ -585,13 +589,34 @@ export class TabManager {
     if (!tab) return;
     const changed = this.activeId !== id;
     // A collapsed group stays collapsed; its header shows the active state.
+    if (this.splitId && id !== this.splitId && changed && this.activeId && id !== this.activeId && this.splitId !== this.activeId) this.splitId = null;
+    if (this.splitId === id) this.splitId = this.activeId; // clicking partner swaps sides
     this.activeId = id;
-    for (const t of this.tabs) t.view?.classList.toggle('hidden', t.id !== id);
+    if (tab.sleeping || !tab.view) { tab.sleeping = false; try { this.onMount(tab); } catch (err) { console.error('[vespera] tab wake failed', err); } }
+    this.paintSplit();
+    tab.view?.classList.remove('hidden');
     this.render();
     if (changed) animateViewEntry(tab.view);
     this.onActiveChange(this.active);
     this.onChange();
     this.focusActiveStrip();
+  }
+  paintSplit() {
+    for (const t of this.tabs) {
+      const side = t.id === this.activeId ? 'split-left' : t.id === this.splitId ? 'split-right' : null;
+      t.view?.classList.toggle('hidden', !side && t.id !== this.activeId);
+      t.view?.classList.toggle('split-left', Boolean(this.splitId) && side === 'split-left');
+      t.view?.classList.toggle('split-right', side === 'split-right');
+    }
+    document.body?.classList?.toggle('split-view', Boolean(this.splitId));
+  }
+  /** Split view: show another tab beside the active one (guest bounds follow the placeholder). */
+  toggleSplit() {
+    if (this.splitId) { this.splitId = null; this.paintSplit(); this.render(); return null; }
+    const i = this.tabs.findIndex((t) => t.id === this.activeId);
+    const partner = this.tabs[i + 1] || this.tabs[i - 1];
+    if (!partner) return false;
+    this.splitId = partner.id; this.paintSplit(); this.render(); return partner;
   }
   /** Activate by position; negative indexes count from the end (Ctrl+9 = last). */
   selectIndex(i) {
@@ -720,8 +745,11 @@ export class TabManager {
   }
   render() {
     // Keyed updates keep the pressed close button, focus and drag target alive.
-    this.renderStrip(this.strip, false);
-    this.renderStrip(this.vlist, true);
+    // Isolate each strip: a throw in one must not leave the other (e.g. the
+    // vertical sidebar) empty with a stale count — the blank-window bug.
+    for (const [list, vertical] of [[this.strip, false], [this.vlist, true]]) {
+      try { this.renderStrip(list, vertical); } catch (err) { console.error('[vespera] tab strip render failed', err); }
+    }
     document.querySelectorAll('[data-tab-count]').forEach((el) => { el.textContent = this.tabs.length; });
   }
   renderStrip(list, vertical) {

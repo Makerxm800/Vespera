@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS = {
   pageZoomDefault: 1,
   fontSize: 'medium',            // small | medium | large | xlarge (browser UI text)
   spellcheck: true,
+  translateLanguage: '', // '' = browser language
   newtab: { showClock: true, showShortcuts: true, showRecent: true },
   accessibility: { highContrast: false, focusHighlight: true },
   updateCheck: true,             // check for updates automatically

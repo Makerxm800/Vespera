@@ -22,7 +22,7 @@ git push origin v1.1.0
 
 The `v*` tag starts `.github/workflows/release.yml`. It runs the unit/service tests, builds on native platform runners, and publishes the installers. The current matrix produces:
 
-- **Windows x64:** `Vespera_<version>_x64-setup.exe` (NSIS, bundles the WebView2 offline installer) and `Vespera_<version>_x64-portable.exe` (the raw Tauri exe from the same build — no install, but it needs the WebView2 runtime already present). No MSI.
+- **Windows x64:** `Vespera_<version>_x64-setup.exe` (NSIS, embedded WebView2 bootstrapper, shown during install; downloads WebView2 only if missing, so first install may need internet) and `Vespera_<version>_x64-portable.exe` (the raw Tauri exe from the same build — no install, but it needs the WebView2 runtime already present). No MSI.
 - **macOS:** `Vespera_<version>_aarch64.dmg` and `Vespera_<version>_x64.dmg`
 - **Ubuntu x86_64:** `Vespera_<version>_amd64.AppImage` and `Vespera_<version>_amd64.deb`
 
