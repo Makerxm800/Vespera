@@ -65,13 +65,117 @@ const LOGIN_SCRIPT: &str = r#"
 })();
 "#;
 
+// Chrome Web Store pages only offer "Add to Chrome" (the label follows the
+// detected engine — Edge/Helium/Brave builds see their own name) and Google
+// refuses installs outside Chrome. Rewrite that button to "Add to Vespera"
+// and route the click through the vespera-extension:// scheme, which
+// on_navigation intercepts below: the renderer then shows Vespera's own
+// confirm dialog and installs via the Rust .crx download (no entry in the
+// downloads list, nothing downloaded before the user confirms).
+//
+// Honest limit: native WebView2 dialogs (passkey prompts, credential UI)
+// and any Edge branding inside them are OS/engine UI. An initialization
+// script cannot rebrand them, and Vespera does not fake it.
+const WEB_STORE_SCRIPT: &str = r#"
+(() => { if (window.__vesperaWebStoreHook) return; window.__vesperaWebStoreHook = true;
+  const host = location.hostname.toLowerCase();
+  const isStore = host === 'chromewebstore.google.com'
+    || (host === 'chrome.google.com' && location.pathname.startsWith('/webstore'));
+  if (!isStore) return;
+  const ADD_RE = /add to (chrome|edge|helium|brave|chromium|arc|opera|vivaldi)/i;
+  const storeId = () => {
+    const m = location.pathname.match(/\/([a-p]{32})(?:[/?#]|$)/i)
+      || location.href.match(/\b([a-p]{32})\b/i);
+    return m ? m[1].toLowerCase() : '';
+  };
+  const rewrite = (el) => {
+    const id = storeId(); if (!id) return;
+    el.dataset.vesperaStoreInstall = id;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node; while ((node = walker.nextNode())) {
+      if (ADD_RE.test(node.nodeValue)) node.nodeValue = node.nodeValue.replace(ADD_RE, 'Add to Vespera');
+    }
+    for (const attr of ['aria-label', 'title']) {
+      const v = el.getAttribute && el.getAttribute(attr);
+      if (v && ADD_RE.test(v)) el.setAttribute(attr, v.replace(ADD_RE, 'Add to Vespera'));
+    }
+  };
+  const scan = () => {
+    if (!storeId()) return;
+    document.querySelectorAll('button, a, [role="button"]').forEach((el) => {
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (ADD_RE.test(text) || el.dataset.vesperaStoreInstall) rewrite(el);
+    });
+  };
+  let queued = false;
+  const queueScan = () => { if (queued) return; queued = true;
+    requestAnimationFrame(() => { queued = false; scan(); }); };
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-vespera-store-install], button, a, [role="button"]');
+    if (!el) return;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!el.dataset.vesperaStoreInstall && !ADD_RE.test(text)) return;
+    const id = el.dataset.vesperaStoreInstall || storeId();
+    if (!/^[a-p]{32}$/.test(id)) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    location.href = 'vespera-extension://' + id;
+  }, true);
+  // The store is a SPA: the button appears/changes after load and on
+  // in-page navigation to another extension.
+  new MutationObserver(queueScan).observe(document.documentElement,
+    { childList: true, subtree: true, characterData: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+  scan();
+})();
+"#;
+
+/// Extension id from a vespera-extension://<id> navigation, if valid
+/// (Chrome Web Store ids are 32 letters a-p).
+pub fn store_install_id(url: &url::Url) -> Option<String> {
+    if url.scheme() != "vespera-extension" { return None; }
+    let candidate = url.host_str().map(|h| h.to_string())
+        .or_else(|| url.path_segments().and_then(|mut s| s.next_back()).map(|s| s.to_string()))?;
+    let id = candidate.to_ascii_lowercase();
+    (id.len() == 32 && id.chars().all(|c| ('a'..='p').contains(&c))).then_some(id)
+}
+
+/// Shields page-level blocking script (cosmetic + request guard + counts).
+/// Injected at document start into every guest, private included; the
+/// script itself checks the global switch, per-site allowlist and auth
+/// hosts from its config on every document, so one baked config is safe
+/// across navigations. See the script header for honest limits (no true
+/// network interception exists in Tauri/wry cross-platform).
+const SHIELDS_SCRIPT: &str = include_str!("../assets/shields-inject.js");
+
+/// Latest Shields config (from prefs) + live guest ids, so a prefs save
+/// can push the new config into open guests and every finished page load
+/// re-applies it — toggling Shields/allowlist then applies on the reload
+/// the panel performs, without recreating the guest view.
+static SHIELDS_CONFIG: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+static GUEST_IDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn shields_update_script(cfg: &Value) -> String {
+    format!("window.__vesperaShieldsConfig={cfg};window.__vesperaShields&&window.__vesperaShields.update(window.__vesperaShieldsConfig);")
+}
+
+/// Store the newest config and push it into every live guest now.
+pub fn set_shields_config(app: &AppHandle, cfg: Value) {
+    if let Ok(mut guard) = SHIELDS_CONFIG.lock() { *guard = Some(cfg.clone()); }
+    let ids = GUEST_IDS.lock().map(|g| g.clone()).unwrap_or_default();
+    for id in ids { let _ = eval(app, &id, &shields_update_script(&cfg)); }
+}
+
 fn label(id: &str) -> String { format!("guest-{}", id.chars().filter(|c| c.is_alphanumeric() || *c=='-' || *c=='_').collect::<String>()) }
 
-pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, url: String, private: bool, bounds: Value) -> Value {
+pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, url: String, private: bool, bounds: Value, shields_cfg: Value) -> Value {
     let parsed = match url::Url::parse(&url) { Ok(u) if u.scheme()=="http"||u.scheme()=="https"||u.scheme()=="about" => u,
         _ => return json!({"ok":false,"message":"Only http/https pages open in guest tabs."}) };
     let lbl = label(&id);
-    if let Some(existing) = app.get_webview(&lbl) { let _ = existing.navigate(parsed); let _ = existing.show(); return json!({"ok":true,"reused":true}); }
+    if let Some(existing) = app.get_webview(&lbl) {
+        if let Ok(mut ids) = GUEST_IDS.lock() { if !ids.contains(&id) { ids.push(id.clone()); } }
+        set_shields_config(&app, shields_cfg);
+        let _ = existing.navigate(parsed); let _ = existing.show(); return json!({"ok":true,"reused":true});
+    }
     let Some(window) = app.get_window(if private {"private"} else {"main"}).or_else(|| app.get_window("main")) else {
         return json!({"ok":false,"message":"Main window not found."}); };
     let (x,y,w,h) = (bounds["x"].as_f64().unwrap_or(0.0), bounds["y"].as_f64().unwrap_or(120.0),
@@ -80,11 +184,44 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
     let app_load = app.clone(); let id_load = id.clone();
     let app_title = app.clone(); let id_title = id.clone();
     let app_new = app.clone();
+    if let Ok(mut guard) = SHIELDS_CONFIG.lock() { *guard = Some(shields_cfg.clone()); }
+    if let Ok(mut ids) = GUEST_IDS.lock() { if !ids.contains(&id) { ids.push(id.clone()); } }
     let mut builder = WebviewBuilder::new(&lbl, WebviewUrl::External(parsed))
         .user_agent(&clean_user_agent())
+        .initialization_script(format!("window.__vesperaShieldsConfig={shields_cfg};"))
+        .initialization_script(SHIELDS_SCRIPT)
         .initialization_script(LOGIN_SCRIPT)
         .initialization_script(CONTEXT_SCRIPT)
+        .initialization_script(WEB_STORE_SCRIPT)
         .on_navigation(move |url| {
+            if url.scheme() == "vespera-extension" {
+                // "Add to Vespera" on a Web Store page: hand the id to the
+                // renderer for its confirm dialog; cancel the navigation
+                // so the store page stays put and nothing downloads yet.
+                if let Some(ext_id) = store_install_id(url) {
+                    let _ = app_nav.emit("extension:store-install", json!({"id": ext_id}));
+                }
+                return false;
+            }
+            if url.scheme() == "vespera-shields" {
+                // Blocked/hidden counts from the injected Shields script.
+                if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
+                    use base64::Engine as _;
+                    if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data) {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                            let kind = v["kind"].as_str().unwrap_or("");
+                            if ["ad", "tracker", "cosmetic", "link", "reset"].contains(&kind) {
+                                let _ = app_nav.emit("shield:stat", json!({
+                                    "id": id_nav, "kind": kind,
+                                    "domain": v["domain"], "host": v["host"],
+                                    "count": v["count"].as_u64().unwrap_or(1).min(1000),
+                                }));
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
             if url.scheme() == "vespera-context" {
                 if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
                     let _ = app_nav.emit("guest:context", json!({"id": id_nav, "data": data}));
@@ -118,8 +255,18 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
             let _ = app_nav.emit("guest:navigated", json!({"id": id_nav, "url": url.to_string()}));
             url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "about"
         })
-        .on_page_load(move |_wv, payload| {
+        .on_page_load(move |wv, payload| {
             let done = matches!(payload.event(), PageLoadEvent::Finished);
+            if done {
+                // Re-apply the newest Shields config: the baked-in one is
+                // from guest creation, so a toggle + panel reload would
+                // otherwise keep running the old settings.
+                if let Ok(guard) = SHIELDS_CONFIG.lock() {
+                    if let Some(cfg) = guard.as_ref() {
+                        let _ = wv.eval(shields_update_script(cfg));
+                    }
+                }
+            }
             let _ = app_load.emit("guest:loaded", json!({"id": id_load, "url": payload.url().to_string(), "done": done}));
         })
         .on_document_title_changed(move |_wv, title| {
@@ -149,7 +296,7 @@ pub fn bounds(app:&AppHandle,id:&str,b:&Value)->Value{ let Some(w)=wv(app,id) el
     json!({"ok":true}) }
 pub fn show(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.show();json!({"ok":true})},None=>json!({"ok":false})} }
 pub fn hide(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.hide();json!({"ok":true})},None=>json!({"ok":false})} }
-pub fn close(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.close();json!({"ok":true})},None=>json!({"ok":false})} }
+pub fn close(app:&AppHandle,id:&str)->Value{ if let Ok(mut ids)=GUEST_IDS.lock(){ ids.retain(|g| g!=id); } match wv(app,id){Some(w)=>{let _=w.close();json!({"ok":true})},None=>json!({"ok":false})} }
 pub fn back(app:&AppHandle,id:&str)->Value{ eval(app,id,"history.back()") }
 pub fn forward(app:&AppHandle,id:&str)->Value{ eval(app,id,"history.forward()") }
 pub fn reload(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w.reload();json!({"ok":true})},None=>json!({"ok":false})} }
@@ -158,4 +305,10 @@ pub fn eval(app:&AppHandle,id:&str,script:&str)->Value{ match wv(app,id){Some(w)
 pub fn zoom(app:&AppHandle,id:&str,factor:f64)->Value{ match wv(app,id){Some(w)=>{let _=w.set_zoom(factor);json!({"ok":true})},None=>json!({"ok":false})} }
 pub fn clear_data(app:&AppHandle)->Value{ // Best-effort: clear browsing data on the main browser view (Tauri 2.9+ API guarded by compile)
     let _=app; json!({"ok":false,"message":"Clear site data per-site from Shields; full profile clear needs app restart."}) }
-#[cfg(test)] mod tests{ use super::*; #[test] fn auth_hosts(){ assert!(is_auth_host("accounts.google.com")); assert!(!is_auth_host("tracker.example")); assert!(!clean_user_agent().contains("Electron")); } }
+#[cfg(test)] mod tests{ use super::*;
+    #[test] fn auth_hosts(){ assert!(is_auth_host("accounts.google.com")); assert!(!is_auth_host("tracker.example")); assert!(!clean_user_agent().contains("Electron")); }
+    #[test] fn store_install_ids(){ let id="cjpalhdlnbpafiamejdnhcphjbkeiagm";
+        assert_eq!(store_install_id(&url::Url::parse(&format!("vespera-extension://{id}")).unwrap()), Some(id.to_string()));
+        assert_eq!(store_install_id(&url::Url::parse("vespera-extension://not-an-id").unwrap()), None);
+        assert_eq!(store_install_id(&url::Url::parse(&format!("https://chromewebstore.google.com/detail/x/{id}")).unwrap()), None); }
+}

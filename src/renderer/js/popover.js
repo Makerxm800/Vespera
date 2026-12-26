@@ -1,6 +1,16 @@
 /** One dismissible, viewport-clamped popover at a time. */
 let current = null;
 export function closePopover() { current?.close(); }
+/** Close only if the open popover matches — callers must not remove the
+ *  element directly, or `current`, aria-expanded, listeners and onClose
+ *  bookkeeping are left behind (the old closeShields bug). */
+export function closePopoverMatching(className) {
+  if (current?.el?.classList.contains(className)) { current.close(); return true; }
+  return false;
+}
+export function popoverOpen(className) {
+  return className ? Boolean(current?.el?.classList.contains(className)) : Boolean(current);
+}
 export function openPopover(anchor, html, { className = 'menu', label = 'Menu', onClose, align = 'end' } = {}) {
   if (current?.anchor === anchor) { closePopover(); return null; }
   closePopover();
@@ -33,7 +43,10 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
   const controller = new AbortController();
   const opts = { signal: controller.signal };
   const previouslyFocused = document.activeElement;
+  let closed = false;
   const close = (restoreFocus = true) => {
+    if (closed) return; // onClose (e.g. Shields' deferred reload) fires once
+    closed = true;
     controller.abort(); el.remove(); anchor.setAttribute('aria-expanded', 'false');
     if (current?.el === el) current = null;
     onClose?.();

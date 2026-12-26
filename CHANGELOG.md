@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.3 — 2026-12-26
+
+- Fixed: Shields actually blocks now — cosmetic ad hiding (incl. YouTube sponsored/promoted slots, auto-skip), page-level ad/tracker request guard, tracking-parameter cleaning, honest live counts (blocked requests + ad elements hidden). Per-site toggle affects only that site and reloads only that tab; global toggle stays in Settings.
+- Fixed: Shields panel no longer blanks the site permanently (guest hide/restore retries, proper popover close, live counts).
+- Fixed: window minimize/maximize/close buttons (drag region no longer swallows clicks; controls act on their own window).
+- Fixed: site favicons load (real icon replaces letter placeholder).
+- Fixed: themes, accent and wallpaper (incl. custom upload) apply live and persist; Settings UI glitching/overlap; command palette no longer pops while searching the address bar.
+- New: Chrome Web Store shows "Add to Vespera" — click confirms in Vespera, installs hidden (no downloads clutter), appears in Installed; extension site-access toggle + info details panel in Extensions page.
+- Fixed: search-engine pill (STARTPAGE) only shows on new tab/startup, not normal sites.
+
 ## 1.3.2 — 2026-12-26
 
 - New: grab links like Helium — Paste and go (Ctrl+Shift+V or address-bar right-click), drag a link/text from another app or an address-bar suggestion onto the window/address bar/tab strip to open a new tab, right-click a suggestion to copy its link, Ctrl/middle-click page links opens a background tab.

@@ -676,19 +676,14 @@
 /* A toggle that just fired sends a soft ripple down its row. */
 @keyframes row-pulse { 0% { background-color: color-mix(in srgb, var(--accent) 18%, transparent); } 100% { background-color: transparent; } }
 .setting-row.row-pulse, .appearance-card.row-pulse { animation: row-pulse .62s var(--ease); border-radius: 12px; }
-/* Accent dots pop when chosen. */
+/* Accent dots grow on hover only. Entrance animations keyed to state
+   selectors (.selected/.active/:checked) replayed for every control on
+   every settings render/rerender — a visible flicker/redraw glitch — so
+   state changes use transitions, never keyframe animations. */
 .accent-dot { transition: transform var(--fast), outline-color var(--fast); }
 .accent-dot:hover { transform: scale(1.12); }
-.accent-dot.selected { animation: dot-pop .34s var(--ease); }
-@keyframes dot-pop { 45% { transform: scale(1.28); } }
-/* Segmented controls slide their highlight instead of blinking it. */
 .segmented button { transition: background .24s var(--ease), color .24s var(--ease), transform .24s var(--ease); }
 .segmented button:active { transform: scale(.95); }
-.segmented button.active { animation: seg-in .26s var(--ease); }
-@keyframes seg-in { from { transform: scale(.9); opacity: .55; } to { transform: scale(1); opacity: 1; } }
-/* Switch thumb gets a little spring when it lands. */
-.switch input:checked + .track + .thumb { animation: thumb-snap .32s var(--ease); }
-@keyframes thumb-snap { 60% { transform: translateX(21px) scale(1.08); } }
 @media (prefers-reduced-motion: reduce) {
   .wallpaper-choice, .accent-dot, .segmented button { transition: none; }
   .setting-row.row-pulse, .appearance-card.row-pulse, .accent-dot.selected, .segmented button.active, .switch input:checked + .track + .thumb { animation: none; }

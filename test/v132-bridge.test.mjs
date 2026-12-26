@@ -54,9 +54,9 @@ test('window_open_url registered in Rust + capability covers new windows', () =>
 });
 
 test('tab drag: native drag-drop interception disabled on app windows', () => {
-  assert.match(read('src-tauri/src/lib.rs'), /\.disable_drag_drop_handler\(\)/);
+  assert.match(read('src-tauri/src/lib.rs'), /\.disable_drag_drop_handler()/);
   const win = read('src-tauri/src/window.rs');
-  assert.ok((win.match(/disable_drag_drop_handler\(\)/g) || []).length >= 2, 'private + new windows');
+  assert.ok((win.match(/disable_drag_drop_handler()/g) || []).length >= 2, 'private + new windows');
   assert.match(read('src/renderer/js/tabs.js'), /draggable="true"/);
   assert.match(read('src/renderer/js/tabs.js'), /addEventListener\('dragstart'/);
   assert.match(read('src/renderer/js/tabs.js'), /addEventListener\('drop'/);
@@ -64,15 +64,15 @@ test('tab drag: native drag-drop interception disabled on app windows', () => {
 
 test('theme applies on save directly, not only via bus handler', () => {
   const state = read('src/renderer/js/state.js');
-  assert.match(state, /bus\.emit\('settings', merged\);\s*\n\s*try \{ applyAppearance\(\); \}/);
-  assert.match(state, /root\.dataset\.theme/);
+  assert.match(state, /try \{ applyAppearance\(\); \} catch \{[^}]*\}\s*\n\s*bus\.emit\('settings', merged\);/);
+  assert.match(state, /setData\(root, 'theme', resolvedTheme\)/);
 });
 
 test('maximize is normal maximize/restore, not fullscreen', () => {
   const win = read('src-tauri/src/window.rs');
   const maxFn = win.slice(win.indexOf('pub fn maximize'), win.indexOf('pub fn close'));
-  assert.match(maxFn, /win\.maximize\(\)/);
-  assert.match(maxFn, /win\.unmaximize\(\)/);
+  assert.match(maxFn, /window\.maximize\(\)/);
+  assert.match(maxFn, /window\.unmaximize\(\)/);
   assert.doesNotMatch(maxFn, /set_fullscreen/);
   // Desktop maximize button must not fall into preview fullscreen path:
   // bridge installs (above) so isDesktop is true and platform.maximize runs.

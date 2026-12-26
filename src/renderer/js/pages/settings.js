@@ -18,7 +18,7 @@ function wallpaperGridHtml(s) {
   const current = s.wallpaper || { type: 'builtin', id: 'twilight' };
   return WALLPAPERS.map((wallpaper) => {
     const selected = current.type !== 'custom' && current.id === wallpaper.id;
-    return `<button class="wallpaper-choice ${selected ? 'selected' : ''}" data-wallpaper="${wallpaper.id}" aria-pressed="${selected}"><span class="wallpaper-preview ${wallpaper.id}" ${wallpaper.image ? `style="background-image:url('${wallpaper.image}')"` : ''}></span><span>${wallpaper.name}${selected ? ' ✓' : ''}</span></button>`;
+    return `<button type="button" class="wallpaper-choice ${selected ? 'selected' : ''}" data-wallpaper="${wallpaper.id}" aria-pressed="${selected}"><span class="wallpaper-preview ${wallpaper.id}" ${wallpaper.image ? `style="background-image:url('${wallpaper.image}')"` : ''}></span><span>${wallpaper.name}${selected ? ' ✓' : ''}</span></button>`;
   }).join('');
 }
 function customWallpaperTilesHtml(wallpapers, current, thumbnailUrls) {
@@ -66,7 +66,16 @@ function loadCustomWallpaperLibrary(refresh = false) {
   return customWallpaperLibraryPromise;
 }
 
+/** Cleanup of the previous render per container. The settings popup
+ *  re-renders into the same body element without calling the previous
+ *  cleanup, so every rerender stacked another set of container/window
+ *  listeners (scroll-spy, wheel, focus) — each scroll then ran the spy
+ *  several times, a direct cause of the overlap/redraw glitching. */
+const containerCleanups = new WeakMap();
+
 export function renderSettings(container, ctx) {
+  try { containerCleanups.get(container)?.(); } catch { /* stale cleanup */ }
+  containerCleanups.delete(container);
   const s = state.settings;
   // Only the installed app can register as the default browser.
   const releasesUrl = 'https://github.com/Makerxm800/Vespera/releases/latest';
@@ -243,7 +252,13 @@ export function renderSettings(container, ctx) {
     }
     settingsSearchEmpty?.classList.toggle('hidden', visible > 0);
   };
-  settingsSearch?.addEventListener('input', applySettingsSearch);
+  // Coalesce search keystrokes into one layout pass per frame instead of
+  // toggling every row/section synchronously on each character.
+  let searchFrame = 0;
+  settingsSearch?.addEventListener('input', () => {
+    if (searchFrame) return;
+    searchFrame = requestAnimationFrame(() => { searchFrame = 0; applySettingsSearch(); });
+  });
   container.querySelector('#settings-search-clear')?.addEventListener('click', () => {
     settingsSearch.value = '';
     applySettingsSearch();
@@ -266,6 +281,10 @@ export function renderSettings(container, ctx) {
   const sectionsInPage = [...container.querySelectorAll('.settings-content .section[id]')];
   let activeSection = '';
   const setActiveSection = (current) => {
+    // No DOM writes at all when the section did not change: the spy runs
+    // on scroll frames, and rewriting classes/aria for every link each
+    // frame forced style recalculation over the whole settings page.
+    if (current === activeSection) return;
     for (const link of navLinks) {
       const active = link.dataset.section === current;
       link.classList.toggle('active', active);
@@ -315,10 +334,11 @@ export function renderSettings(container, ctx) {
   };
   container.addEventListener('wheel', manualScroll, { passive: true });
   let spyFrame = 0;
-  container.addEventListener('scroll', () => {
+  const onContainerScroll = () => {
     if (pinnedSection || spyFrame) return;
     spyFrame = requestAnimationFrame(() => { spyFrame = 0; if (!pinnedSection) spySection(); });
-  }, { passive: true });
+  };
+  container.addEventListener('scroll', onContainerScroll, { passive: true });
   container.addEventListener('touchmove', manualScroll, { passive: true });
   const manualKey = (e) => {
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) manualScroll();
@@ -344,9 +364,8 @@ export function renderSettings(container, ctx) {
   container.querySelectorAll('[data-setting]').forEach((input) => input.onchange = () => {
     const ok = state.set(input.dataset.setting, input.checked);
     if (!ok) input.checked = !input.checked;
-    // A short pulse gives the row feedback that its switch actually did something.
-    const row = input.closest('.setting-row, .appearance-card');
-    if (row && ok) { row.classList.remove('row-pulse'); void row.offsetWidth; row.classList.add('row-pulse'); }
+    // No row pulse: it forced a synchronous reflow (offsetWidth) plus a
+    // background repaint of the row on every toggle.
   });
   container.querySelectorAll('[data-setting-select]').forEach((input) => input.onchange = () => {
     const path = input.dataset.settingSelect, previous = readSetting(path);
@@ -384,6 +403,10 @@ export function renderSettings(container, ctx) {
     button.closest('.custom-wallpaper-tile')?.classList.toggle('selected', selected);
   });
   const defaultAdjustments = () => ({ zoom: 1, x: 50, y: 50, blur: 0, brightness: 100, saturation: 100 });
+  // One save for a multi-field change: every state.set() emits 'settings',
+  // which re-renders tabs/bookmarks/extensions in the shell — doing that
+  // two or three times per wallpaper click was visible redraw thrash.
+  const applySettings = (patch) => { Object.assign(state.settings, patch); return state.saveSettings(); };
   const updateEditButton = () => {
     const editBtn = container.querySelector('#edit-wallpaper');
     if (!editBtn) return;
@@ -398,38 +421,57 @@ export function renderSettings(container, ctx) {
     markCustomWallpaper('');
     updateEditButton();
   });
-  container.querySelectorAll('[data-wallpaper-select]').forEach((button) => button.onclick = () => {
-    const id = button.dataset.wallpaperSelect;
-    if (!customWallpaperLibrary.some((wallpaper) => wallpaper.id === id)) return;
-    state.set('wallpaper', { type: 'custom', id });
-    markWallpaper('');
-    markCustomWallpaper(id);
+  // Refresh only the custom-wallpaper grid. A full settings rerender here
+  // (library finished loading, upload, remove) rebuilt the whole page,
+  // reset scroll to the top and replayed every control animation.
+  const refreshCustomWallpaperGrid = () => {
+    const grid = container.querySelector('#custom-wallpaper-grid');
+    if (!grid) return;
+    for (const url of wallpaperThumbnailUrls.splice(0)) URL.revokeObjectURL(url);
+    grid.innerHTML = privateSession
+      ? '<div class="wallpaper-empty">Custom wallpapers are not loaded or saved in this temporary session.</div>'
+      : customWallpaperTilesHtml(customWallpaperLibrary, state.settings.wallpaper, wallpaperThumbnailUrls);
+    wireCustomWallpaperTiles();
     updateEditButton();
-  });
-  container.querySelectorAll('[data-wallpaper-remove]').forEach((button) => button.onclick = async () => {
-    const id = button.dataset.wallpaperRemove;
-    const wallpaper = customWallpaperLibrary.find((item) => item.id === id);
-    if (!wallpaper) return;
-    if (!await confirmAction({ title: 'Remove this wallpaper?', message: `“${wallpaper.name}” will be removed from this device.`, confirmText: 'Remove wallpaper', danger: true })) return;
-    try {
-      if (state.settings.wallpaper?.type === 'custom' && state.settings.wallpaper.id === id) {
-        state.set('wallpaper', { type: 'builtin', id: 'twilight' });
-        state.set('wallpaperAdjust', defaultAdjustments());
-      }
-      await removeCustomWallpaper(id);
-      await loadCustomWallpaperLibrary(true);
-      ctx.rerenderPage();
-      ctx.toast('Custom wallpaper removed', 'ok');
-    } catch (err) { ctx.toast(err.message || 'Could not remove this wallpaper.', 'error'); }
-  });
+  };
+  function wireCustomWallpaperTiles() {
+    container.querySelectorAll('[data-wallpaper-select]').forEach((button) => button.onclick = () => {
+      const id = button.dataset.wallpaperSelect;
+      if (!customWallpaperLibrary.some((wallpaper) => wallpaper.id === id)) return;
+      state.set('wallpaper', { type: 'custom', id });
+      markWallpaper('');
+      markCustomWallpaper(id);
+      updateEditButton();
+    });
+    container.querySelectorAll('[data-wallpaper-remove]').forEach((button) => button.onclick = async () => {
+      const id = button.dataset.wallpaperRemove;
+      const wallpaper = customWallpaperLibrary.find((item) => item.id === id);
+      if (!wallpaper) return;
+      if (!await confirmAction({ title: 'Remove this wallpaper?', message: `“${wallpaper.name}” will be removed from this device.`, confirmText: 'Remove wallpaper', danger: true })) return;
+      try {
+        if (state.settings.wallpaper?.type === 'custom' && state.settings.wallpaper.id === id) {
+          applySettings({ wallpaper: { type: 'builtin', id: 'twilight' }, wallpaperAdjust: defaultAdjustments() });
+          markWallpaper('twilight');
+        }
+        await removeCustomWallpaper(id);
+        await loadCustomWallpaperLibrary(true);
+        refreshCustomWallpaperGrid();
+        ctx.toast('Custom wallpaper removed', 'ok');
+      } catch (err) { ctx.toast(err.message || 'Could not remove this wallpaper.', 'error'); }
+    });
+  }
+  wireCustomWallpaperTiles();
   container.querySelector('#reset-wallpaper').onclick = () => {
-    state.set('wallpaper', { type: 'builtin', id: 'twilight' });
-    state.set('wallpaperAdjust', defaultAdjustments());
-    state.set('wallpaperDim', 40);
-    ctx.rerenderPage(); ctx.toast('Back to the Twilight lake', 'ok');
+    applySettings({ wallpaper: { type: 'builtin', id: 'twilight' }, wallpaperAdjust: defaultAdjustments(), wallpaperDim: 40 });
+    markWallpaper('twilight');
+    markCustomWallpaper('');
+    const dim = container.querySelector('#wallpaper-dim');
+    if (dim) { dim.value = '40'; paintRange(dim); container.querySelector('#wallpaper-dim-value').textContent = '40%'; }
+    updateEditButton();
+    ctx.toast('Back to the Twilight lake', 'ok');
   };
   updateEditButton();
-  if (!customWallpaperLibraryLoaded) loadCustomWallpaperLibrary().then(() => { if (container.isConnected) ctx.rerenderPage(); });
+  if (!customWallpaperLibraryLoaded) loadCustomWallpaperLibrary().then(() => { if (container.isConnected) refreshCustomWallpaperGrid(); });
 
   container.querySelector('#upload-wallpaper').onclick = () => container.querySelector('#wallpaper-file').click();
   container.querySelector('#wallpaper-file').onchange = async (event) => {
@@ -448,9 +490,9 @@ export function renderSettings(container, ctx) {
     input.value = '';
     if (savedIds.length) {
       await loadCustomWallpaperLibrary(true);
-      state.set('wallpaper', { type: 'custom', id: savedIds.at(-1) });
-      state.set('wallpaperAdjust', defaultAdjustments());
-      ctx.rerenderPage();
+      applySettings({ wallpaper: { type: 'custom', id: savedIds.at(-1) }, wallpaperAdjust: defaultAdjustments() });
+      markWallpaper('');
+      refreshCustomWallpaperGrid();
       if (errors.length) ctx.toast(`Added ${savedIds.length} wallpaper${savedIds.length === 1 ? '' : 's'}; ${errors.length} could not be added. ${errors[0]}`, 'error', 8000);
       else ctx.toast(`Added ${savedIds.length} custom wallpaper${savedIds.length === 1 ? '' : 's'}.`, 'ok', 5000);
     } else {
@@ -461,7 +503,15 @@ export function renderSettings(container, ctx) {
       label.textContent = 'Add wallpapers';
     }
   };
-  container.querySelector('#wallpaper-dim').oninput = (e) => { container.querySelector('#wallpaper-dim-value').textContent = e.target.value + '%'; state.set('wallpaperDim', Number(e.target.value)); };
+  // Dimming previews live via the CSS variable only; persisting on every
+  // slider tick saved + broadcast 'settings' (full shell re-render) dozens
+  // of times per drag. Persist once when the drag ends ('change').
+  const dimInput = container.querySelector('#wallpaper-dim');
+  dimInput.oninput = (e) => {
+    container.querySelector('#wallpaper-dim-value').textContent = e.target.value + '%';
+    document.documentElement.style.setProperty('--wallpaper-dim', String(Number(e.target.value) / 100));
+  };
+  dimInput.onchange = (e) => { state.set('wallpaperDim', Number(e.target.value)); };
 
   /* ---- Wallpaper editor: zoom, position, blur, brightness, saturation ---- */
   const editorSlot = container.querySelector('#wp-editor-slot');
@@ -480,9 +530,19 @@ export function renderSettings(container, ctx) {
     </div>`;
   };
   const liveStyle = (a) => `background-image:var(--wallpaper-image);background-size:${Math.round(a.zoom * 100)}% auto;background-position:${a.x}% ${a.y}%;filter:blur(${a.blur / 8}px) brightness(${a.brightness / 100}) saturate(${a.saturation / 100})`;
+  // Editor tweaks preview live but persist debounced: saveSettings() on
+  // every pointermove/slider tick broadcast 'settings' and re-rendered the
+  // shell continuously while dragging.
+  let adjSaveTimer = null;
+  const flushAdjSave = () => {
+    if (!adjSaveTimer) return;
+    clearTimeout(adjSaveTimer); adjSaveTimer = null;
+    state.saveSettings();
+  };
   function saveAdj(next) {
     state.settings.wallpaperAdjust = clampAdjust(next);
-    state.saveSettings();
+    clearTimeout(adjSaveTimer);
+    adjSaveTimer = setTimeout(() => { adjSaveTimer = null; state.saveSettings(); }, 300);
     retuneWallpaper(state.settings);
     if (editorEl) {
       editorEl.querySelector('#wp-live').style.cssText = liveStyle(adj());
@@ -509,7 +569,7 @@ export function renderSettings(container, ctx) {
       const dx = ((e.clientX - dragging.x) / rect.width) * 100, dy = ((e.clientY - dragging.y) / rect.height) * 100;
       saveAdj({ ...adj(), x: dragging.sx - dx, y: dragging.sy - dy });
     });
-    stage.addEventListener('pointerup', () => { dragging = null; stage.classList.remove('grabbing'); });
+    stage.addEventListener('pointerup', () => { dragging = null; stage.classList.remove('grabbing'); flushAdjSave(); });
     stage.addEventListener('pointercancel', () => { dragging = null; stage.classList.remove('grabbing'); });
     const bind = (id, apply, fmt) => {
       const input = editorEl.querySelector(id);
@@ -526,6 +586,7 @@ export function renderSettings(container, ctx) {
     editorEl.querySelector('#wp-done').onclick = closeEditor;
   }
   function closeEditor() {
+    flushAdjSave();
     editorOpen = false;
     if (!editorEl) return;
     editorEl.classList.remove('open');
@@ -813,15 +874,24 @@ export function renderSettings(container, ctx) {
     }
     ctx.toast(done.length ? `Cleared: ${done.join(', ')}` : 'Nothing was cleared.', done.length ? 'ok' : 'info', 6000);
   });
-  return () => {
+  const cleanup = () => {
     clearTimeout(manualSpyTimer);
+    cancelAnimationFrame(spyFrame);
+    cancelAnimationFrame(searchFrame);
+    cancelAnimationFrame(accentFrame);
+    flushAdjSave();
     container.removeEventListener('wheel', manualScroll);
+    container.removeEventListener('scroll', onContainerScroll);
     container.removeEventListener('touchmove', manualScroll);
     container.removeEventListener('keydown', manualKey);
-    for (const url of wallpaperThumbnailUrls) URL.revokeObjectURL(url);
+    window.removeEventListener('focus', recheckOnReturn);
+    document.removeEventListener('visibilitychange', recheckOnReturn);
+    for (const url of wallpaperThumbnailUrls.splice(0)) URL.revokeObjectURL(url);
   };
+  containerCleanups.set(container, cleanup);
+  return cleanup;
 }
-function segment(path, values, current) { return `<div class="segmented" data-segment="${path}">${values.map(([v, label]) => `<button data-v="${v}" class="${current === v ? 'active' : ''}" aria-pressed="${current === v}">${label}</button>`).join('')}</div>`; }
+function segment(path, values, current) { return `<div class="segmented" data-segment="${path}">${values.map(([v, label]) => `<button type="button" data-v="${v}" class="${current === v ? 'active' : ''}" aria-pressed="${current === v}">${label}</button>`).join('')}</div>`; }
 function selectRow(path, label, desc, current, options) {
   return `<div class="setting-row"><div><div class="s-label">${label}</div><div class="s-desc">${desc}</div></div><div class="s-control"><select class="select" data-setting-select="${path}" aria-label="${label}">${options.map(([value, text]) => `<option value="${escapeHtml(value)}" ${current === value ? 'selected' : ''}>${escapeHtml(text)}</option>`).join('')}</select></div></div>`;
 }

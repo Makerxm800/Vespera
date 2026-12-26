@@ -51,6 +51,8 @@ function guestRecord(tab) {
     record = {
       id: tab.id, tab, view: null, handlers: null, created: false, creating: null,
       url: '', visible: false, boundsKey: '', history: [], historyIndex: -1,
+      desiredVisible: false, desiredBounds: null, desiredKey: '',
+      syncPending: false, syncAttempts: 0, syncRetryTimer: null,
       canGoBack: null, canGoForward: null, muted: false, resizeObserver: null, pollTimer: null,
     };
     guests.set(tab.id, record);
@@ -101,7 +103,27 @@ function fallbackBounds() {
   return { x: 0, y: 0, width: Math.max(1, innerWidth), height: Math.max(1, innerHeight) };
 }
 
-function syncGuest(record) {
+/** Guest commands resolve { ok:false } instead of throwing on failure. */
+async function guestCall(fn) {
+  const result = await fn();
+  if (result && typeof result === 'object' && result.ok === false) {
+    throw new Error(result.message || result.reason || 'Guest command failed.');
+  }
+  return result;
+}
+
+/**
+ * Reconcile the native guest with what the UI wants.
+ *
+ * `record.visible` / `record.boundsKey` are CONFIRMED native state: they
+ * only flip after the native call succeeds. The old code flipped them
+ * optimistically and swallowed failures, so one failed hide (e.g. while
+ * the Shields panel opened) left the guest compositing over the panel
+ * forever — no later sync ever retried, because the record already
+ * believed it was hidden. Failures now retry with backoff, and a desired
+ * state that changes mid-flight is re-synced when the flight settles.
+ */
+function syncGuest(record, { retry = false } = {}) {
   const guest = guestApi();
   if (!guest || !record.created) return;
   const bounds = placeholderBounds(record);
@@ -112,26 +134,70 @@ function syncGuest(record) {
     && document.visibilityState !== 'hidden'
     && !overlayState().blocking,
   );
-  if (shouldShow && bounds) {
-    const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
-    if (key !== record.boundsKey) {
-      record.boundsKey = key;
-      Promise.resolve(guest.bounds(record.id, bounds)).catch(() => {});
-    }
-    if (!record.visible) {
-      record.visible = true;
-      Promise.resolve(guest.show(record.id)).catch(() => {});
-    }
-  } else if (record.visible) {
-    record.visible = false;
-    record.boundsKey = '';
-    Promise.resolve(guest.hide(record.id)).catch(() => {});
+  const boundsKey = shouldShow && bounds
+    ? `${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : '';
+  const desiredKey = `${shouldShow ? 'show' : 'hide'}|${boundsKey}`;
+  if (desiredKey !== record.desiredKey) {
+    record.desiredKey = desiredKey;
+    record.syncAttempts = 0; // a new goal gets a fresh retry budget
+    clearTimeout(record.syncRetryTimer);
+    record.syncRetryTimer = null;
+  } else if (!retry && record.syncRetryTimer) {
+    return; // a retry for this exact goal is already scheduled
   }
+  record.desiredVisible = shouldShow;
+  record.desiredBounds = shouldShow ? bounds : null;
+  if (record.syncPending) return; // settle handler re-syncs the latest goal
+  const needsBounds = shouldShow && boundsKey !== record.boundsKey;
+  const needsVisibility = shouldShow !== record.visible;
+  if (!needsBounds && !needsVisibility) { record.syncAttempts = 0; return; }
+
+  record.syncPending = true;
+  const goalKey = desiredKey;
+  (async () => {
+    try {
+      if (shouldShow) {
+        if (needsBounds) {
+          await guestCall(() => guest.bounds(record.id, bounds));
+          record.boundsKey = boundsKey;
+        }
+        if (!record.visible) {
+          await guestCall(() => guest.show(record.id));
+          record.visible = true;
+        }
+      } else if (record.visible) {
+        await guestCall(() => guest.hide(record.id));
+        record.visible = false;
+        record.boundsKey = '';
+      }
+      record.syncAttempts = 0;
+    } catch {
+      // Confirmed state is untouched, so the next sync still knows the
+      // guest is in the wrong state. Retry with backoff (bounded); a
+      // changed goal resets the budget above.
+      record.syncAttempts += 1;
+      if (record.syncAttempts <= 8 && record.created && record.desiredKey === goalKey) {
+        const delay = Math.min(2000, 100 * 2 ** (record.syncAttempts - 1));
+        clearTimeout(record.syncRetryTimer);
+        record.syncRetryTimer = setTimeout(() => {
+          record.syncRetryTimer = null;
+          syncGuest(record, { retry: true });
+        }, delay);
+      }
+    } finally {
+      record.syncPending = false;
+      // The goal moved while we were in flight (panel opened/closed,
+      // resize): reconcile against the latest desired state now.
+      if (record.created && record.desiredKey !== goalKey) syncGuest(record);
+    }
+  })();
 }
 export function syncGuests() {
   if (syncQueued) return;
   syncQueued = true;
-  requestAnimationFrame(() => {
+  const schedule = typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+  schedule(() => {
     syncQueued = false;
     for (const record of guests.values()) syncGuest(record);
   });
@@ -148,6 +214,17 @@ function installGuestListeners() {
     if (typeof payload?.canGoBack === 'boolean') record.canGoBack = payload.canGoBack;
     if (typeof payload?.canGoForward === 'boolean') record.canGoForward = payload.canGoForward;
     if (payload?.favicon) record.handlers?.onFavicon?.(payload.favicon);
+    else {
+      // The native guest emits no favicon field, so synthesize the
+      // conventional location; the tab strip falls back to a letter
+      // tile if this 404s.
+      try {
+        const u = new URL(payload?.url || record.url || '');
+        if (u.protocol === 'https:' || u.protocol === 'http:') {
+          record.handlers?.onFavicon?.(`https://${u.hostname}/favicon.ico`);
+        }
+      } catch { /* internal/about URL: no favicon to synthesize */ }
+    }
     if (payload?.title) record.handlers?.onTitle?.(String(payload.title).slice(0, 500));
   };
   window.vespera.on('guest:navigated', (payload) => {
@@ -262,6 +339,18 @@ function applyGuestMute(record) {
   evalGuest(record, `document.querySelectorAll('audio,video').forEach((m) => { m.muted = ${record.muted ? 'true' : 'false'}; })`).catch(() => {});
 }
 
+function windowControl(action) {
+  const fn = window.vespera?.window?.[action];
+  if (typeof fn !== 'function') return Promise.resolve(false);
+  return Promise.resolve()
+    .then(() => fn.call(window.vespera.window))
+    .then(() => true)
+    .catch((err) => {
+      console.error(`[vespera] window ${action} failed`, err);
+      return false;
+    });
+}
+
 const previewHistory = new WeakMap();
 function previewHist(frame) {
   let h = previewHistory.get(frame);
@@ -302,9 +391,12 @@ export const platform = {
   get hasGuest() { return Boolean(guestApi()); },
   get isPreview() { return isPreviewMode(); },
   get isPrivate() { return Boolean(window.vespera?.window?.isPrivate); },
-  minimize() { window.vespera?.window?.minimize(); },
-  maximize() { window.vespera?.window?.maximize(); },
-  close() { window.vespera?.window?.close(); },
+  // Return the bridge promise (resolved true/false) instead of dropping
+  // it through optional chaining — a rejected invoke used to vanish, so
+  // dead window buttons looked identical to working ones.
+  minimize() { return windowControl('minimize'); },
+  maximize() { return windowControl('maximize'); },
+  close() { return windowControl('close'); },
   syncGuests,
   inner(view) { return view?.querySelector('.content-frame') || null; },
   isGuestView(view) { return Boolean(view?.querySelector?.('.guest-placeholder, .preview-frame')); },
@@ -317,6 +409,8 @@ export const platform = {
     if (!record) return;
     guests.delete(String(tabId));
     clearInterval(record.pollTimer);
+    clearTimeout(record.syncRetryTimer);
+    record.syncRetryTimer = null;
     record.resizeObserver?.disconnect();
     if (record.created) Promise.resolve(guestApi()?.close(record.id)).catch(() => {});
   },
@@ -463,7 +557,16 @@ export const platform = {
         record.historyIndex = 0;
         const bounds = placeholderBounds(record) || fallbackBounds();
         record.creating = Promise.resolve(guest.create(record.id, url, this.isPrivate, bounds))
-          .then(() => { record.boundsKey = ''; record.visible = true; syncGuest(record); })
+          .then((result) => {
+            if (result && typeof result === 'object' && result.ok === false) {
+              throw new Error(result.message || 'This page could not be opened in the desktop browser view.');
+            }
+            // A freshly created (or reused) guest is shown by the shell,
+            // so confirmed state starts visible; syncGuest then hides it
+            // with retry if an overlay (e.g. Shields) is already open.
+            record.boundsKey = ''; record.visible = true; record.desiredKey = '';
+            syncGuest(record);
+          })
           .catch((err) => {
             record.created = false;
             record.handlers?.onError?.(err?.message || 'This page could not be opened in the desktop browser view.');

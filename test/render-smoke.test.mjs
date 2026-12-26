@@ -363,7 +363,7 @@ test('extensions page renders sections, cards and controls', async () => {
   assert.ok(cards[0].querySelector('[data-pin-toggle]'), 'pin switch present');
   assert.equal(cards[0].querySelector('[data-pin-ext]'), null, 'no duplicate pin button beside the pin switch');
   assert.equal(cards[0].querySelectorAll('[data-pin-toggle]').length, 1, 'exactly one pin control per card');
-  assert.ok(cards[0].querySelector('[data-details-ext]'), 'details button present');
+  assert.ok(cards[0].querySelector('[data-info-ext]'), 'info button present'); assert.ok(cards[0].querySelector('[data-site-access-toggle]'), 'site access toggle present');
   assert.match(cards[0].textContent, /On all sites/, 'all-sites access label');
   assert.match(cards[0].textContent, /Sees and changes every website/, 'capability line from host permissions');
   assert.match(cards[1].textContent, /No site access/, 'host-scoped extension needs a host to be labelled');
@@ -372,16 +372,16 @@ test('extensions page renders sections, cards and controls', async () => {
   assert.match(cards[2].textContent, /Runs on a schedule/, 'capability line from declared permissions');
 });
 
-test('extension details popover lists permissions and site access', async () => {
+test('extension info button opens in-page details panel', async () => {
   const page = activePage('.extensions-page');
-  click(page.querySelector('[data-details-ext]'));
-  const pop = document.querySelector('.extension-perms-popover');
-  assert.ok(pop, 'details popover opens');
-  assert.match(pop.textContent, /Site access/);
-  assert.match(pop.textContent, /On all sites/);
-  assert.match(pop.textContent, /storage/, 'declared permissions are listed');
-  closePopovers();
-  assert.ok(!document.querySelector('.extension-perms-popover'), 'popover closes');
+  click(page.querySelector('[data-info-ext]'));
+  const panel = page.querySelector('[data-ext-details-panel]:not([hidden])');
+  assert.ok(panel, 'details panel opens in page');
+  assert.match(panel.textContent, /Site access/);
+  assert.match(panel.textContent, /On all sites/);
+  assert.match(panel.textContent, /storage/, 'declared permissions are listed');
+  click(page.querySelector('[data-info-ext]'));
+  assert.ok(!page.querySelector('[data-ext-details-panel]:not([hidden])'), 'panel closes');
 });
 
 test('pinning an extension from a card pins it and adds its toolbar action', async () => {
@@ -461,12 +461,11 @@ test('access panel groups extensions for the site in the active website tab', as
   // Per-extension card labels adapt to the active site.
   const siteCard = [...activePage('.extensions-page').querySelectorAll('#ext-external .extension-manager-card')].find((card) => card.textContent.includes('Site Tools'));
   assert.match(siteCard.textContent, /On this site/, 'site-scoped extension is labelled On this site');
-  // The details popover lists every installed extension with its access level.
+  // Access details panel lists every installed extension with its access level.
   click(access.querySelector('[data-access-details]'));
-  const pop = document.querySelector('.extensions-menu');
-  assert.ok(pop, 'access details popover opens');
+  const pop = access.querySelector('[data-access-details-panel]:not([hidden])');
+  assert.ok(pop, 'access details panel opens in page');
   assert.match(pop.textContent, /All Sites Guard/);
-  closePopovers();
   // Put the desktop probe back so the remaining tests run as the shipped app does.
   window.__TAURI_INTERNALS__ = tauriInternals;
 });
@@ -592,7 +591,7 @@ test('settings page renders every section and tab toggles live here', async () =
   assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
   assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Tauri app version bridge');
   delete window.vespera.app.version;
-  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.3.2', 'package version is 1.3.2');
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.3.3', 'package version is 1.3.3');
   assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
   assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
   assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');
@@ -607,11 +606,11 @@ test('settings page renders every section and tab toggles live here', async () =
   assert.ok(document.querySelector('#settings-search'), 'settings search exists');
   const search = document.querySelector('#settings-search');
   search.value = 'wallpaper';
-  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  search.dispatchEvent(new window.Event('input', { bubbles: true })); await tick(40);
   assert.ok(!document.querySelector('#appearance').classList.contains('hidden'), 'search keeps matching section');
   assert.ok(document.querySelector('#downloads').classList.contains('hidden'), 'search hides non-matching sections');
   search.value = 'zzzz-no-such-setting';
-  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  search.dispatchEvent(new window.Event('input', { bubbles: true })); await tick(40);
   assert.ok(!document.querySelector('#settings-search-empty').classList.contains('hidden'), 'settings search shows an empty state');
   assert.ok([...document.querySelectorAll('.settings-content .section')].every((section) => section.classList.contains('hidden')), 'no-match search hides every section');
   click(document.querySelector('#settings-search-clear'));

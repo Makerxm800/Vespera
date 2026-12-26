@@ -281,6 +281,15 @@ _ad_wrapper.
 ||youtube.com/pagead^
 ||googlevideo.com/videostats^
 ||video-ad-stats.googlesyndication.com^
+||securepubads.g.doubleclick.net^
+||partner.googleadservices.com^
+||ads.youtube.com^
+||youtube.com/ptracking^
+||flashtalking.com^$third-party
+||innovid.com^$third-party
+||adservice.google.co.uk^
+||adservice.google.de^
+||adservice.google.fr^
 ||pagead-googlehosted.l.google.com^
 /ads.js
 /ad.js

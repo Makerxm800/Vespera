@@ -47,7 +47,7 @@ export function createTabModel(url = 'vespera://newtab', opts = {}) {
     muted: Boolean(opts.muted), audible: false, sleeping: Boolean(opts.sleeping), view: null, pageCleanup: null,
     disposeView: null, loadTimer: null, error: null, zoom: 1,
     entries: [{ url, title: opts.title || 'New Tab' }], entryIndex: 0,
-    shields: { blocked: 0, ads: 0, trackers: 0, cleaned: 0 },
+    shields: { blocked: 0, ads: 0, trackers: 0, cosmetic: 0, cleaned: 0 },
     createdAt: Date.now(), _internal: url.startsWith('vespera://'),
   };
 }
@@ -704,7 +704,11 @@ export class TabManager {
     let src = tab.favicon;
     if (!src) { try { const u=new URL(tab.url); if (u.protocol==='https:'||u.protocol==='http:') src=`${u.origin}/favicon.ico`; } catch {} }
     const letter = (()=>{ try { return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase(); } catch { return 'V'; } })();
-    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`;
+    // Letter and icon share one grid cell (favicon-stack): the icon
+    // overlays the letter and removes it on load; on error the icon
+    // removes itself and the letter shows. Side-by-side in the 15px
+    // grid box, they used to clip each other.
+    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
     return tab.url.startsWith('vespera://') ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
   }
   audioHtml(tab) {
@@ -845,7 +849,10 @@ export class TabManager {
       row.title = hoverMode === 'tooltip' && behavior.memoryUsageOnHover === false ? `${tab.title}\n${tab.url}` : '';
       const title = row.querySelector('.title');
       if (title && title.textContent !== tab.title) title.textContent = tab.title;
-      const faviconKey = `${tab.loading ? 'loading' : 'idle'}|${tab.favicon || ''}|${tab._internal ? 'internal' : 'web'}`;
+      // Include the URL: navigating to a new host with no favicon yet
+      // must re-render the synthesized /favicon.ico + letter, not keep
+      // the previous site's icon.
+      const faviconKey = `${tab.loading ? 'loading' : 'idle'}|${tab.url || ''}|${tab.favicon || ''}|${tab._internal ? 'internal' : 'web'}`;
       if (row.dataset.faviconKey !== faviconKey) {
         row.dataset.faviconKey = faviconKey;
         const favicon = row.querySelector('.favicon');

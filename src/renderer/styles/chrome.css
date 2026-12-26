@@ -21,11 +21,17 @@
   height: var(--titlebar-h);
   flex: none;
   padding: 0 10px;
-  -webkit-app-region: drag;
+  /* Not drag: a drag region over the whole header swallows clicks on
+     the window controls / tabs inside it. Only the spacer drags. */
+  -webkit-app-region: no-drag;
   background: var(--titlebar-tint, var(--bg-2)), var(--bg-2);
   border-bottom: 1px solid var(--border);
 }
-.titlebar .no-drag { -webkit-app-region: no-drag; }
+.titlebar .titlebar-spacer { -webkit-app-region: drag; }
+.titlebar .no-drag,
+.titlebar .window-controls,
+.titlebar .window-controls button,
+.titlebar .window-controls button svg { -webkit-app-region: no-drag; }
 
 /* Tab strip — floating rounded tabs */
 .tabstrip {
@@ -738,8 +744,8 @@ body.vertical-tabs .main-row .sidebar { display: flex; }
 
 /* Layout and interaction refinements */
 .titlebar { z-index: 5; }
-.tabstrip { -webkit-app-region: drag; align-items: center; }
-.tab, .tab button, .newtab-btn, .window-controls { -webkit-app-region: no-drag; }
+.tabstrip { -webkit-app-region: no-drag; align-items: center; }
+.tab, .tab button, .newtab-btn, .window-controls, .window-controls button { -webkit-app-region: no-drag; }
 .tab .close { opacity: .55; }
 .tab:hover .close, .tab.active .close, .tab .close:focus-visible { opacity: 1; }
 .tab.pinned { flex-basis: 54px; min-width: 44px; padding: 0 7px; }
@@ -1250,7 +1256,7 @@ dialog.settings-popup::backdrop { background: rgba(5, 7, 18, .62); backdrop-filt
 .settings-popup-head [data-settings-close] { position: relative; z-index: 3; flex: none; }
 .settings-popup-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
 .settings-popup-title svg { width: 18px; height: 18px; color: var(--accent); }
-.settings-popup-body { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; width: 100%; height: auto; overflow-y: auto; }
+.settings-popup-body { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; width: 100%; height: auto; overflow-y: auto; container-type: inline-size; }
 .settings-popup-body .settings-page { padding-top: 22px; }
 
 /* Menu toggle rows: aligned icon, label, real switch with clear state. */
@@ -1325,6 +1331,18 @@ html[data-contrast="high"][data-theme="light"] { --text-dim: #2c3550; --text-fai
 html[data-effects="lite"] .settings-gear-btn svg,
 html[data-effects="lite"] .menu-toggle-row .menu-switch i { transition: none; }
 .favicon-letter{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;background:linear-gradient(135deg,#f6b93b,#7c5cff);color:#fff;font-size:10px;font-weight:800;line-height:1}
+/* Letter + icon in ONE grid cell: icon overlays the letter instead of
+   sitting beside it in the 15px favicon box and clipping both. */
+.favicon-stack{position:relative;display:grid;place-items:center;width:16px;height:16px;flex:none}
+.favicon-stack>*{grid-area:1/1}
+.favicon-stack .favicon-letter{width:16px;height:16px}
+.favicon-stack img{position:relative;z-index:1;width:16px;height:16px;object-fit:contain}
+.tab .favicon .favicon-stack,.vtab .favicon .favicon-stack{width:15px;height:15px}
+.tab .favicon .favicon-stack .favicon-letter,.vtab .favicon .favicon-stack .favicon-letter{width:15px;height:15px}
+.tab .favicon .favicon-stack img,.vtab .favicon .favicon-stack img{width:15px;height:15px}
+.tab-hovercard-favicon .favicon-stack{width:18px;height:18px}
+.tab-hovercard-favicon .favicon-stack .favicon-letter{width:18px;height:18px}
+.tab-hovercard-favicon .favicon-stack img{width:18px;height:18px}
 .favicon-letter.big{width:44px;height:44px;border-radius:12px;font-size:22px}
 .tab-hovercard-placeholder{display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;min-height:110px;background:linear-gradient(160deg,rgba(246,185,59,.18),rgba(124,92,255,.22));color:var(--text,#eee);border-radius:10px}
 .tab-hovercard{animation:vespera-hover-in .16s ease-out}

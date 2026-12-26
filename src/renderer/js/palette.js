@@ -13,8 +13,30 @@ const ICON_TINT = {
 };
 const tintOf = (name) => ICON_TINT[name] || 'blue';
 
+/** The only keystroke that may open the palette: Ctrl/Cmd+K, no Alt, and
+ *  not an auto-repeat from holding the keys down. Plain typing, Enter and
+ *  arrows in the omnibox (or anywhere else) must never open it. */
+export function isPaletteShortcut(e) {
+  return Boolean(e && (e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat
+    && typeof e.key === 'string' && e.key.toLowerCase() === 'k');
+}
+
+let suppressOpenUntil = 0;
+
 export function openPalette({ actions }) {
-  closePalette();
+  // After a Ctrl+K toggle-close, held-key auto-repeat can still reach the
+  // global shortcut handler and reopen the palette instantly. Swallow
+  // opens for a beat; an explicit button/menu open after that is fine.
+  if (Date.now() < suppressOpenUntil) return;
+  // Idempotent: the renderer keydown, the native shortcut event and the
+  // menu action can all fire for one Ctrl+K. Recreating the overlay each
+  // time replayed the open animation and reset the query — the palette
+  // visibly "popped" while searching. A second open just refocuses.
+  const existing = document.getElementById('palette-overlay');
+  if (existing) {
+    existing.querySelector('#palette-q')?.focus({ preventScroll: true });
+    return;
+  }
   const overlay = document.createElement('div');
   overlay.className = 'palette-overlay';
   overlay.id = 'palette-overlay';
@@ -118,6 +140,13 @@ export function openPalette({ actions }) {
     render();
   });
   q.addEventListener('keydown', (e) => {
+    // Ctrl/Cmd+K toggles the palette closed; stop it here so the global
+    // handler cannot immediately reopen (recreate) it.
+    if (isPaletteShortcut(e) || ((e.ctrlKey || e.metaKey) && e.key?.toLowerCase() === 'k')) {
+      e.preventDefault(); e.stopPropagation();
+      suppressOpenUntil = Date.now() + 400;
+      closePalette(); return;
+    }
     if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
     else if (e.key === 'Enter') { e.preventDefault(); run(sel); }

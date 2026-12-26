@@ -1,43 +1,40 @@
 //! Window controls, private windows, tab inspect and process memory.
 
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-fn main_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    app.get_webview_window("main")
+// Window controls act on the CALLING window (Tauri injects it into the
+// command), not always "main": in a private / second window the buttons
+// used to minimize, maximize and close the main window instead.
+pub fn minimize(window: &WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
 }
 
-pub fn minimize(app: &AppHandle) -> Result<(), String> {
-    main_window(app)
-        .ok_or_else(|| "No main window.".to_string())?
-        .minimize()
-        .map_err(|e| e.to_string())
-}
-
-pub fn maximize(app: &AppHandle) -> Result<(), String> {
-    let win = main_window(app).ok_or_else(|| "No main window.".to_string())?;
-    if win.is_maximized().map_err(|e| e.to_string())? {
-        win.unmaximize().map_err(|e| e.to_string())?;
-        app.emit("window:maximized", false).map_err(|e| e.to_string())?;
+pub fn maximize(window: &WebviewWindow) -> Result<(), String> {
+    if window.is_maximized().map_err(|e| e.to_string())? {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        window
+            .emit("window:maximized", false)
+            .map_err(|e| e.to_string())?;
     } else {
-        win.maximize().map_err(|e| e.to_string())?;
-        app.emit("window:maximized", true).map_err(|e| e.to_string())?;
+        window.maximize().map_err(|e| e.to_string())?;
+        window
+            .emit("window:maximized", true)
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-pub fn close(app: &AppHandle) -> Result<(), String> {
-    main_window(app)
-        .ok_or_else(|| "No main window.".to_string())?
-        .close()
-        .map_err(|e| e.to_string())
+pub fn close(window: &WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
 }
 
-pub fn toggle_fullscreen(app: &AppHandle) -> Result<(), String> {
-    let win = main_window(app).ok_or_else(|| "No main window.".to_string())?;
-    let next = !win.is_fullscreen().map_err(|e| e.to_string())?;
-    win.set_fullscreen(next).map_err(|e| e.to_string())?;
-    app.emit("browser:fullscreen", next).map_err(|e| e.to_string())?;
+pub fn toggle_fullscreen(window: &WebviewWindow) -> Result<(), String> {
+    let next = !window.is_fullscreen().map_err(|e| e.to_string())?;
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    window
+        .emit("browser:fullscreen", next)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -58,9 +55,8 @@ pub fn incognito(app: &AppHandle) -> Result<(), String> {
 
 /// Open the developer tools for the page (Tauri browser views expose devtools for
 /// the window; every tab's page runs in its own browser view).
-pub fn inspect_tab(app: &AppHandle) -> Result<(), String> {
-    let win = main_window(app).ok_or_else(|| "That tab has no web page to inspect.".to_string())?;
-    win.open_devtools();
+pub fn inspect_tab(window: &WebviewWindow) -> Result<(), String> {
+    window.open_devtools();
     Ok(())
 }
 

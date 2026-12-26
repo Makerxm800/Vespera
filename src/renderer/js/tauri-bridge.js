@@ -169,6 +169,9 @@
         'window:maximized', 'menu:action', 'browser:new-tab', 'browser:shortcut',
         'browser:fullscreen', 'browser:zoom-changed', 'browser:new-tab-background',
         'browser:search-selection', 'browser:extensions-changed',
+        // "Add to Vespera" clicked on a Chrome Web Store page (guest.rs
+        // intercepts vespera-extension://<id>); payload { id }.
+        'extension:store-install',
       ];
       // Guest events: guest:navigated, guest:loaded, and any future
       // guest:* signal (login detection, title, error) from the shell.

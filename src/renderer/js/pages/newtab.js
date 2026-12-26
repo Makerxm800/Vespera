@@ -1,6 +1,6 @@
 /** The Vespera home: a real local clock, private search, and useful places to start. */
 import { icon } from '../icons.js';
-import { state } from '../state.js';
+import { state, applyAppearance } from '../state.js';
 import { escapeHtml } from '../toasts.js';
 import { resolveSearchEngine } from '../../../shared/privacy-utils.mjs';
 
@@ -11,6 +11,9 @@ const START_LINKS = [
   { title: 'AI projects', sub: 'Public projects on GitHub', url: 'https://github.com/topics/artificial-intelligence', ic: 'sparkle', color: 'blue' },
 ];
 export function renderNewtab(container, ctx) {
+  // Make sure the current theme/wallpaper is on <html> before painting the
+  // home page (cheap when unchanged; applies a just-changed wallpaper).
+  try { applyAppearance(); } catch { /* DOM not ready in harness */ }
   const engine = resolveSearchEngine(state.settings.searchEngine, state.settings.customSearchEngines);
   const recent = state.history.slice(0, 4);
   container.innerHTML = `<div class="newtab-page">
@@ -40,6 +43,13 @@ export function renderNewtab(container, ctx) {
   searchInput.addEventListener('focus', () => form.classList.add('is-focused'));
   searchInput.addEventListener('blur', () => form.classList.remove('is-focused'));
   searchInput.addEventListener('input', () => { form.classList.toggle('has-value', Boolean(searchInput.value.trim())); form.classList.remove('is-empty'); });
+  // Same guard as the omnibox: typing/Enter/arrows in home search stay
+  // here; only a fresh Ctrl/Cmd+K may bubble to the palette shortcut.
+  searchInput.addEventListener('keydown', (e) => {
+    const paletteKey = (e.ctrlKey || e.metaKey) && !e.altKey
+      && typeof e.key === 'string' && e.key.toLowerCase() === 'k';
+    if (!paletteKey || e.repeat) e.stopPropagation();
+  });
   form.onsubmit = (e) => {
     e.preventDefault();
     const q = searchInput.value.trim();

@@ -44,7 +44,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.3.2';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.3';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -179,7 +179,7 @@ function openInTab(tab, url, { push = true, reuseGuest = false } = {}) {
   tab._internal = isInternal(url);
   tab.audible = false;
   tab.error = null; tab.favicon = null; tab.reader ||= null;
-  tab.shields = { blocked: 0, ads: 0, trackers: 0, cleaned: tab.shields?.cleaned || 0, domains: {} };
+  tab.shields = { blocked: 0, ads: 0, trackers: 0, cosmetic: 0, cleaned: tab.shields?.cleaned || 0, domains: {} };
   if (tab._internal) {
     tab.title = INTERNAL_PAGES[internalPageKey(url)]?.title || 'Page not found';
     tab.loading = false;
@@ -202,10 +202,16 @@ function openInTab(tab, url, { push = true, reuseGuest = false } = {}) {
         // rewriting the current entry.
         if (tab.entries[tab.entryIndex - 1]?.url === next) tab.entryIndex -= 1;
         else if (tab.entries[tab.entryIndex + 1]?.url === next) tab.entryIndex += 1;
+        // A new host must not keep the previous site's favicon: clear it
+        // so the strip renders the new host's /favicon.ico (or letter)
+        // until the guest reports a real one.
+        if (hostOf(next) !== hostOf(tab.url)) tab.favicon = null;
         tab.url = next; tab.entries[tab.entryIndex] = { url: next, title: tab.title };
         tabs.update(tab);
       },
-      onFavicon: (favicon) => tabs.update(tab, { favicon }),
+      onFavicon: (favicon) => {
+        if (typeof favicon === 'string' && /^(https?:|data:image\/)/.test(favicon)) tabs.update(tab, { favicon });
+      },
       onLoaded: ({ url: loadedUrl } = {}) => {
         applySiteZoom(tab, loadedUrl || tab.url);
         if (state.settings.spellcheck === false) platform.evalInPage(tab.view, "document.querySelectorAll('input,textarea,[contenteditable]').forEach((el) => { el.spellcheck = false; })").catch(() => {});
@@ -338,28 +344,77 @@ function syncStoreBanner(tab) {
     ? `“${title}” cannot be added from this page — Google only lets Chrome install extensions. Vespera can install it for you.`
     : 'Google only lets Chrome install extensions — Vespera can install this one for you.';
 }
-async function installFromStorePage() {
+const storeInstallsInFlight = new Set();
+/**
+ * Shared Web Store install flow ("Add to Vespera" button on the store page
+ * and the store banner): Vespera confirm dialog first — nothing downloads
+ * before it — then a progress toast, a ~100s timeout, and success/error
+ * toasts. The .crx is fetched in Rust, so no downloads-list entry appears.
+ * Permissions are only readable once the package is unpacked, so the
+ * confirm is by name/id and the granted permissions land in the
+ * Extensions page details panel after install.
+ */
+async function installExtensionFromStore({ id, url, name } = {}) {
   if (!extensionRuntimeAvailable() || state.private) return toast('Third-party extensions are unavailable in this runtime.', 'info');
+  const extId = String(id || storeExtId(url) || '').toLowerCase();
+  if (!/^[a-p]{32}$/.test(extId)) return toast('That does not look like a Chrome Web Store extension.', 'error', 6000);
+  if (storeInstallsInFlight.has(extId)) return toast('That extension is already installing…', 'info');
+  const already = extensionCache.get(extId);
+  const label = name || already?.ext?.name || 'this extension';
+  const confirmed = await confirmAction({
+    title: already ? `Reinstall ${label}?` : `Add ${label} to Vespera?`,
+    message: `Extension ID: ${extId}. Extensions can read or change website content, and Vespera runs a subset of Chrome extension APIs, so some may not work as expected. Only add extensions you trust. Nothing has been downloaded yet.`,
+    confirmText: already ? 'Reinstall' : 'Add to Vespera',
+  });
+  if (!confirmed) return;
+  storeInstallsInFlight.add(extId);
+  toast(`Installing ${label}… downloading from the Chrome Web Store.`, 'info', 12000);
+  let timer = null;
+  try {
+    const result = await Promise.race([
+      window.vespera.extensions.installFromStore(url || `https://chromewebstore.google.com/detail/${extId}`),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The install timed out. Check your connection and try again.')), 100000); }),
+    ]);
+    if (result?.ok) {
+      storeDismissed = extId;
+      document.getElementById('store-banner')?.classList.add('hidden');
+      // Refreshes the toolbar actions and, via the bus, the Installed
+      // list if the Extensions page is open.
+      if (result.extensions) bus.emit('extensions', result.extensions);
+      else window.vespera.extensions.list().then((items) => bus.emit('extensions', Array.isArray(items) ? items : [])).catch(() => {});
+      toast(result.note || `${result.name || label} installed. Review its permissions in Extensions.`, result.note ? 'info' : 'ok', result.note ? 9000 : 5000);
+    } else {
+      toast(result?.message || 'This extension could not be installed.', 'error', 7000);
+    }
+  } catch (err) {
+    toast(err.message || 'This extension could not be installed.', 'error', 7000);
+  } finally {
+    if (timer) clearTimeout(timer);
+    storeInstallsInFlight.delete(extId);
+  }
+}
+/** "Add to Vespera" clicked on a store page (guest.rs event, payload {id}). */
+function handleStoreInstallRequest(payload) {
+  const id = String(payload?.id || '').toLowerCase();
+  if (!/^[a-p]{32}$/.test(id)) return;
+  const tab = tabs?.tabs?.find((t) => storeExtId(t.url) === id) || tabs?.active;
+  const title = tab?.title && !/^https?:/i.test(tab.title)
+    ? tab.title.replace(/\s*[-–|]\s*Chrome Web Store\s*$/i, '').trim() : '';
+  installExtensionFromStore({ id, url: tab?.url, name: title || undefined });
+}
+async function installFromStorePage() {
   const tab = tabs.active;
   const id = storeExtId(tab?.url);
   const banner = document.getElementById('store-banner');
   const btn = document.getElementById('store-install');
   if (!id || !btn || btn.disabled) return;
+  const title = tab?.title && !/^https?:/i.test(tab.title)
+    ? tab.title.replace(/\s*[-–|]\s*Chrome Web Store\s*$/i, '').trim() : '';
   banner.classList.add('is-installing');
   btn.disabled = true;
-  btn.textContent = 'Downloading…';
+  btn.textContent = 'Installing…';
   try {
-    const result = await window.vespera.extensions.installFromStore(tab.url);
-    if (result.ok) {
-      storeDismissed = id;
-      banner.classList.add('hidden');
-      if (result.extensions) bus.emit('extensions', result.extensions);
-      toast(result.note || `${result.name || 'Extension'} installed. It survives restarts.`, result.note ? 'info' : 'ok', result.note ? 9000 : 5000);
-    } else {
-      toast(result.message || 'This extension could not be installed.', 'error', 7000);
-    }
-  } catch (err) {
-    toast(err.message || 'This extension could not be installed.', 'error', 7000);
+    await installExtensionFromStore({ id, url: tab.url, name: title || undefined });
   } finally {
     banner.classList.remove('is-installing');
     btn.disabled = false;
@@ -1761,6 +1816,7 @@ function boot() {
   initDownloads().catch((err) => diagnostic(err.message));
   if (platform.isDesktop) {
     window.vespera.on('browser:extensions-changed', (items) => bus.emit('extensions', Array.isArray(items) ? items : []));
+    window.vespera.on('extension:store-install', handleStoreInstallRequest);
     // Opened from another app while Vespera is the default browser (cold start).
     if (typeof window.__VESPERA_LAUNCH_URL__ === 'string' && safeTabUrl(window.__VESPERA_LAUNCH_URL__)) tabs.add(window.__VESPERA_LAUNCH_URL__, { activate: true });
     window.vespera.app.takeLaunchUrl?.().then((url) => {
@@ -1800,13 +1856,14 @@ function boot() {
         const tab = tabs.tabs.find((t) => String(t.id) === String(event.tabId ?? event.id ?? event.webContentsId));
         if (!tab) continue;
         const count = Math.max(1, Number(event.count) || 1);
-        if (event.kind === 'reset') tab.shields = { blocked: 0, ads: 0, trackers: 0, cleaned: 0, domains: {} };
+        if (event.kind === 'reset') tab.shields = { blocked: 0, ads: 0, trackers: 0, cosmetic: 0, cleaned: 0, domains: {} };
         else if (['tracker', 'ad'].includes(event.kind)) {
           tab.shields[event.kind === 'tracker' ? 'trackers' : 'ads'] += count; tab.shields.blocked += count;
           tab.shields.domains = tab.shields.domains || {};
           if (event.domain) tab.shields.domains[event.domain] = (tab.shields.domains[event.domain] || 0) + count;
           state.recordBlock(event.kind, event.host, count);
-        } else if (event.kind === 'link') { tab.shields.cleaned += count; state.recordBlock('link', event.host, count); }
+        } else if (event.kind === 'cosmetic') { tab.shields.cosmetic = (tab.shields.cosmetic || 0) + count; }
+        else if (event.kind === 'link') { tab.shields.cleaned += count; state.recordBlock('link', event.host, count); }
         touched.add(tab);
       }
       for (const tab of touched) { updateShieldBadge(tab); if (tab.id === tabs.activeId) tabs.render(); }

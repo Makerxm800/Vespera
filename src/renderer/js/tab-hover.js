@@ -76,7 +76,9 @@ export function initTabHover(tabs, getSettings) {
     let src = tab.favicon;
     if (!src) { try { const u=new URL(tab.url); if (u.protocol==='https:'||u.protocol==='http:') src=`${u.origin}/favicon.ico`; } catch {} }
     const letter = (()=>{ try { return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase(); } catch { return 'V'; } })();
-    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`;
+    // Same overlay stack as the tab strip: icon over letter, load
+    // removes the letter, error removes the icon and shows the letter.
+    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
     return tab._internal ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
   }
 
