@@ -103,9 +103,10 @@ test('workflows: no auto release notes, no @-mentions, native builds in release 
   assert.match(release, /CHANGELOG\.md/, 'release notes are read from CHANGELOG.md');
   assert.match(release, /TAG.*!=.*v\$APP_VERSION|does not match package version/,
     'release refuses a tag that does not match package.json');
-  assert.match(release, /os: macos-15-intel/, 'release builds macOS on macos-15-intel (macos-15 capacity failures)');
+  assert.match(release, /os: macos-15\b/, 'release builds on the macOS 15 Arm64 runner');
+  assert.doesNotMatch(release, /os: macos-15-intel/, 'release avoids the delayed Intel runner');
   assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG builds in the single macOS job');
-  assert.equal((release.match(/os: macos-15-intel\b/g) || []).length, 1, 'exactly one macOS job — one runner pickup, both DMGs sequential');
+  assert.equal((release.match(/os: macos-15\b/g) || []).length, 1, 'exactly one macOS Arm64 job builds both DMGs sequentially');
   assert.match(release, /arch: universal/, 'macOS artifact is vespera-macos-15-universal with both DMGs');
   assert.match(release, /extra_args: --target x86_64-apple-darwin/, 'Intel DMG is the second build in the same macOS job');
   assert.match(release, /pattern: vespera-\*/, 'publish collects the universal macOS artifact via vespera-* glob');

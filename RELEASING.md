@@ -26,6 +26,8 @@ The `v*` tag starts `.github/workflows/release.yml`. It runs the unit/service te
 - **macOS:** `Vespera_<version>_aarch64.dmg` and `Vespera_<version>_x64.dmg`
 - **Ubuntu x86_64:** `Vespera_<version>_amd64.AppImage` and `Vespera_<version>_amd64.deb`
 
+The macOS job runs on the `macos-15` Arm64 hosted runner, builds the Apple silicon DMG natively, and cross-compiles the Intel DMG in the same job.
+
 ## Publish from a working branch without rebuilding
 
 The workflow also supports an explicit manual publish. This is useful when a release must be made from a working branch rather than the default branch:

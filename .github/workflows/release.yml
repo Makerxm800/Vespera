@@ -46,12 +46,9 @@ jobs:
             rust_targets: i686-pc-windows-msvc
             rustflags: ""
             target_dir: i686-pc-windows-msvc/release
-          # ONE macOS job builds both DMGs sequentially: only one
-          # macos-15 runner pickup to wait for (owner instruction —
-          # the second parallel job sat in the pickup queue). The two
-          # compiles share one Rust cache/checkout; wall time is the
-          # two builds back-to-back instead of parallel.
-          - os: macos-15-intel
+          # One macOS Arm64 job builds Apple silicon natively and cross-builds
+          # the Intel DMG, sharing one Rust cache and checkout.
+          - os: macos-15
             arch: universal
             bundles: dmg
             args: --target aarch64-apple-darwin
@@ -94,8 +91,8 @@ jobs:
           cache-all-crates: "true"
           # Reuse the compiled dependency graph across releases. Version-only
           # changes to Cargo.lock used to invalidate every job and force a full
-          # rebuild (slowest on the Intel macOS runner); cargo still rebuilds any
-          # crate whose sources or features actually changed.
+          # rebuild; cargo still rebuilds any crate whose sources or features
+          # actually changed.
           add-rust-environment-hash-key: false
 
       - name: Choose Linux package-cache day
