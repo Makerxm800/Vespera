@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 
-test('1.3.5 version agrees everywhere', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.3.5');
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "1\.3\.5"$/m);
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.3.5');
-  assert.match(read('CHANGELOG.md'), /^## 1\.3\.5 /m);
+test('1.3.6 version agrees everywhere', () => {
+  assert.equal(JSON.parse(read('package.json')).version, '1.3.6');
+  assert.match(read('src-tauri/Cargo.toml'), /^version = "1\.3\.6"$/m);
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.3.6');
+  assert.match(read('CHANGELOG.md'), /^## 1\.3\.6 /m);
 });
 test('all builds shrink: opt-2, strip non-Windows, lean AppImage', () => {
   assert.match(read('src-tauri/Cargo.toml'), /opt-level = 2/);

@@ -42,7 +42,7 @@ const { initOmnibox } = await import('../src/renderer/js/omnibox.js');
 const root = document.documentElement;
 const persisted = () => JSON.parse(window.localStorage.getItem('vespera.settings'));
 
-test('theme Dark/Light/System applies live and persists', () => {
+test('theme Dark/Aurora/Light/System applies live and persists', () => {
   state.set('theme', 'light');
   assert.equal(root.dataset.theme, 'light');
   assert.equal(root.dataset.themePreference, 'light');
@@ -52,6 +52,12 @@ test('theme Dark/Light/System applies live and persists', () => {
   state.set('theme', 'dark');
   assert.equal(root.dataset.theme, 'dark');
   assert.equal(persisted().theme, 'dark');
+
+  state.set('theme', 'aurora');
+  assert.equal(root.dataset.theme, 'aurora');
+  assert.equal(root.dataset.themePreference, 'aurora');
+  assert.equal(root.style.colorScheme, 'dark', 'Aurora keeps dark native controls');
+  assert.equal(persisted().theme, 'aurora');
 
   systemLight = true;
   state.set('theme', 'system');
@@ -80,6 +86,16 @@ test('accent presets and custom accent apply live', () => {
   state.set('accent', 'teal');
   assert.equal(root.dataset.accent, 'teal');
   assert.equal(root.style.getPropertyValue('--accent'), '', 'inline custom vars cleared');
+});
+
+test('saved custom accents normalize to unique valid colors and persist', () => {
+  const previous = [...state.settings.customAccents];
+  state.settings.customAccents = ['#12AB34', 'bad', '#12ab34', '#654321'];
+  state.saveSettings();
+  assert.deepEqual(state.settings.customAccents, ['#12ab34', '#654321']);
+  assert.deepEqual(persisted().customAccents, ['#12ab34', '#654321']);
+  state.settings.customAccents = previous;
+  state.saveSettings();
 });
 
 test('wallpaper presets, dim and visibility apply live (wpKey regression)', () => {
@@ -200,8 +216,10 @@ test('settings redraw guards are in place (source audit)', () => {
 
   const tabSettingsCss = readFileSync(
     new URL('../src/renderer/styles/tab-settings.css', import.meta.url), 'utf8');
-  assert.match(tabSettingsCss, /@container \(max-width: 860px\)/,
-    'settings popup stacks by its own width, not the viewport');
+  assert.match(tabSettingsCss, /@media \(max-width: 820px\)[\s\S]*?settings-layout \.settings-workspace \{ grid-template-columns: minmax\(0, 1fr\); \}/,
+    'the full settings page stacks its navigation and content on narrow screens');
+  assert.doesNotMatch(tabSettingsCss, /@container/,
+    'the full Settings page no longer retains popup-only layout rules');
   assert.doesNotMatch(tabSettingsCss, /settings-nav \{[^}]*backdrop-filter/,
     'sticky settings nav does not blur scrolling content');
 

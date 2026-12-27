@@ -23,7 +23,7 @@
 
   /* Sizing */
   --titlebar-h: 42px;
-  --toolbar-h: 48px;
+  --toolbar-h: 44px;
   --rail-w: 56px;
   --sidebar-w: 232px;
 }
@@ -68,6 +68,32 @@
   --star: rgba(30, 38, 82, .6);
   --titlebar-tint: linear-gradient(180deg, rgba(139, 124, 246, .06), transparent);
   color-scheme: light;
+}
+
+/* ---------- Aurora: deep navy with teal and blue ambient light ---------- */
+[data-theme="aurora"] {
+  --bg: #07131e;
+  --bg-2: #0b1c2a;
+  --surface: #102638;
+  --surface-2: #17364a;
+  --surface-3: #20495d;
+  --glass: rgba(13, 34, 49, .88);
+  --border: rgba(133, 198, 214, .13);
+  --border-strong: rgba(133, 198, 214, .25);
+  --text: #e8f7fb;
+  --text-dim: #a6c3cc;
+  --text-faint: #70909c;
+  --shadow: 0 18px 56px rgba(1, 10, 17, .62);
+  --shadow-soft: 0 6px 22px rgba(1, 10, 17, .42);
+  --glow: 0 0 28px rgba(45, 212, 191, .14);
+  --star: rgba(232, 247, 251, .86);
+  --titlebar-tint: linear-gradient(120deg, rgba(45, 212, 191, .12), rgba(87, 160, 255, .08) 58%, transparent);
+  --pal-gold: #f6b93b;   --pal-gold-bg: rgba(246,185,59,.16);
+  --pal-violet: #b1a5ff; --pal-violet-bg: rgba(177,165,255,.18);
+  --pal-blue: #78baff;   --pal-blue-bg: rgba(120,186,255,.18);
+  --pal-teal: #48e2d0;   --pal-teal-bg: rgba(72,226,208,.16);
+  --pal-rose: #ff8799;   --pal-rose-bg: rgba(255,135,153,.18);
+  color-scheme: dark;
 }
 
 /* ---------- Accent variants ---------- */

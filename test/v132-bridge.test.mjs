@@ -41,8 +41,30 @@ test('bridge installs with real Tauri v2 internals shape (no listen)', async () 
   callbacks.get(listenCall[1].handler)({ event: 'guest:loaded', id: 7, payload: { id: 't1', url: 'https://example.com' } });
   assert.deepEqual(got, { id: 't1', url: 'https://example.com' });
   off();
+  let favicon = null;
+  const offFavicon = window.vespera.on('guest:favicon', (p) => { favicon = p; });
+  const faviconListenCall = calls.find(([c, args]) => c === 'plugin:event|listen' && args.event === 'guest:favicon');
+  assert.ok(faviconListenCall, 'native site favicon event is allowed through the bridge');
+  callbacks.get(faviconListenCall[1].handler)({ event: 'guest:favicon', id: 7, payload: { id: 't1', favicon: 'https://example.com/icon.svg' } });
+  assert.deepEqual(favicon, { id: 't1', favicon: 'https://example.com/icon.svg' });
+  offFavicon();
+  let updateProgress = null;
+  const offUpdateProgress = window.vespera.on('vespera://update-progress', (p) => { updateProgress = p; });
+  const updateListenCall = calls.find(([c, args]) => c === 'plugin:event|listen' && args.event === 'vespera://update-progress');
+  assert.ok(updateListenCall, 'updater download progress event is allowed through the bridge');
+  callbacks.get(updateListenCall[1].handler)({ event: 'vespera://update-progress', id: 8, payload: { downloaded: 512, total: 1024 } });
+  assert.deepEqual(updateProgress, { downloaded: 512, total: 1024 });
+  offUpdateProgress();
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(calls.some(([c]) => c === 'plugin:event|unlisten'), 'unlisten invoked');
+});
+
+test('native site favicon reporting reads the page icon and validates its URL', () => {
+  const guest = read('src-tauri/src/guest.rs');
+  assert.match(guest, /const FAVICON_SCRIPT/);
+  assert.match(guest, /vespera-favicon:\/\/icon\//);
+  assert.match(guest, /app_nav\.emit\("guest:favicon"/);
+  assert.match(guest, /valid_favicon_url/);
 });
 
 test('window_open_url registered in Rust + capability covers new windows', () => {

@@ -53,6 +53,30 @@ const CONTEXT_SCRIPT: &str = r#"
 })();
 "#;
 
+const FAVICON_SCRIPT: &str = r#"
+(() => { if (window.__vesperaFaviconHook) return; window.__vesperaFaviconHook = true;
+  let last = '';
+  const report = () => { try {
+    const links = [...document.querySelectorAll('link[rel~="icon"],link[rel="shortcut icon"],link[rel="apple-touch-icon"]')];
+    const link = links.find((item) => /icon/i.test(item.rel)) || links[0];
+    if (!link?.href) return;
+    const href = new URL(link.href, location.href);
+    if (!/^https?:$/.test(href.protocol) || href.origin !== location.origin || href.href === last) return;
+    last = href.href;
+    const data = btoa(unescape(encodeURIComponent(href.href))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const a = document.createElement('a'); a.href = 'vespera-favicon://icon/' + data; a.style.display='none';
+    (document.body || document.documentElement).appendChild(a); a.click(); a.remove();
+  } catch {} };
+  const observe = () => {
+    if (!document.documentElement) return;
+    new MutationObserver(report).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'rel'] });
+    report();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observe, { once: true });
+  else observe();
+})();
+"#;
+
 // HTML5 fullscreen (YouTube etc.): the element only fills the child
 // browser view, so Vespera's tab/toolbar bars stayed visible around the
 // video. Report fullscreenchange to Rust, which puts the host window in
@@ -193,6 +217,14 @@ pub fn set_shields_config(app: &AppHandle, cfg: Value) {
 }
 
 fn label(id: &str) -> String { format!("guest-{}", id.chars().filter(|c| c.is_alphanumeric() || *c=='-' || *c=='_').collect::<String>()) }
+fn valid_favicon_url(value: &str) -> Option<String> {
+    if value.len() > 2048 { return None; }
+    let parsed = url::Url::parse(value).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    Some(parsed.to_string())
+}
 
 pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, url: String, private: bool, bounds: Value, shields_cfg: Value) -> Value {
     let parsed = match url::Url::parse(&url) { Ok(u) if u.scheme()=="http"||u.scheme()=="https"||u.scheme()=="about" => u,
@@ -219,9 +251,23 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
         .initialization_script(SHIELDS_SCRIPT)
         .initialization_script(LOGIN_SCRIPT)
         .initialization_script(CONTEXT_SCRIPT)
+        .initialization_script(FAVICON_SCRIPT)
         .initialization_script(FULLSCREEN_SCRIPT)
         .initialization_script(WEB_STORE_SCRIPT)
         .on_navigation(move |url| {
+            if url.scheme() == "vespera-favicon" {
+                if let Some(encoded) = url.path_segments().and_then(|mut segments| segments.next_back()) {
+                    use base64::Engine as _;
+                    if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded) {
+                        if let Ok(value) = String::from_utf8(bytes) {
+                            if let Some(favicon) = valid_favicon_url(&value) {
+                                let _ = app_nav.emit("guest:favicon", json!({"id": id_nav, "favicon": favicon}));
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
             if url.scheme() == "vespera-extension" {
                 // "Add to Vespera" on a Web Store page: hand the id to the
                 // renderer for its confirm dialog; cancel the navigation
@@ -364,4 +410,10 @@ pub fn clear_data(app:&AppHandle)->Value{ // Best-effort: clear browsing data on
         assert_eq!(store_install_id(&url::Url::parse(&format!("vespera-extension://{id}")).unwrap()), Some(id.to_string()));
         assert_eq!(store_install_id(&url::Url::parse("vespera-extension://not-an-id").unwrap()), None);
         assert_eq!(store_install_id(&url::Url::parse(&format!("https://chromewebstore.google.com/detail/x/{id}")).unwrap()), None); }
+    #[test] fn favicon_urls_must_be_safe_web_urls() {
+        assert_eq!(valid_favicon_url("https://example.com/icon.svg").as_deref(), Some("https://example.com/icon.svg"));
+        assert!(valid_favicon_url("javascript:alert(1)").is_none());
+        assert!(valid_favicon_url("https://user:pass@example.com/icon.png").is_none());
+        assert!(valid_favicon_url(&format!("https://example.com/{}", "x".repeat(2048))).is_none());
+    }
 }

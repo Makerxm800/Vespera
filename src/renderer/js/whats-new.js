@@ -5,8 +5,9 @@ import { isPrivateSession } from './private-window.js';
 
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
-export const APP_VERSION = '1.3.5';
+export const APP_VERSION = '1.3.6';
 export const SLIDES = [
+  { icon: 'palette', title: 'Aurora and custom colors', body: 'Switch to the new navy-and-teal Aurora theme, or build a custom accent with hue and saturation/brightness controls. Save, reuse, delete, or reset accents in Settings.' },
   { icon: 'sparkle', title: 'Lighter, on Tauri', body: 'Vespera 1.1.0 runs on Tauri with native browser views — no bundled Chromium or Electron — keeping the Twilight identity and every feature.' },
   { icon: 'lock', title: 'Passwords, encrypted', body: 'Save sign-ins encrypted on this device, fill them with one click, and manage them in Settings → Passwords. Never in private windows.' },
   { icon: 'puzzle', title: 'Extensions, honestly', body: 'Web Store, package and unpacked installs with popups and options — Vespera supports a subset of Chrome extension APIs, with honest warnings where one is missing.' },

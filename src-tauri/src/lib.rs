@@ -191,6 +191,8 @@ pub fn run() {
             // permissions
             permissions_list,
             permissions_reset,
+            permissions_set,
+            permissions_reset_origin,
             // extensions
             extensions_list,
             extensions_install,
@@ -491,13 +493,67 @@ fn permissions_list(state: tauri::State<AppState>) -> Value {
 }
 
 #[tauri::command]
-fn permissions_reset(state: tauri::State<AppState>) -> Value {
+fn permissions_reset(state: tauri::State<AppState>) -> Result<Value, String> {
     let mut guard = state.prefs.lock().unwrap();
-    if let Some(store) = guard.data.as_object_mut().and_then(|o| o.get_mut("sitePermissions")) {
+    if let Some(store) = guard
+        .data
+        .as_object_mut()
+        .and_then(|o| o.get_mut("sitePermissions"))
+    {
         permissions::reset(store);
     }
-    let _ = guard.persist();
-    json!({ "ok": true })
+    guard
+        .persist()
+        .map_err(|e| format!("Could not save site permissions: {e}"))?;
+    Ok(json!({ "ok": true }))
+}
+
+#[tauri::command]
+fn permissions_set(
+    state: tauri::State<AppState>,
+    origin: String,
+    permission: String,
+    value: String,
+) -> Result<Value, String> {
+    let mut guard = state.prefs.lock().unwrap();
+    let store = guard
+        .data
+        .as_object_mut()
+        .and_then(|o| o.get_mut("sitePermissions"))
+        .ok_or_else(|| "Site permission settings are unavailable.".to_string())?;
+    let updated = match value.as_str() {
+        "allow" => permissions::set_decision(store, &origin, &permission, "allow"),
+        "block" | "deny" => permissions::set_decision(store, &origin, &permission, "deny"),
+        "ask" => permissions::reset_decision(store, &origin, &permission),
+        _ => false,
+    };
+    if !updated {
+        return Err("Invalid site permission, origin, or choice.".to_string());
+    }
+    guard
+        .persist()
+        .map_err(|e| format!("Could not save site permission: {e}"))?;
+    Ok(json!({ "ok": true }))
+}
+
+#[tauri::command]
+fn permissions_reset_origin(
+    state: tauri::State<AppState>,
+    origin: String,
+) -> Result<Value, String> {
+    let mut guard = state.prefs.lock().unwrap();
+    let store = guard
+        .data
+        .as_object_mut()
+        .and_then(|o| o.get_mut("sitePermissions"))
+        .ok_or_else(|| "Site permission settings are unavailable.".to_string())?;
+    if !permissions::reset_origin(store, &origin) {
+        return Err("Invalid site origin.".to_string());
+    }
+    guard
+        .persist()
+        .map_err(|e| format!("Could not save site permissions: {e}"))?;
+    Ok(json!({ "ok": true }))
 }
 
 fn disabled_ids(state: &AppState) -> Vec<String> {

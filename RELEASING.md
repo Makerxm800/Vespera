@@ -9,7 +9,7 @@ The release workflow builds native installers for Windows, macOS, and Linux and 
 3. Run `npm ci`, `npm test`, and `git diff --check`.
 4. Commit and push the release source to the branch you intend to publish.
 
-The project tests and release builds use Node 22. Linux native builds target Ubuntu 24.04; their apt package archives are cached for repeat runs.
+The project tests and release builds use Node 24. Linux native builds target Ubuntu 24.04; their apt package archives are cached for repeat runs.
 
 ## Release from the default branch with a tag
 

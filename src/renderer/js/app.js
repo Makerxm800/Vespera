@@ -44,7 +44,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.3.5';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.6';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -87,44 +87,6 @@ function openSettingsPage(section = '', tab = tabs?.active) {
   const route = `vespera://settings${section ? '#' + encodeURIComponent(section) : ''}`;
   if (tab.url === route || (!section && tab.url.split('#')[0] === 'vespera://settings')) return;
   navigate(route, { tab });
-}
-/** Settings popup over the current page (gear button): close with X, Esc or click-outside. */
-function openSettingsPopup(section = '') {
-  if (document.querySelector('dialog.settings-popup')) return;
-  closePopover();
-  const dialog = document.createElement('dialog');
-  dialog.className = 'settings-popup';
-  dialog.setAttribute('aria-label', 'Settings');
-  dialog.innerHTML = `<div class="settings-popup-head"><span class="settings-popup-title">${icon('gear')} Settings</span><span class="grow"></span><button class="btn btn-ghost btn-sm" data-settings-full>Open full page</button><button class="icon-btn" data-settings-close aria-label="Close settings">${icon('x')}</button></div><div class="settings-popup-body page-scroll"></div>`;
-  document.body.appendChild(dialog);
-  const body = dialog.querySelector('.settings-popup-body');
-  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); platform.syncGuests(); };
-  const ctx = {
-    navigate: (v, o = {}) => { close(); navigate(v, o); },
-    openTab: (v) => { close(); tabs.add(v); },
-    toast, getActiveTab: () => tabs.active, getActiveSite: () => tabs.tabs.find((t) => t.id === tabs.activeId && !t._internal) || null,
-    refreshChrome: (rebuildTabs) => { applyAppearance(); omnibox?.refreshEngine(); if (rebuildTabs) { positionTabUI(); tabs.render(); } },
-    rerenderPage: () => renderSettings(body, ctx),
-    refreshPage: () => renderSettings(body, ctx),
-    reload: () => reload(), reader: () => openReader(),
-    version: () => serviceVersion, diagnostics: () => diagnostics,
-    download: downloadUrl, back: () => goBack(),
-  };
-  try { renderSettings(body, ctx); } catch (err) { diagnostic(err.stack || err.message); }
-  if (section) requestAnimationFrame(() => { const link = body.querySelector(`.settings-nav [data-section="${CSS.escape(section)}"]`); if (link) link.click(); else body.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }); });
-  dialog.querySelector('[data-settings-close]').onclick = close;
-  // Explicit Escape handling: native dialog cancel can be swallowed when
-  // another overlay's keydown handler calls preventDefault first (seen in
-  // headless CI), leaving the popup stuck open.
-  dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
-  dialog.querySelector('[data-settings-full]').onclick = () => { close(); openSettingsPage(section); };
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
-  dialog.addEventListener('cancel', () => { dialog.remove(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); platform.syncGuests(); });
-  if (typeof dialog.showModal === 'function') dialog.showModal();
-  else dialog.setAttribute('open', '');
-  dialog.querySelector('[data-settings-close]')?.focus({ preventScroll: true });
-  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
-  platform.syncGuests();
 }
 /** A sleeping tab keeps its place, title and history but frees the page it was showing. */
 function wakeTab(tab) {
@@ -604,7 +566,7 @@ function handlePageShortcut(tab, action) {
     case 'zoom-out': setZoom(-.1); break;
     case 'zoom-reset': setZoom(0, true); break;
     case 'palette': openPalette({ actions: paletteActions() }); break;
-    case 'settings': openSettingsPopup(); break;
+    case 'settings': openSettingsPage('', tab); break;
     case 'history': navigate('vespera://history'); break;
     case 'downloads': navigate('vespera://downloads'); break;
     case 'home': navigate(state.settings.homepage, { tab }); break;
@@ -1412,7 +1374,7 @@ function openTabSearch(anchor) {
   const rows = tabs.tabs.map((t) => {
     const group = t.groupId ? tabs.getGroup(t.groupId) : null;
     return `<div class="tab-search-row ${t.id === tabs.activeId ? 'active' : ''}">
-      <button class="tab-search-open" data-tab-open="${escapeHtml(t.id)}">${t.favicon ? `<img src="${escapeHtml(t.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : icon(t._internal ? 'sparkle' : 'globe')}<span class="grow ellipsis">${escapeHtml(t.title)}</span>${group ? `<span class="group-dot" data-group-color="${group.color}" title="${escapeHtml(group.title)}"></span>` : ''}${t.sleeping ? icon('moon') : ''}</button>
+      <button class="tab-search-open" data-tab-open="${escapeHtml(t.id)}">${t.favicon ? `<img src="${escapeHtml(t.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : icon(t._internal ? (INTERNAL_PAGES[internalPageKey(t.url)]?.icon || 'sparkle') : 'globe')}<span class="grow ellipsis">${escapeHtml(t.title)}</span>${group ? `<span class="group-dot" data-group-color="${group.color}" title="${escapeHtml(group.title)}"></span>` : ''}${t.sleeping ? icon('moon') : ''}</button>
       <button class="icon-btn" data-tab-close="${escapeHtml(t.id)}" title="Close tab" aria-label="Close ${escapeHtml(t.title)}">${icon('x')}</button>
     </div>`;
   }).join('');
@@ -1625,14 +1587,12 @@ function wireKeyboard() {
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     const field = /^(input|textarea|select)$/i.test(e.target.tagName) || e.target.isContentEditable;
     if (e.key === 'Escape') {
-      const settingsPopup = document.querySelector('dialog.settings-popup');
-      if (settingsPopup) { e.preventDefault(); settingsPopup.querySelector('[data-settings-close]')?.click(); return; }
       closePopover();
       if (paletteOpen()) closePalette();
       closeFind();
       return;
     }
-    else if (mod && !e.shiftKey && !e.altKey && (key === ',' || e.code === 'Comma')) { e.preventDefault(); openSettingsPopup(); }
+    else if (mod && !e.shiftKey && !e.altKey && (key === ',' || e.code === 'Comma')) { e.preventDefault(); openSettingsPage(); }
     else if (mod && e.shiftKey && key === 'v') { e.preventDefault(); pasteAndGo(); }
     else if (mod && e.shiftKey && key === 't') { e.preventDefault(); tabs.reopenClosed() || toast('No recently closed tabs.', 'info'); }
     else if (mod && e.shiftKey && key === 'n') { e.preventDefault(); createPrivateSession(); }
@@ -1775,7 +1735,7 @@ function boot() {
   $('btn-bookmark').onclick = bookmarkActive;
   $('btn-palette').onclick = () => openPalette({ actions: paletteActions() });
   $('btn-menu').onclick = (e) => openMenu(e.currentTarget);
-  $('btn-settings').onclick = () => openSettingsPopup();
+  $('btn-settings').onclick = () => openSettingsPage();
   $('btn-shields').onclick = (e) => toggleShields(e.currentTarget, tabs.active, { onNavigate: navigate, onReload: () => reload() });
   $('site-info').onclick = (e) => showSiteInfoMenu(e.currentTarget, tabs.active);
   $('btn-downloads').onclick = (e) => showRecentDownloadsMenu(e.currentTarget);
@@ -1917,7 +1877,7 @@ function boot() {
       if (!shieldFlushTimer) shieldFlushTimer = setTimeout(flushShieldQueue, 200);
     });
     window.vespera.on('browser:shortcut', (action) => {
-      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), settings: () => openSettingsPopup(), fullscreen: () => window.vespera.window.toggleFullscreen() };
+      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), settings: () => openSettingsPage(), fullscreen: () => window.vespera.window.toggleFullscreen() };
       if (actions[action]) actions[action]();
       else if (!tabShortcut(action) && INTERNAL_PAGES['vespera://' + action]) navigate('vespera://' + action);
     });

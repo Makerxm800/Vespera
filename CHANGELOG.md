@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.6 — 2026-12-27
+
+- Added: Aurora navy-and-teal browser theme and an in-page custom accent picker with hue, saturation/brightness, and hex controls; saved swatches can be selected, deleted, or reset to Default.
+- Improved: Settings opens as a full page, site permission choices can be changed/reset, and browser chrome and Settings spacing are more compact.
+- Improved: native website tabs show safe page favicons, Vespera pages use their own icons, and hover previews are clearer with an honest fallback when native snapshots are unavailable.
+- Fixed: update checks select the matching Windows installer, show download progress, and install the downloaded build; the first-run tour respects reduced-motion preferences.
+- Improved: overlays and toasts preserve the visible site, preview cards stay in the window, and internal Vespera pages report their local secure status accurately.
+
 ## 1.3.5 — 2026-12-26
 
 - Fixed: lock panel on Vespera pages (new tab, Settings, etc.) now says "Vespera page — Secure · local to this device" with no fingerprint/cookies rows, instead of "Connection is not secure".

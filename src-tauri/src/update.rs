@@ -33,8 +33,11 @@ pub fn current_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-fn pick_asset(release: &Value) -> Option<(String, String)> {
-    let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or("");
+fn pick_asset_for(release: &Value, os: &str, arch: &str) -> Option<(String, String)> {
+    let tag = release
+        .get("tag_name")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let version = tag.trim_start_matches('v');
     let assets = release.get("assets").and_then(Value::as_array)?;
     let find = |candidates: &[String]| -> Option<(String, String)> {
@@ -43,17 +46,23 @@ fn pick_asset(release: &Value) -> Option<(String, String)> {
                 .iter()
                 .find(|a| a.get("name").and_then(Value::as_str) == Some(name.as_str()))
             {
-                let url = asset.get("browser_download_url").and_then(Value::as_str).unwrap_or("");
+                let url = asset
+                    .get("browser_download_url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 return Some((name.clone(), url.to_string()));
             }
         }
         None
     };
-    let exact = if std::env::consts::OS == "windows" {
-        find(&[format!("Vespera-Setup-{version}.exe"), format!("Vespera-Portable-{version}.exe")])
-    } else if std::env::consts::OS == "macos" {
-        let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
-        find(&[format!("Vespera-{version}-mac-{arch}.dmg")])
+    let exact = if os == "windows" {
+        None
+    } else if os == "macos" {
+        let arch = if arch == "aarch64" { "arm64" } else { "x64" };
+        find(&[
+            format!("Vespera-{version}-mac-{arch}.dmg"),
+            format!("Vespera-{version}-mac-universal.dmg"),
+        ])
     } else {
         find(&[
             format!("Vespera-{version}-linux-x86_64.AppImage"),
@@ -65,11 +74,8 @@ fn pick_asset(release: &Value) -> Option<(String, String)> {
     }
     // The Tauri bundler names files like `Vespera_0.2.13_x64-setup.exe`, so also match by
     // file type and CPU architecture. That keeps updates working whatever the file is called.
-    let os = std::env::consts::OS;
-    let arm = std::env::consts::ARCH == "aarch64";
-    let arch_tokens: &[&str] = if arm { &["arm64", "aarch64"] } else { &["x64", "x86_64", "amd64"] };
     let wanted: &[&str] = if os == "windows" {
-        &["-setup.exe", ".msi"]
+        &["-setup.exe"]
     } else if os == "macos" {
         &[".dmg"]
     } else {
@@ -82,7 +88,22 @@ fn pick_asset(release: &Value) -> Option<(String, String)> {
             if !lower.ends_with(suffix) {
                 continue;
             }
-            if !arch_tokens.iter().any(|token| lower.contains(token)) {
+            let matches_arch = if os == "windows" && arch == "x86" {
+                lower.contains("_x86-") || lower.contains("-x86-")
+            } else if os == "windows" {
+                matches!(arch, "x86_64" | "x86" | "amd64")
+                    && (lower.contains("_x64-")
+                        || lower.contains("x86_64")
+                        || lower.contains("amd64"))
+            } else if arch == "aarch64" {
+                lower.contains("arm64") || lower.contains("aarch64") || lower.contains("universal")
+            } else {
+                lower.contains("x64")
+                    || lower.contains("x86_64")
+                    || lower.contains("amd64")
+                    || lower.contains("universal")
+            };
+            if !matches_arch {
                 continue;
             }
             if let Some(url) = asset.get("browser_download_url").and_then(Value::as_str) {
@@ -91,6 +112,10 @@ fn pick_asset(release: &Value) -> Option<(String, String)> {
         }
     }
     None
+}
+
+fn pick_asset(release: &Value) -> Option<(String, String)> {
+    pick_asset_for(release, std::env::consts::OS, std::env::consts::ARCH)
 }
 
 fn cleanup_old_update_dirs() {
@@ -140,11 +165,13 @@ pub async fn check(_app: &AppHandle) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim_start_matches('v');
+    let has_update = compare_versions(latest, &current) > 0;
     json!({
         "ok": true,
         "current": current,
         "latest": latest,
-        "hasUpdate": compare_versions(latest, &current) > 0,
+        "hasUpdate": has_update,
+        "assetAvailable": !has_update || pick_asset(&release).is_some(),
         "url": release.get("html_url").and_then(Value::as_str).unwrap_or("https://github.com/Makerxm800/Vespera/releases"),
         "publishedAt": release.get("published_at").and_then(Value::as_str).unwrap_or(""),
         "notes": release.get("body").and_then(Value::as_str).unwrap_or("").chars().take(4000).collect::<String>(),
@@ -216,7 +243,9 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
     let mut downloaded: u64 = 0;
     let mut file = match std::fs::File::create(&file_path) {
         Ok(f) => std::io::BufWriter::new(f),
-        Err(e) => return json!({ "ok": false, "message": format!("Could not save the update file. ({e})") }),
+        Err(e) => {
+            return json!({ "ok": false, "message": format!("Could not save the update file. ({e})") })
+        }
     };
     loop {
         match download.chunk().await {
@@ -225,7 +254,10 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
                     return json!({ "ok": false, "message": format!("Could not save the update file. ({e})") });
                 }
                 downloaded += chunk.len() as u64;
-                let _ = app.emit("vespera://update-progress", json!({ "downloaded": downloaded, "total": total }));
+                let _ = app.emit(
+                    "vespera://update-progress",
+                    json!({ "downloaded": downloaded, "total": total }),
+                );
             }
             Ok(None) => break,
             Err(e) => return json!({ "ok": false, "message": e.to_string() }),
@@ -239,18 +271,20 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
     #[cfg(target_os = "windows")]
     {
         let path = file_path.to_string_lossy().to_string();
-        match std::process::Command::new(&path).spawn() {
+        return match std::process::Command::new(&path).arg("/S").spawn() {
             Ok(_) => {
-                // Let the installer take over the files, then leave the app.
+                // Let the silent installer take over the files, then leave the app.
                 let app = app.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(2500));
                     app.exit(0);
                 });
-                json!({ "ok": true, "message": "The Vespera installer is launching. Vespera will close so the new build can be installed.", "latest": latest })
+                json!({ "ok": true, "message": "Vespera will close while the new build is installed.", "latest": latest })
             }
-            Err(e) => json!({ "ok": false, "message": format!("Could not launch the Vespera installer. ({e})") }),
-        }
+            Err(e) => {
+                json!({ "ok": false, "message": format!("Could not launch the Vespera installer. ({e})") })
+            }
+        };
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -258,10 +292,13 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
         #[cfg(unix)]
         if asset_name.to_lowercase().ends_with(".appimage") {
             use std::os::unix::fs::PermissionsExt;
-            if let Err(e) = std::fs::set_permissions(&file_path, std::fs::Permissions::from_mode(0o755)) {
+            if let Err(e) =
+                std::fs::set_permissions(&file_path, std::fs::Permissions::from_mode(0o755))
+            {
                 return json!({ "ok": false, "message": format!("Could not make the AppImage executable. ({e})") });
             }
         }
+
         let path = file_path.to_string_lossy().to_string();
         let mut cmd = if std::env::consts::OS == "macos" {
             let mut c = std::process::Command::new("open");
@@ -274,9 +311,52 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
             c.arg(&path);
             c
         };
-        match cmd.spawn() {
-            Ok(_) => json!({ "ok": true, "message": "The Vespera installer is opening. Install it to update Vespera.", "latest": latest }),
-            Err(e) => json!({ "ok": false, "message": format!("Could not open the Vespera installer. ({e})") }),
-        }
+        return match cmd.spawn() {
+            Ok(_) => {
+                json!({ "ok": true, "message": "The Vespera installer is opening. Install it to update Vespera.", "latest": latest })
+            }
+            Err(e) => {
+                json!({ "ok": false, "message": format!("Could not open the Vespera installer. ({e})") })
+            }
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_asset_for;
+    use serde_json::json;
+
+    #[test]
+    fn windows_update_asset_matches_the_running_architecture() {
+        let release = json!({
+            "tag_name": "v1.4.0",
+            "assets": [
+                { "name": "Vespera_1.4.0_x64-setup.exe", "browser_download_url": "https://example.test/x64.exe" },
+                { "name": "Vespera_1.4.0_x86-setup.exe", "browser_download_url": "https://example.test/x86.exe" }
+            ]
+        });
+
+        assert_eq!(
+            pick_asset_for(&release, "windows", "x86").map(|asset| asset.0),
+            Some("Vespera_1.4.0_x86-setup.exe".to_string())
+        );
+        assert_eq!(
+            pick_asset_for(&release, "windows", "x86_64").map(|asset| asset.0),
+            Some("Vespera_1.4.0_x64-setup.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn windows_update_does_not_treat_portable_or_other_architectures_as_installers() {
+        let release = json!({
+            "tag_name": "v1.4.0",
+            "assets": [
+                { "name": "Vespera_1.4.0_x64-setup.exe", "browser_download_url": "https://example.test/x64.exe" },
+                { "name": "Vespera_1.4.0_x86-portable.exe", "browser_download_url": "https://example.test/portable.exe" }
+            ]
+        });
+
+        assert!(pick_asset_for(&release, "windows", "x86").is_none());
     }
 }

@@ -16,8 +16,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 
-test('version is 1.3.5 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
-  assert.equal(pkg.version, '1.3.5');
+test('version is 1.3.6 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
+  assert.equal(pkg.version, '1.3.6');
   const lock = JSON.parse(read('package-lock.json'));
   assert.equal(lock.version, pkg.version, 'package-lock root version');
   assert.equal(lock.packages[''].version, pkg.version, 'package-lock packages[""] version');
@@ -35,7 +35,8 @@ test('version is 1.3.5 and agrees across package, lockfile, Cargo, tauri.conf an
   const top = changelog.match(/^##\s+(\d+\.\d+\.\d+)\b[^\n]*$/m);
   assert.ok(top, 'CHANGELOG has a version heading');
   assert.equal(top[1], pkg.version, 'CHANGELOG top entry is the current version');
-  assert.match(top[0], /2026-12-26/, 'CHANGELOG 1.3.5 entry is dated 2026-12-26');
+  assert.match(top[0], /2026-12-27/, 'CHANGELOG 1.3.6 entry is dated 2026-12-27');
+  assert.equal(read('./src/renderer/js/whats-new.js').match(/APP_VERSION = '([^']+)'/)?.[1], pkg.version);
 });
 
 test('no Electron anywhere in package metadata; dist scripts are Tauri bundles', () => {

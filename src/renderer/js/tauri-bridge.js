@@ -151,7 +151,7 @@
     },
     permissions: {
       list: () => invoke('permissions_list'),
-      reset: () => invoke('permissions_reset'),
+      reset: () => honest('permissions_reset'),
       set: (origin, permission, value) => honest('permissions_set', { origin: String(origin || ''), permission: String(permission || ''), value: String(value || '') }),
       resetOrigin: (origin) => honest('permissions_reset_origin', { origin: String(origin || '') }),
     },
@@ -170,6 +170,7 @@
         'window:maximized', 'menu:action', 'browser:new-tab', 'browser:shortcut',
         'browser:fullscreen', 'browser:zoom-changed', 'browser:new-tab-background',
         'browser:search-selection', 'browser:extensions-changed',
+        'vespera://update-progress',
         // "Add to Vespera" clicked on a Chrome Web Store page (guest.rs
         // intercepts vespera-extension://<id>); payload { id }.
         'extension:store-install',

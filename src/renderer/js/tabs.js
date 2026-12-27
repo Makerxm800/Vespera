@@ -1,7 +1,7 @@
 /** Tab model + accessible horizontal/vertical tab strips. Views are owned by app.js. */
 import { icon } from './icons.js';
 import { escapeHtml } from './toasts.js';
-import { safeTabUrl } from '../../shared/privacy-utils.mjs';
+import { INTERNAL_PAGES, internalPageKey, safeTabUrl } from '../../shared/privacy-utils.mjs';
 import { computeDrop, clampedInsertion, moveTabAfter, moveIntoGroup, moveGroupRelative as reorderGroupRelative, pinnedFirst } from '../../shared/tab-order.mjs';
 
 let nextId = 1;
@@ -709,7 +709,9 @@ export class TabManager {
     // removes itself and the letter shows. Side-by-side in the 15px
     // grid box, they used to clip each other.
     if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
-    return tab.url.startsWith('vespera://') ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
+    return tab.url.startsWith('vespera://')
+      ? icon(INTERNAL_PAGES[internalPageKey(tab.url)]?.icon || 'sparkle')
+      : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
   }
   audioHtml(tab) {
     const mode = this.getSettings()?.tabBehavior?.tabAudioMode || 'click-to-mute';

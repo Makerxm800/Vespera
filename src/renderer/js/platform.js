@@ -3,7 +3,7 @@
  * Each website tab is a native child browser view ("guest") positioned over
  * a placeholder div in the tab's view. The placeholder reports its bounds;
  * the browser view is shown only while its tab is active and no HTML overlay
- * (popover, menu, dialog, palette, settings popup) needs the space — a native
+ * (popover, menu, dialog, or palette) needs the space — a native
  * browser view always composites above the UI layer.
  *
  * Web preview (browser-hosted, `npm run preview`): without the desktop
@@ -69,9 +69,7 @@ function recordForView(view) {
 }
 
 /** HTML that must not be covered by the native guest. */
-const BLOCKING_OVERLAYS = [
-  'dialog[open]', '.palette-overlay', '.settings-popup',
-].join(',');
+const BLOCKING_OVERLAYS = ['dialog[open]', '.palette-overlay'].join(',');
 // Small overlays (context menu, popovers, suggestions, hovercard, password
 // prompt) shrink the guest around them instead of hiding/blanking the page.
 const INSET_OVERLAYS = '.popover, .menu, #suggestions:not(.hidden), .password-prompt, .tab-hovercard';
@@ -262,17 +260,6 @@ function installGuestListeners() {
     if (typeof payload?.canGoBack === 'boolean') record.canGoBack = payload.canGoBack;
     if (typeof payload?.canGoForward === 'boolean') record.canGoForward = payload.canGoForward;
     if (payload?.favicon) record.handlers?.onFavicon?.(payload.favicon);
-    else {
-      // The native guest emits no favicon field, so synthesize the
-      // conventional location; the tab strip falls back to a letter
-      // tile if this 404s.
-      try {
-        const u = new URL(payload?.url || record.url || '');
-        if (u.protocol === 'https:' || u.protocol === 'http:') {
-          record.handlers?.onFavicon?.(`https://${u.hostname}/favicon.ico`);
-        }
-      } catch { /* internal/about URL: no favicon to synthesize */ }
-    }
     if (payload?.title) record.handlers?.onTitle?.(String(payload.title).slice(0, 500));
   };
   window.vespera.on('guest:navigated', (payload) => {
@@ -311,6 +298,15 @@ function installGuestListeners() {
   window.vespera.on('guest:title', (payload) => {
     const record = recordFor(payload);
     if (record && payload?.title) record.handlers?.onTitle?.(String(payload.title).slice(0, 500));
+  });
+  window.vespera.on('guest:favicon', (payload) => {
+    const record = recordFor(payload);
+    if (!record || typeof payload?.favicon !== 'string' || !/^https?:/i.test(payload.favicon)) return;
+    try {
+      const pageOrigin = new URL(record.url).origin;
+      const favicon = new URL(payload.favicon);
+      if (favicon.origin === pageOrigin) record.handlers?.onFavicon?.(favicon.href);
+    } catch { /* ignore malformed or stale favicon metadata */ }
   });
   window.vespera.on('guest:fullscreen', (payload) => {
     const record = recordFor(payload);
@@ -518,6 +514,7 @@ export const platform = {
     // views composite above the UI and cannot be snapshotted from here;
     // those return null and hover shows the site card instead.
     try {
+      if (view?.querySelector?.('.preview-frame')) return null;
       const root = view?.querySelector?.('.content-frame') || view;
       if (!root || root.classList?.contains('guest-placeholder')) return null;
       const rect = root.getBoundingClientRect();
