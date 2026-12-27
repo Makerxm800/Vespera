@@ -295,3 +295,9 @@ html[data-effects="lite"] .tab-hovercard-preview > img {
 }
 .settings-layout .setting-row > div:first-child { min-width: 0; }
 .settings-layout .settings-content { min-width: 0; }
+
+/* Hover preview card: clamped, modern */
+.tab-hovercard { width: 272px; max-width: calc(100vw - 20px); border-radius: 16px; padding: 12px; }
+.tab-hovercard.has-preview { width: 288px; }
+.tab-hovercard-preview { height: 128px; border-radius: 12px; }
+.tab-hovercard-preview > img { object-position: top center; }

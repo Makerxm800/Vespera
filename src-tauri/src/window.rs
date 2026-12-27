@@ -25,6 +25,10 @@ pub fn maximize(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+pub fn start_dragging(window: &WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
 pub fn close(window: &WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }

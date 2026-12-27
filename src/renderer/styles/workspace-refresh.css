@@ -235,7 +235,7 @@
 }
 .newtab-btn:hover, .tab-search-btn:hover { background: var(--surface-2); color: var(--text); }
 .newtab-btn svg, .tab-search-btn svg { width: 17px; height: 17px; }
-.titlebar-spacer { flex: 1 1 24px; -webkit-app-region: drag; min-width: 12px; }
+.titlebar-spacer { flex: 1 1 24px; -webkit-app-region: drag; min-width: 12px; align-self: stretch; height: 100%; }
 .tab-search-popover { width: 340px; max-width: calc(100vw - 24px); }
 .tab-search-input { width: 100%; margin-bottom: 8px; }
 .tab-search-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border-radius: 9px; }
@@ -310,5 +310,5 @@ body.lite-effects *, body.lite-effects *::before, body.lite-effects *::after {
 
 /* Chrome-style tab strip: + sits right after the last tab, spacer after. */
 .titlebar .tabstrip { flex: 0 1 auto; }
-.titlebar .titlebar-spacer { flex: 1 1 auto; min-width: 24px; }
+.titlebar .titlebar-spacer { flex: 1 1 auto; min-width: 24px; align-self: stretch; height: 100%; }
 .titlebar .newtab-btn, .titlebar .tab-search-btn { flex: none; align-self: center; }

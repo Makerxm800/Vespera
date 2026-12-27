@@ -34,8 +34,8 @@ test('guest visibility flips only on confirmed success, failures retry', () => {
   assert.match(platform, /await guestCall\(\(\) => guest\.show\(record\.id\)\);\s*\n\s*record\.visible = true;/);
   assert.match(platform, /syncRetryTimer = setTimeout/);
   assert.match(platform, /record\.desiredKey !== goalKey\) syncGuest\(record\)/);
-  // Shields popover is a blocking overlay for the native guest.
-  assert.match(platform, /BLOCKING_OVERLAYS = \[\s*\n\s*'\.popover'/);
+  // Shields popover insets the guest (page stays visible), modals block.
+  assert.match(platform, /INSET_OVERLAYS = '[^']*\.popover/);
 });
 
 test('closeShields uses popover bookkeeping, not element removal', () => {
@@ -135,7 +135,7 @@ test('drag region cannot swallow window controls', () => {
     assert.match(indexHtml, new RegExp(`class="[^"]*no-drag[^"]*" id="${id}"`), `${id} is no-drag`);
   }
   assert.match(chromeCss, /\.titlebar \{[^}]*-webkit-app-region: no-drag;/s);
-  assert.match(chromeCss, /\.titlebar \.titlebar-spacer \{ -webkit-app-region: drag; \}/);
+  assert.match(chromeCss, /\.titlebar \.titlebar-spacer \{ -webkit-app-region: drag; align-self: stretch; height: 100%; \}/);
   assert.match(chromeCss, /\.window-controls button \{ -webkit-app-region: no-drag; \}|\.window-controls, \.window-controls button \{ -webkit-app-region: no-drag; \}/);
   assert.doesNotMatch(chromeCss, /\.tabstrip \{ -webkit-app-region: drag;/);
 });

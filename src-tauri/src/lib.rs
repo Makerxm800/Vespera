@@ -161,6 +161,7 @@ pub fn run() {
             // window
             window_minimize,
             window_maximize,
+            window_start_dragging,
             window_close,
             window_fullscreen_toggle,
             window_incognito,
@@ -243,6 +244,11 @@ fn window_minimize(calling_window: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn window_maximize(calling_window: tauri::WebviewWindow) -> Result<(), String> {
     window::maximize(&calling_window)
+}
+
+#[tauri::command]
+fn window_start_dragging(calling_window: tauri::WebviewWindow) -> Result<(), String> {
+    window::start_dragging(&calling_window)
 }
 
 #[tauri::command]

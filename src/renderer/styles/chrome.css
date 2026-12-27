@@ -27,7 +27,7 @@
   background: var(--titlebar-tint, var(--bg-2)), var(--bg-2);
   border-bottom: 1px solid var(--border);
 }
-.titlebar .titlebar-spacer { -webkit-app-region: drag; }
+.titlebar .titlebar-spacer { -webkit-app-region: drag; align-self: stretch; height: 100%; }
 .titlebar .no-drag,
 .titlebar .window-controls,
 .titlebar .window-controls button,
@@ -1376,3 +1376,20 @@ html[data-effects="lite"] .menu-toggle-row .menu-switch i { transition: none; }
 .zoom-pill:hover { background:var(--accent-soft); }
 .toast-action { margin-left: auto; background: none; border: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 2px 4px; }
 .toast-action:hover { text-decoration: underline; }
+
+/* Modern Vespera pill toasts (theme-aware via tokens) */
+.toasts { right: 16px; bottom: 16px; align-items: flex-end; gap: 8px; }
+.toast { position: relative; gap: 9px; padding: 8px 14px 10px 9px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--text); max-width: min(360px, calc(100vw - 32px)); min-width: 0; overflow: hidden; backdrop-filter: blur(14px); animation: toast-in .32s var(--ease); font-size: 12.5px; font-weight: 550; }
+.toast-icon { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--accent-soft); }
+.toast-icon svg { width: 14px; height: 14px; color: var(--accent); }
+.toast.toast-error .toast-icon { background: rgba(255,107,107,.16); }
+.toast.toast-ok .toast-icon { background: rgba(74,222,128,.16); }
+.toast-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-progress { position: absolute; left: 14px; right: 14px; bottom: 4px; height: 2px; border-radius: 99px; background: var(--accent); transform-origin: left; animation: toast-progress var(--toast-ms, 3200ms) linear forwards; opacity: .75; }
+.toast.toast-error .toast-progress { background: #ff8080; }
+.toast.toast-ok .toast-progress { background: #4ade80; }
+@keyframes toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes toast-in { from { opacity: 0; transform: translateX(18px) scale(.97); } }
+.toast.out { opacity: 0; transform: translateX(14px) scale(.98); transition: opacity .24s var(--ease), transform .24s var(--ease); }
+.toast-action { background: var(--accent-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } .toast-progress { animation: none; opacity: 0; } }

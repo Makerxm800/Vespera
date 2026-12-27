@@ -8,7 +8,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const ID = 'cjpalhdlnbpafiamejdnhcphjbkeiagm';
 
-// v1.3.4 extensions slice. Root causes: guest.rs had no Web Store script
+// v1.3.5 extensions slice. Root causes: guest.rs had no Web Store script
 // (button stayed "Add to Chrome" and Google refused), store install ran
 // immediately with no confirm/progress/timeout, site access was a chip,
 // and Details was a popover instead of an in-page panel.

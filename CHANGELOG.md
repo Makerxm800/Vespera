@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.5 — 2026-12-26
+
+- Fixed: lock panel on Vespera pages (new tab, Settings, etc.) now says "Vespera page — Secure · local to this device" with no fingerprint/cookies rows, instead of "Connection is not secure".
+
+- Tab hover preview card clamped within window (repositions after preview loads), modern wider card.
+- Toasts remade: compact theme-aware pill, icon chip, timeout progress bar, smooth slide/fade, pill action button.
+- Context menu/popovers/suggestions no longer blank the page: guest shrinks around small overlays, restores on close; only large modals hide it.
+- Tab hover preview no longer blanks the page or says not available: guest shrinks below card, native tabs show favicon+title site card.
+- Updated windows-sys 0.59 to 0.61.
+- Titlebar drag-to-move fixed: drag spacer was zero-height; empty titlebar/tab-strip now drags window, double-click maximizes, tabs/buttons unaffected.
+
 ## 1.3.4 — 2026-12-26
 
 - Fixed: Settings popup no longer clipped at the top — fixed centered bounds with viewport max-height, guest hides/restores correctly around it.
