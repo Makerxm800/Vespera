@@ -70,9 +70,11 @@ function recordForView(view) {
 
 /** HTML that must not be covered by the native guest. */
 const BLOCKING_OVERLAYS = [
-  '.popover', '.menu', 'dialog[open]', '.palette-overlay', '.tab-hovercard',
-  '#suggestions:not(.hidden)', '.settings-popup', '.password-prompt',
+  'dialog[open]', '.palette-overlay', '.settings-popup',
 ].join(',');
+// Small overlays (context menu, popovers, suggestions, hovercard, password
+// prompt) shrink the guest around them instead of hiding/blanking the page.
+const INSET_OVERLAYS = '.popover, .menu, #suggestions:not(.hidden), .password-prompt, .tab-hovercard';
 function overlayState() {
   // Cache per animation frame: syncGuest runs per guest and each call did
   // querySelectorAll + getBoundingClientRect (layout thrash on resize).
@@ -97,7 +99,11 @@ function computeOverlayState() {
   // last toast is removed the MutationObserver re-syncs and the guest
   // returns to full placeholder bounds.
   insetBottom = Math.min(insetBottom, Math.floor(innerHeight / 3));
-  return { blocking, insetBottom };
+  const overlayRects = [...document.querySelectorAll(INSET_OVERLAYS)]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+  return { blocking, insetBottom, overlayRects };
 }
 
 function placeholderBounds(record) {
@@ -109,10 +115,25 @@ function placeholderBounds(record) {
   const frame = record.view?.querySelector('.guest-placeholder');
   const rect = frame?.getBoundingClientRect();
   if (rect && rect.width > 0 && rect.height > 0) {
-    const { insetBottom } = overlayState();
+    const { insetBottom, overlayRects } = overlayState();
+    // Shrink guest by the cheapest side per small overlay so the page stays
+    // visible behind menus/popovers; restored automatically on close via
+    // MutationObserver re-sync (overlay gone -> full bounds).
+    let { left, top, right, bottom } = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom - insetBottom };
+    for (const o of overlayRects || []) {
+      if (o.right <= left || o.left >= right || o.bottom <= top || o.top >= bottom) continue;
+      const options = [
+        { cost: (o.bottom + 8 - top) * (right - left), apply: () => { top = o.bottom + 8; } },
+        { cost: (bottom - o.top + 8) * (right - left), apply: () => { bottom = o.top - 8; } },
+        { cost: (o.right + 8 - left) * (bottom - top), apply: () => { left = o.right + 8; } },
+        { cost: (right - o.left + 8) * (bottom - top), apply: () => { right = o.left - 8; } },
+      ].filter((x) => x.cost > 0).sort((a, b) => a.cost - b.cost);
+      // Never shrink below half the page for a small overlay.
+      if (options[0] && options[0].cost < rect.width * rect.height / 2) options[0].apply();
+    }
     return {
-      x: Math.round(rect.left), y: Math.round(rect.top),
-      width: Math.round(rect.width), height: Math.max(0, Math.round(rect.height) - insetBottom),
+      x: Math.round(left), y: Math.round(top),
+      width: Math.max(0, Math.round(right - left)), height: Math.max(0, Math.round(bottom - top)),
     };
   }
   return null;

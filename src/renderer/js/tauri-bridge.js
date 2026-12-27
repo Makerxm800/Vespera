@@ -74,6 +74,7 @@
       isPrivate,
       minimize: () => invoke('window_minimize'),
       maximize: () => invoke('window_maximize'),
+      startDragging: () => invoke('window_start_dragging'),
       close: () => invoke('window_close'),
       incognito: () => invoke('window_incognito'),
       toggleFullscreen: () => invoke('window_fullscreen_toggle'),

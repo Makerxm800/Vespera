@@ -42,8 +42,8 @@ export function initTabHover(tabs, getSettings) {
     if (!row.isConnected) return close();
     const anchor = row.getBoundingClientRect();
     const bounds = card.getBoundingClientRect();
-    const width = bounds.width || 276, height = bounds.height || 100, gap = 9, edge = 10;
     const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
+    const width = Math.min(bounds.width || 248, Math.max(160, viewportWidth - 20)), height = bounds.height || 100, gap = 9, edge = 10;
     const vertical = row.classList.contains('vtab');
     let left = vertical ? anchor.right + gap : anchor.left;
     let top = vertical ? anchor.top + (anchor.height - height) / 2 : anchor.bottom + gap;
@@ -109,7 +109,7 @@ export function initTabHover(tabs, getSettings) {
       target.innerHTML = `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
       return;
     }
-    if (!tab._internal && platform.isDesktop && !tab.view?.querySelector?.('.preview-frame')) { /* native view: site card stays */ }
+    if (!tab._internal && platform.isDesktop && !tab.view?.querySelector?.('.preview-frame')) return; // native view cannot be DOM-captured: favicon+title site card stays
     // Capture on demand when no automatic snapshot exists yet; if the page
     // wasn't ready, retry once shortly after so hover previews still appear.
     try {
@@ -117,7 +117,7 @@ export function initTabHover(tabs, getSettings) {
       if (!current || current.token !== token) return;
       if (image) {
         previewCache.set(tab.id, image);
-        target.innerHTML = `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
+        target.innerHTML = `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`; requestAnimationFrame(reposition);
       } else if (!tab._previewRetried) {
         tab._previewRetried = true;
         setTimeout(() => {
@@ -126,7 +126,7 @@ export function initTabHover(tabs, getSettings) {
         }, 600);
       } else {
         tab._previewRetried = false;
-        target.innerHTML = previewPlaceholder('Preview not available for this page.');
+        target.innerHTML = previewPlaceholder(`<span>${escapeHtml(siteLabel(tab.url))}</span>`);
       }
     } catch { /* The page may have navigated mid-capture. */ }
   }
@@ -302,7 +302,7 @@ export function initTabHover(tabs, getSettings) {
         if (current?.tab?.id === tab.id) {
           const target = current.card.querySelector('[data-hover-preview]');
           if (target && getSettings()?.tabBehavior?.tabHoverMode === 'preview') {
-            target.innerHTML = `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
+            target.innerHTML = `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`; requestAnimationFrame(reposition);
             reposition();
           }
         }

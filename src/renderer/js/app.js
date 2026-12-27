@@ -44,7 +44,7 @@ const PAGE_RENDERERS = {
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.3.4';
+let tabs, omnibox, saveTimer, serviceVersion = '1.3.5';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -657,23 +657,30 @@ async function copyText(text) {
 
 function showSiteInfoMenu(anchor, tab = tabs.active) {
   if (!tab) return;
-  let origin = '', secure = false, host = 'Vespera internal page';
+  let origin = '', secure = false, host = 'Vespera internal page', internal = Boolean(tab._internal);
   try {
     const url = new URL(tab.url);
-    origin = url.origin; host = url.hostname; secure = url.protocol === 'https:';
-  } catch { /* Internal page. */ }
-  const connection = secure ? 'Connection is secure' : origin ? 'Connection is not secure' : 'Vespera page';
-  const pop = openPopover(anchor, `
-    <div class="site-info-panel-head">
-      <div class="site-info-mark">${icon(secure ? 'lock' : 'shield')}</div>
-      <div><b>${connection}</b><div class="small muted">${escapeHtml(host)}</div></div>
-    </div>
-    <div class="site-info-panel-body">
+    // vespera:// URLs parse with hostname 'newtab' etc. and origin 'null',
+    // which used to fall through to 'Connection is not secure'.
+    internal = internal || url.protocol === 'vespera:';
+    origin = url.origin === 'null' ? '' : url.origin; host = url.hostname; secure = url.protocol === 'https:';
+  } catch { internal = true; }
+  const connection = internal ? 'Vespera page' : secure ? 'Connection is secure' : origin ? 'Connection is not secure' : 'Vespera page';
+  const subtitle = internal ? 'Secure · local to this device' : host;
+  const body = internal ? `
+      <div class="site-info-note">This page is part of Vespera and runs locally on this device. It is not a website, so there is no connection, fingerprinting, or site cookies to report.</div>
+      <button class="btn btn-sm btn-ghost" data-site-action="privacy">${icon('gear')} Privacy settings</button>` : `
       <div class="site-info-row"><span>${icon('shield')} Fingerprint spoofing</span><b>Not active</b></div>
       <div class="site-info-row"><span>${icon('lock')} Cookies &amp; site data</span><b>${origin ? 'Stored per site' : 'Not applicable'}</b></div>
       <div class="site-info-note">Vespera blocks known requests that match its lists, but does not currently spoof or randomize browser fingerprint signals. Site data stays in this browser profile; this panel never exposes saved passwords or authentication tokens.</div>
       <button class="btn btn-sm" data-site-action="shields">${icon('shield')} Vespera Shields</button>
-      <button class="btn btn-sm btn-ghost" data-site-action="privacy">${icon('gear')} Site privacy settings</button>
+      <button class="btn btn-sm btn-ghost" data-site-action="privacy">${icon('gear')} Site privacy settings</button>`;
+  const pop = openPopover(anchor, `
+    <div class="site-info-panel-head">
+      <div class="site-info-mark">${icon(internal || secure ? 'lock' : 'shield')}</div>
+      <div><b>${connection}</b><div class="small muted">${escapeHtml(subtitle)}</div></div>
+    </div>
+    <div class="site-info-panel-body">${body}
     </div>`, { className: 'popover site-info-popover', label: 'Connection and site information' });
   if (!pop) return;
   pop.el.addEventListener('click', (event) => {
@@ -1076,6 +1083,16 @@ function wireWindowControls() {
     wireInstant(max, () => platform.maximize(), () => { maximizedNow = !maximizedNow; paintMaximize(maximizedNow); });
     wireInstant(close, () => platform.close());
     window.vespera.on('window:maximized', (v) => { maximizedNow = Boolean(v); paintMaximize(v); });
+    // Drag window by empty titlebar/tab-strip space; tabs/buttons excluded.
+    // Native data-tauri-drag-region covers the spacer; this JS path covers
+    // empty strip/header area and double-click maximize like Chrome.
+    const titlebar = $('titlebar');
+    const isDragArea = (e) => e.target === titlebar || e.target.classList?.contains('titlebar-spacer') || e.target.id === 'tabstrip';
+    titlebar?.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !isDragArea(e)) return;
+      if (e.detail === 2) { maximizedNow = !maximizedNow; paintMaximize(maximizedNow); platform.maximize(); return; }
+      window.vespera.window.startDragging?.().catch(() => {});
+    });
     return;
   }
   // Web preview: keep all three controls present. Maximize toggles

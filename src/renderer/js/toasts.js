@@ -54,9 +54,14 @@ export function toast(message, kind = 'info', ms = 3200) {
   const el = entry.el;
   el.className = 'toast' + (kind === 'error' ? ' toast-error' : kind === 'ok' ? ' toast-ok' : '');
   el.dataset.toastKey = key;
-  el.innerHTML = icon(kind === 'error' ? 'warning' : kind === 'ok' ? 'check' : 'info') +
-    `<span>${escapeHtml(message)}</span>` +
-    (opts.actionLabel ? `<button type="button" class="toast-action">${escapeHtml(opts.actionLabel)}</button>` : '');
+  el.style?.setProperty('--toast-ms', `${ms}ms`);
+  el.innerHTML = `<span class="toast-icon">${icon(kind === 'error' ? 'warning' : kind === 'ok' ? 'check' : 'info')}</span>` +
+    `<span class="toast-msg">${escapeHtml(message)}</span>` +
+    (opts.actionLabel ? `<button type="button" class="toast-action">${escapeHtml(opts.actionLabel)}</button>` : '') +
+    '<span class="toast-progress" aria-hidden="true"></span>';
+  // Restart progress bar on in-place replace.
+  const bar = el.querySelector('.toast-progress');
+  if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
   const actionBtn = el.querySelector('.toast-action');
   if (actionBtn) {
     actionBtn.onclick = () => {
