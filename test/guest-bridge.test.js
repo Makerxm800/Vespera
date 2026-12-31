@@ -265,6 +265,69 @@ test('guest bridge captures a small, redacted preview only when the host request
   assert.equal(response?.image, 'data:image/jpeg;base64,cmVkYWN0ZWQ=');
 });
 
+test('guest bridge blocks ad/tracker resources injected at runtime and counts them', () => {
+  const html = bridgeScript('https://news.example/article', '', '&vp=31', 'https://vespera.example');
+  const inner = html.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '');
+  const messages = [];
+  class FakeElement {
+    setAttribute(name, value) { this[name] = value; }
+  }
+  const makeClass = (tag) => class extends FakeElement {
+    constructor() { super(); this.tagName = tag; this._src = ''; }
+    get src() { return this._src; }
+    set src(v) { this._src = v; }
+    get href() { return this._src; }
+    set href(v) { this._src = v; }
+  };
+  const HTMLScriptElement = makeClass('SCRIPT');
+  const HTMLImageElement = makeClass('IMG');
+  const HTMLIFrameElement = makeClass('IFRAME');
+  const HTMLLinkElement = makeClass('LINK');
+  const HTMLSourceElement = makeClass('SOURCE');
+  class XMLHttpRequest { open() {} }
+  const document = {
+    title: 'News', documentElement: {},
+    addEventListener() {}, querySelectorAll: () => [],
+  };
+  vm.runInNewContext(inner, {
+    URL,
+    location: new URL('https://vespera.example/proxy?url=x'),
+    document,
+    parent: { postMessage: (m) => messages.push(m) },
+    window: { fetch: () => Promise.resolve({ ok: true }), addEventListener() {}, getSelection: () => '', innerWidth: 1280, innerHeight: 720 },
+    performance: { getEntriesByType: () => [] },
+    XMLHttpRequest,
+    MutationObserver: class { observe() {} },
+    HTMLFormElement: class {},
+    HTMLMediaElement: class {},
+    HTMLScriptElement, HTMLImageElement, HTMLIFrameElement, HTMLLinkElement, HTMLSourceElement,
+    Element: FakeElement,
+    FormData: class {},
+    alert: () => {},
+    setTimeout, clearTimeout, setInterval: () => 0,
+    navigator: {},
+  }, { filename: 'guest-bridge.js' });
+
+  const script = new HTMLScriptElement();
+  script.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';
+  assert.match(script.src, /^data:text\/javascript/, 'injected ad script is stubbed, not loaded');
+
+  const pixel = new HTMLImageElement();
+  pixel.setAttribute('src', 'https://www.google-analytics.com/collect?v=1');
+  assert.match(pixel.src, /^data:image\/gif/, 'injected tracker pixel is stubbed');
+
+  const frame = new HTMLIFrameElement();
+  frame.src = 'https://securepubads.g.doubleclick.net/gampad/ads';
+  assert.equal(frame.src, 'about:blank', 'injected ad frame is stubbed');
+
+  const legit = new HTMLScriptElement();
+  legit.src = 'https://cdn.news.example/app.js';
+  assert.match(legit.src, /\/proxy\?url=https%3A%2F%2Fcdn\.news\.example%2Fapp\.js/, 'legit dynamic script routes through the guarded proxy');
+
+  const kinds = messages.filter((m) => m.type === 'vespera:shield').map((m) => m.kind);
+  assert.ok(kinds.length >= 3, `blocked injections are counted (got ${kinds.join(',')})`);
+});
+
 test('guest bridge returns an empty preview rather than oversized image data', async () => {
   const guest = createGuest('https://site.example/article', {
     html2canvas: async () => ({ toDataURL: () => 'data:image/jpeg;base64,' + 'A'.repeat(900001) }),

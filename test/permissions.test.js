@@ -34,17 +34,3 @@ test('store validation drops junk and reset clears everything', () => {
   assert.deepEqual(perms.summarize(store), [{ origin: 'https://ok.com', permission: 'media', verdict: 'allow' }]);
   perms.reset(store); assert.deepEqual(perms.summarize(store), []);
 });
-
-test('Rust IPC and Settings expose per-site allow, block, ask, and reset actions', () => {
-  const fs = require('node:fs');
-  const lib = fs.readFileSync(require.resolve('../src-tauri/src/lib.rs'), 'utf8');
-  const bridge = fs.readFileSync(require.resolve('../src/renderer/js/tauri-bridge.js'), 'utf8');
-  const settings = fs.readFileSync(require.resolve('../src/renderer/js/pages/settings.js'), 'utf8');
-  assert.match(lib, /permissions_set,\s*permissions_reset_origin,/);
-  assert.match(lib, /"block" \| "deny" => permissions::set_decision/);
-  assert.match(lib, /"ask" => permissions::reset_decision/);
-  assert.match(bridge, /honest\('permissions_set'/);
-  assert.match(bridge, /honest\('permissions_reset_origin'/);
-  assert.match(settings, /entry\.verdict/);
-  assert.match(settings, /'allow', 'block', 'ask'/);
-});

@@ -5,7 +5,9 @@ import { showWhatsNew, compareVersions } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
-  ['Aurora and custom colors', 'Switch to the navy-and-teal Aurora theme or build a custom accent with the hue and saturation/brightness picker. Save, reuse, and remove custom swatches in Settings.'],
+  ['Extensions actually run', 'Content scripts inject into real tabs, popup/options/background pages open with a working chrome.* bridge (tabs, storage, badge, notifications, scripting), and “Add to Vespera” installs from the Chrome Web Store. Request-blocking APIs Tauri cannot provide are flagged on the card, not faked.'],
+  ['Silent updates', 'Check → download with progress → size-verified against the release → silent install and relaunch on Windows (AppImage self-replace on Linux; macOS opens the disk image, honestly).'],
+  ['Backup restore + Twilight refresh', 'Restore a local backup (settings, bookmarks, history, reading list, saved groups) with validation, in a modernized dark/light Twilight UI.'],
   ['Tauri + native browser views', 'Vespera 1.1.0 drops Electron/Chromium for a Tauri shell and native browser views — real tabs, sign-ins and media, lighter install, same Twilight identity.'],
   ['Password manager', 'Encrypted saved sign-ins with save/update/never prompts, one-click autofill, search, edit, reveal/copy and CSV import in Settings → Passwords.'],
   ['Extensions, subset-honest', 'Install from the Web Store, .zip/.crx or an unpacked folder. Vespera supports a subset of Chrome extension APIs — not full Chrome compatibility — and says so where an API is missing.'],
@@ -17,17 +19,8 @@ function formatDate(value) {
   try { return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); } catch { return ''; }
 }
 
-function formatBytes(value) {
-  const bytes = Math.max(0, Number(value) || 0);
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let size = bytes / 1024, unit = 0;
-  while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
-  return `${size.toFixed(1)} ${units[unit]}`;
-}
-
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '1.3.0';
+  const version = ctx.version?.() || '1.4.0';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">
@@ -42,9 +35,7 @@ export function renderUpdates(container, ctx) {
           <a class="btn btn-ghost" href="${RELEASES}" target="_blank" rel="noopener noreferrer">${icon('external')} Open Releases</a>
         </div>
         <div id="update-detail" class="update-detail"></div>
-        <div id="update-progress" class="update-progress hidden" role="status" aria-live="polite">
-          <progress max="100" value="0"></progress><span>Preparing download…</span>
-        </div>
+        <div id="update-progress" class="backup-progress hidden" role="status" aria-live="polite"><div class="small" id="update-progress-label"></div><progress id="update-progress-bar" max="100" value="0" aria-label="Update download progress"></progress></div>
         ${!desktop ? '<p class="small faint">Updates are installed by the desktop app. Open the releases page to download the latest Vespera for your system.</p>' : ''}
       </section>
       <section class="card account-card">
@@ -60,22 +51,6 @@ export function renderUpdates(container, ctx) {
   const detail = container.querySelector('#update-detail');
   const checkButton = container.querySelector('#update-check');
   const installButton = container.querySelector('#update-install');
-  const progress = container.querySelector('#update-progress');
-  const progressBar = progress.querySelector('progress');
-  const progressLabel = progress.querySelector('span');
-  const unlistenProgress = desktop && typeof window.vespera.on === 'function'
-    ? window.vespera.on('vespera://update-progress', (event) => {
-      const downloaded = Math.max(0, Number(event?.downloaded) || 0);
-      const total = Math.max(0, Number(event?.total) || 0);
-      if (total) {
-        progressBar.value = Math.min(100, Math.floor(downloaded / total * 100));
-        progressLabel.textContent = `Downloading ${formatBytes(downloaded)} of ${formatBytes(total)}`;
-      } else {
-        progressBar.removeAttribute('value');
-        progressLabel.textContent = `Downloaded ${formatBytes(downloaded)}`;
-      }
-    })
-    : null;
   let release = null;
   const setStatus = (text, cls = 'chip') => { status.textContent = text; status.className = `chip ${cls}`; };
 
@@ -92,12 +67,6 @@ export function renderUpdates(container, ctx) {
       }
       release = result;
       if (result.hasUpdate) {
-        if (result.assetAvailable === false) {
-          setStatus('Installer unavailable', 'chip');
-          detail.innerHTML = `<p class="small muted">Vespera ${escapeHtml(result.latest)} is available, but no installer for this system was included in the release.</p>`;
-          installButton.classList.add('hidden');
-          return;
-        }
         setStatus(`Update available · v${escapeHtml(result.latest)}`, 'chip-accent');
         detail.innerHTML = `<p class="small muted">Vespera ${escapeHtml(result.latest)} is available${result.publishedAt ? ` (released ${escapeHtml(formatDate(result.publishedAt))})` : ''}. You’re on ${escapeHtml(result.current)}. Downloading installs the new build over your current one.</p>${result.notes ? `<details class="update-notes"><summary>Read the release notes</summary><p class="small muted">${escapeHtml(result.notes.slice(0, 1200))}${result.notes.length > 1200 ? '…' : ''}</p></details>` : ''}`;
         installButton.classList.remove('hidden');
@@ -121,29 +90,40 @@ export function renderUpdates(container, ctx) {
 
   container.querySelector('#update-whatsnew').onclick = () => showWhatsNew({ version });
   checkButton.onclick = runCheck;
+  const progressBox = container.querySelector('#update-progress');
+  const progressLabel = container.querySelector('#update-progress-label');
+  const progressBar = container.querySelector('#update-progress-bar');
+  const offProgress = window.vespera?.on?.('update:progress', (p) => {
+    if (!progressBox) return;
+    progressBox.classList.remove('hidden');
+    const total = Number(p?.total) || 0;
+    const done = Number(p?.downloaded) || 0;
+    const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    progressBar.value = pct;
+    progressLabel.textContent = p?.phase === 'installing'
+      ? 'Download verified — installing…'
+      : `Downloading ${p?.asset || 'update'}… ${pct}%${total ? ` (${(done / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB)` : ''}`;
+    if (p?.phase === 'installing') setStatus('Installing…', 'chip-accent');
+  });
   installButton.onclick = async () => {
     if (!release?.hasUpdate) return;
     installButton.disabled = true;
     setStatus('Downloading…', 'chip-accent');
-    progress.classList.remove('hidden');
-    progressBar.value = 0;
-    progressLabel.textContent = 'Preparing download…';
+    progressBox?.classList.remove('hidden');
+    if (progressLabel) progressLabel.textContent = 'Downloading update…';
     try {
       const result = await window.vespera.app.installUpdate(release);
       if (result?.ok) {
         setStatus('Installing…', 'chip-ok');
-        progress.classList.add('hidden');
         detail.innerHTML = `<p class="small muted">${escapeHtml(result.message)}</p>`;
         ctx.toast(`Vespera ${escapeHtml(result.latest || release.latest)} is installing.`, 'ok', 6000);
       } else {
         setStatus('Update failed', 'chip');
-        progress.classList.add('hidden');
         detail.innerHTML = `<p class="small muted">${escapeHtml(result?.message || 'The update could not be installed.')} You can download the build from GitHub Releases.</p>`;
         ctx.toast(result?.message || 'The update could not be installed.', 'error', 6500);
       }
     } catch (err) {
       setStatus('Update failed', 'chip');
-      progress.classList.add('hidden');
       detail.innerHTML = `<p class="small muted">${escapeHtml(err.message || 'The update could not be installed.')}</p>`;
       ctx.toast(err.message || 'The update could not be installed.', 'error', 6500);
     } finally {
@@ -152,5 +132,4 @@ export function renderUpdates(container, ctx) {
   };
 
   if (desktop) runCheck();
-  return () => unlistenProgress?.();
 }

@@ -69,6 +69,7 @@ export const icons = {
   key: S('<circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8L20 3"/><path d="M16.5 6.5l3 3M13.8 9.2l2.2 2.2"/>'),
   print: S('<path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13.5h10v7H7z"/><circle cx="17.2" cy="11" r=".6" fill="currentColor" stroke="none"/>'),
   list: S('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/>'),
+  upload: S('<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/>'),
   update: S('<path d="M20 12a8 8 0 11-2.34-5.66"/><path d="M20 4v5h-5"/><path d="M8 17l-3-3 3-3"/><path d="M5 14h7"/>'),
 };
 

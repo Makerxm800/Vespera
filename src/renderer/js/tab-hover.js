@@ -5,7 +5,6 @@
 import { escapeHtml } from './toasts.js';
 import { icon } from './icons.js';
 import { platform } from './platform.js';
-import { INTERNAL_PAGES, internalPageKey } from '../../shared/privacy-utils.mjs';
 
 function siteLabel(url) {
   try {
@@ -80,27 +79,19 @@ export function initTabHover(tabs, getSettings) {
     // Same overlay stack as the tab strip: icon over letter, load
     // removes the letter, error removes the icon and shows the letter.
     if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
-    return tab._internal
-      ? icon(INTERNAL_PAGES[internalPageKey(tab.url)]?.icon || 'sparkle')
-      : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
+    return tab._internal ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
   }
 
-  function sitePreviewPlaceholder(tab, message) {
-    return `<div class="tab-hovercard-site-placeholder">
-      <div class="tab-hovercard-site-identity"><div class="tab-hovercard-site-icon">${faviconHtml(tab)}</div><div><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(siteLabel(tab.url))}</span></div></div>
-      <p>${escapeHtml(message)}</p>
-    </div>`;
+  function previewPlaceholder(text) {
+    return `<div class="tab-hovercard-placeholder">${icon('image')}<span>${text}</span></div>`;
   }
 
   function fillCard(card, tab, mode, showMemory) {
     const cached = mode === 'preview' ? previewCache.get(tab.id) : null;
-    const previewMessage = !tab._internal && platform.isDesktop && !tab.view?.querySelector?.('.preview-frame')
-      ? 'Live snapshots are not available for native website tabs.'
-      : 'Preparing a page preview…';
     const preview = mode === 'preview'
       ? `<div class="tab-hovercard-preview" data-hover-preview>${cached
         ? `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`
-        : sitePreviewPlaceholder(tab, previewMessage)}</div>`
+        : previewPlaceholder(tab._internal ? 'Loading preview…' : `<span class="favicon-letter big">${(()=>{try{return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase()}catch{return 'V'}})()}</span><span>${escapeHtml(siteLabel(tab.url))}</span>`)}</div>`
       : '';
     const stateLabel = tab.muted ? 'Muted' : tab.audible ? 'Playing audio' : tab.sleeping ? 'Sleeping' : '';
     card.innerHTML = `<div class="tab-hovercard-head"><div class="tab-hovercard-favicon">${faviconHtml(tab)}</div><div class="tab-hovercard-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(siteLabel(tab.url))}</span></div></div>
@@ -135,7 +126,7 @@ export function initTabHover(tabs, getSettings) {
         }, 600);
       } else {
         tab._previewRetried = false;
-        target.innerHTML = sitePreviewPlaceholder(tab, 'A page snapshot is not available in this browser view.');
+        target.innerHTML = previewPlaceholder(`<span>${escapeHtml(siteLabel(tab.url))}</span>`);
       }
     } catch { /* The page may have navigated mid-capture. */ }
   }

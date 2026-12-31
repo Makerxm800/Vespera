@@ -191,8 +191,6 @@ pub fn run() {
             // permissions
             permissions_list,
             permissions_reset,
-            permissions_set,
-            permissions_reset_origin,
             // extensions
             extensions_list,
             extensions_install,
@@ -493,67 +491,13 @@ fn permissions_list(state: tauri::State<AppState>) -> Value {
 }
 
 #[tauri::command]
-fn permissions_reset(state: tauri::State<AppState>) -> Result<Value, String> {
+fn permissions_reset(state: tauri::State<AppState>) -> Value {
     let mut guard = state.prefs.lock().unwrap();
-    if let Some(store) = guard
-        .data
-        .as_object_mut()
-        .and_then(|o| o.get_mut("sitePermissions"))
-    {
+    if let Some(store) = guard.data.as_object_mut().and_then(|o| o.get_mut("sitePermissions")) {
         permissions::reset(store);
     }
-    guard
-        .persist()
-        .map_err(|e| format!("Could not save site permissions: {e}"))?;
-    Ok(json!({ "ok": true }))
-}
-
-#[tauri::command]
-fn permissions_set(
-    state: tauri::State<AppState>,
-    origin: String,
-    permission: String,
-    value: String,
-) -> Result<Value, String> {
-    let mut guard = state.prefs.lock().unwrap();
-    let store = guard
-        .data
-        .as_object_mut()
-        .and_then(|o| o.get_mut("sitePermissions"))
-        .ok_or_else(|| "Site permission settings are unavailable.".to_string())?;
-    let updated = match value.as_str() {
-        "allow" => permissions::set_decision(store, &origin, &permission, "allow"),
-        "block" | "deny" => permissions::set_decision(store, &origin, &permission, "deny"),
-        "ask" => permissions::reset_decision(store, &origin, &permission),
-        _ => false,
-    };
-    if !updated {
-        return Err("Invalid site permission, origin, or choice.".to_string());
-    }
-    guard
-        .persist()
-        .map_err(|e| format!("Could not save site permission: {e}"))?;
-    Ok(json!({ "ok": true }))
-}
-
-#[tauri::command]
-fn permissions_reset_origin(
-    state: tauri::State<AppState>,
-    origin: String,
-) -> Result<Value, String> {
-    let mut guard = state.prefs.lock().unwrap();
-    let store = guard
-        .data
-        .as_object_mut()
-        .and_then(|o| o.get_mut("sitePermissions"))
-        .ok_or_else(|| "Site permission settings are unavailable.".to_string())?;
-    if !permissions::reset_origin(store, &origin) {
-        return Err("Invalid site origin.".to_string());
-    }
-    guard
-        .persist()
-        .map_err(|e| format!("Could not save site permissions: {e}"))?;
-    Ok(json!({ "ok": true }))
+    let _ = guard.persist();
+    json!({ "ok": true })
 }
 
 fn disabled_ids(state: &AppState) -> Vec<String> {
@@ -577,11 +521,30 @@ fn store_disabled_ids(state: &AppState, ids: &[String]) {
 /// Tell the UI about the current extension set.
 fn sync_extensions(app: &AppHandle, state: &AppState) -> Vec<Value> {
     let disabled = disabled_ids(state);
-    let registry = state.extensions.lock().unwrap();
-    let list = registry.list(&disabled);
-    drop(registry);
+    let (list, scripts) = {
+        let registry = state.extensions.lock().unwrap();
+        let origin = state.server_origin.lock().unwrap().clone();
+        let scripts: Vec<String> = registry.injections(&disabled).iter().enumerate()
+            .map(|(i, inj)| extensions::render_injection_js(inj, &origin, i)).collect();
+        (registry.list(&disabled), scripts)
+    };
+    // Newly installed/enabled content scripts start on already-open pages
+    // too (match-gated + double-run-guarded in-page). Disabling/removing
+    // cannot un-run code already in a page; it stops on the next load.
+    for script in &scripts {
+        guest::eval_all(app, script);
+    }
     let _ = app.emit("browser:extensions-changed", &list);
     list
+}
+
+/// Initialization scripts for a new guest: enabled extensions only.
+fn extension_scripts(state: &AppState) -> Vec<String> {
+    let disabled = disabled_ids(state);
+    let registry = state.extensions.lock().unwrap();
+    let origin = state.server_origin.lock().unwrap().clone();
+    registry.injections(&disabled).iter().enumerate()
+        .map(|(i, inj)| extensions::render_injection_js(inj, &origin, i)).collect()
 }
 
 fn install_outcome(app: &AppHandle, state: &AppState, outcome: Result<(String, String, Option<String>), String>) -> Value {
@@ -765,7 +728,8 @@ fn extensions_remove(app: AppHandle, state: tauri::State<AppState>, id: String) 
 fn is_private_window(window:&tauri::Window)->bool{ window.label()=="private" }
 #[tauri::command] async fn guest_create(app:AppHandle,state:tauri::State<'_,AppState>,id:String,url:String,private:bool,bounds:Value)->Result<Value,String>{
     let cfg = filters::shields_config(&state.prefs.lock().unwrap().data);
-    Ok(guest::create(app,state.data_dir.clone(),id,url,private,bounds,cfg).await) }
+    let scripts = if private { Vec::new() } else { extension_scripts(&state) };
+    Ok(guest::create(app,state.data_dir.clone(),id,url,private,bounds,cfg,scripts).await) }
 #[tauri::command] fn guest_navigate(app:AppHandle,id:String,url:String)->Value{ guest::navigate(&app,&id,&url) }
 #[tauri::command] fn guest_bounds(app:AppHandle,id:String,bounds:Value)->Value{ guest::bounds(&app,&id,&bounds) }
 #[tauri::command] fn guest_show(app:AppHandle,id:String)->Value{ guest::show(&app,&id) }

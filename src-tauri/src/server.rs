@@ -148,6 +148,49 @@ fn serve_extension_file(extensions: &SharedRegistry, rest: &str) -> Response<std
         .with_status_code(StatusCode(200))
 }
 
+/// Serve an extension page (`/ext-page/<id>/<file>`) for popup/options/
+/// background iframes. HTML gets the chrome.* page shim injected first;
+/// relative assets resolve under the same prefix. `__background.html` is
+/// generated from the manifest. Pages run sandboxed (opaque origin) in the
+/// UI, so they cannot reach the accounts API on this origin.
+fn serve_extension_page(extensions: &SharedRegistry, origin: &str, rest: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    let not_found = || Response::from_string("Not found.").with_status_code(StatusCode(404));
+    let (id, rel) = match rest.split_once('/') {
+        Some(parts) => parts,
+        None => return not_found(),
+    };
+    let rel = percent_decode(rel);
+    if rel.contains("..") {
+        return not_found();
+    }
+    let (ext, file) = match extensions.lock() {
+        Ok(registry) => (registry.get(id).cloned(), registry.resolve_file(id, &rel)),
+        Err(_) => (None, None),
+    };
+    let Some(ext) = ext else { return not_found() };
+    let headers = |resp: Response<std::io::Cursor<Vec<u8>>>, ctype: &str| {
+        resp.with_header(Header::from_bytes(&b"content-type"[..], ctype.as_bytes()).unwrap())
+            .with_header(Header::from_bytes(&b"x-content-type-options"[..], b"nosniff").unwrap())
+            .with_header(Header::from_bytes(&b"cache-control"[..], b"no-cache").unwrap())
+            .with_status_code(StatusCode(200))
+    };
+    if rel == "__background.html" {
+        return match crate::extensions::background_html(&ext, origin) {
+            Some(html) => headers(Response::from_string(html), "text/html; charset=utf-8"),
+            None => not_found(),
+        };
+    }
+    let Some(file) = file else { return not_found() };
+    let Ok(data) = std::fs::read(&file) else { return not_found() };
+    let name = file.to_string_lossy().to_string();
+    let ctype = content_type(&name);
+    if ctype.starts_with("text/html") {
+        let html = crate::extensions::render_extension_page(&ext, origin, &String::from_utf8_lossy(&data));
+        return headers(Response::from_string(html), ctype);
+    }
+    headers(Response::from_data(data), ctype)
+}
+
 fn json_response(status: u16, value: serde_json::Value) -> Response<std::io::Cursor<Vec<u8>>> {
     let body = serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string());
     Response::from_string(body)
@@ -182,6 +225,7 @@ pub fn start(
     eprintln!("  Vespera server running → {origin}");
 
     let engine = Arc::clone(&engine);
+    let origin_thread = origin.clone();
     let rules_snapshot = Arc::new(rules_snapshot);
     let version = Arc::new(version);
     let accounts = Arc::clone(&accounts);
@@ -194,6 +238,7 @@ pub fn start(
             let rules_snapshot = Arc::clone(&rules_snapshot);
             let version = Arc::clone(&version);
             let accounts = Arc::clone(&accounts);
+            let origin_thread = origin_thread.clone();
             let work = move || {
             let mut request = request;
             let response = (|| -> Response<std::io::Cursor<Vec<u8>>> {
@@ -211,6 +256,9 @@ pub fn start(
                 let method = request.method().clone();
                 if method != tiny_http::Method::Get {
                     return Response::from_string("Method not allowed.").with_status_code(StatusCode(405));
+                }
+                if let Some(rest) = path.strip_prefix("/ext-page/") {
+                    return serve_extension_page(&extensions, &origin_thread, rest);
                 }
                 if let Some(rest) = path.strip_prefix("/ext/") {
                     return serve_extension_file(&extensions, rest);

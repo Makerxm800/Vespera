@@ -9,7 +9,7 @@ The release workflow builds native installers for Windows, macOS, and Linux and 
 3. Run `npm ci`, `npm test`, and `git diff --check`.
 4. Commit and push the release source to the branch you intend to publish.
 
-The project tests and release builds use Node 24. Linux native builds target Ubuntu 24.04; their apt package archives are cached for repeat runs.
+The project tests and release builds use Node 22. Linux native builds target Ubuntu 24.04; their apt package archives are cached for repeat runs.
 
 ## Release from the default branch with a tag
 
@@ -25,8 +25,6 @@ The `v*` tag starts `.github/workflows/release.yml`. It runs the unit/service te
 - **Windows x64:** `Vespera_<version>_x64-setup.exe` (NSIS, embedded WebView2 bootstrapper, shown during install; downloads WebView2 only if missing, so first install may need internet) and `Vespera_<version>_x64-portable.exe` (the raw Tauri exe from the same build — no install, but it needs the WebView2 runtime already present). No MSI.
 - **macOS:** `Vespera_<version>_aarch64.dmg` and `Vespera_<version>_x64.dmg`
 - **Ubuntu x86_64:** `Vespera_<version>_amd64.AppImage` and `Vespera_<version>_amd64.deb`
-
-The macOS job runs on the `macos-15` Arm64 hosted runner, builds the Apple silicon DMG natively, and cross-compiles the Intel DMG in the same job.
 
 ## Publish from a working branch without rebuilding
 

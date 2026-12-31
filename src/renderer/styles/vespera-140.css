@@ -1,0 +1,46 @@
+/* Vespera 1.4.0 — Twilight refresh.
+   One coherent modern layer over the existing design system: calmer
+   surfaces, consistent radii/borders in BOTH themes (borders follow the
+   theme tokens, never a fixed grey), clear X buttons (visible, red hover,
+   simple fade — no spin/morph), smooth popovers/toasts, readable inputs
+   including password fields in dark and light. */
+:root{--r-sm:9px;--r-md:13px;--r-lg:17px;--r-xl:22px}
+body{letter-spacing:.01em}
+.titlebar{background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,transparent),color-mix(in srgb,var(--bg-2) 92%,transparent));border-bottom:1px solid var(--border)}
+.toolbar{background:color-mix(in srgb,var(--bg-2) 94%,transparent);border-bottom:1px solid var(--border);backdrop-filter:blur(14px)}
+.tab{border:1px solid transparent;border-bottom:none;border-radius:12px 12px 0 0;transition:background var(--fast),color var(--fast)}
+.tab:hover{background:color-mix(in srgb,var(--surface-2) 75%,transparent)}
+.tab.active{background:var(--surface);border-color:var(--border);box-shadow:0 -6px 18px rgba(0,0,0,.14)}
+.tab .tab-close,.soft-close{border-radius:8px;transition:background var(--fast),color var(--fast),opacity var(--fast)}
+.tab .tab-close:hover,.soft-close:hover{background:#e5484d;color:#fff}
+.window-controls button{transition:background var(--fast),color var(--fast)}
+.window-controls .wc-close:hover{background:#e5484d;color:#fff}
+.omnibox{background:var(--surface);border:1px solid var(--border);border-radius:999px;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 5%,transparent);transition:border-color var(--fast),box-shadow var(--fast)}
+.omnibox:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.icon-btn{border-radius:10px;transition:background var(--fast),color var(--fast)}
+.icon-btn:hover{background:var(--surface-2);color:var(--text)}
+.btn{border-radius:11px;border:1px solid var(--border);transition:background var(--fast),border-color var(--fast),transform var(--fast)}
+.btn:hover{border-color:var(--border-strong)}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:linear-gradient(180deg,var(--accent-2),var(--accent));color:var(--accent-ink);border-color:transparent;font-weight:650}
+.card,.section{background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-soft)}
+.input,.textarea,.select,input[type="password"],input[type="email"],input[type="text"],input[type="search"],input[type="url"],input[type="number"]{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:11px}
+.input:focus,.textarea:focus,.select:focus{border-color:var(--accent);outline:2px solid var(--accent-soft);outline-offset:0}
+/* Solid, not glass: panels sit over website content, and backdrop blur
+   does not apply over the preview frame / native guest — translucent
+   panels left page text showing through the Shields counts. */
+.popover,.menu,.dialog,.palette{background:var(--surface);border:1px solid var(--border-strong);border-radius:16px;box-shadow:var(--shadow)}
+.menu-item{border-radius:9px;transition:background var(--fast)}
+.menu-item:hover{background:var(--surface-2)}
+.toast{border:1px solid var(--border-strong);border-radius:14px;box-shadow:var(--shadow);backdrop-filter:blur(16px)}
+.sidebar,.rail{background:color-mix(in srgb,var(--bg-2) 96%,transparent);border-right:1px solid var(--border)}
+.bookmarks-bar{background:color-mix(in srgb,var(--bg-2) 94%,transparent);border-bottom:1px solid var(--border)}
+.store-banner{background:linear-gradient(90deg,var(--accent-soft),color-mix(in srgb,var(--surface) 90%,transparent));border-bottom:1px solid var(--border-strong)}
+#store-install{font-weight:700;border-radius:999px;padding-inline:18px}
+.switch .track{border:1px solid var(--border-strong);transition:background var(--fast)}
+.chip{border:1px solid var(--border);border-radius:999px}
+.extension-action-frame{width:min(420px,86vw);height:min(560px,70vh);border:0;border-radius:12px;background:#fff}
+.extension-action-frame.is-options{width:min(760px,92vw)}
+[data-theme="light"] .tab.active{box-shadow:0 -4px 14px rgba(30,38,82,.10)}
+[data-theme="light"] .omnibox{background:#fff}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

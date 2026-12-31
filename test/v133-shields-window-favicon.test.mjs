@@ -190,9 +190,7 @@ test('favicon render cache key includes tab.url; stale icon cleared on host chan
   assert.match(app, /if \(hostOf\(next\) !== hostOf\(tab\.url\)\) tab\.favicon = null;/);
 });
 
-test('native site favicon overrides the conventional host fallback', () => {
-  assert.match(tabs, /src=`\$\{u\.origin\}\/favicon\.ico`/);
-  assert.match(platform, /window\.vespera\.on\('guest:favicon'/);
-  assert.match(platform, /record\.handlers\?\.onFavicon\?\.\(payload\.favicon\)/);
-  assert.doesNotMatch(platform, /record\.handlers\?\.onFavicon\?\.\(`https:\/\/\$\{u\.hostname\}\/favicon\.ico`\)/);
+test('platform synthesizes https://host/favicon.ico when guest sends none', () => {
+  assert.match(platform, /onFavicon\?\.\(`https:\/\/\$\{u\.hostname\}\/favicon\.ico`\)/);
+  assert.match(platform, /if \(payload\?\.favicon\) record\.handlers\?\.onFavicon\?\.\(payload\.favicon\);/);
 });

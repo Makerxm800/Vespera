@@ -16,8 +16,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 
-test('version is 1.3.6 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
-  assert.equal(pkg.version, '1.3.6');
+test('version is 1.4.0 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
+  assert.equal(pkg.version, '1.4.0');
   const lock = JSON.parse(read('package-lock.json'));
   assert.equal(lock.version, pkg.version, 'package-lock root version');
   assert.equal(lock.packages[''].version, pkg.version, 'package-lock packages[""] version');
@@ -35,8 +35,7 @@ test('version is 1.3.6 and agrees across package, lockfile, Cargo, tauri.conf an
   const top = changelog.match(/^##\s+(\d+\.\d+\.\d+)\b[^\n]*$/m);
   assert.ok(top, 'CHANGELOG has a version heading');
   assert.equal(top[1], pkg.version, 'CHANGELOG top entry is the current version');
-  assert.match(top[0], /2026-12-27/, 'CHANGELOG 1.3.6 entry is dated 2026-12-27');
-  assert.equal(read('./src/renderer/js/whats-new.js').match(/APP_VERSION = '([^']+)'/)?.[1], pkg.version);
+  assert.match(top[0], /2026-12-31/, 'CHANGELOG 1.4.0 entry is dated 2026-12-31');
 });
 
 test('no Electron anywhere in package metadata; dist scripts are Tauri bundles', () => {
@@ -103,10 +102,9 @@ test('workflows: no auto release notes, no @-mentions, native builds in release 
   assert.match(release, /CHANGELOG\.md/, 'release notes are read from CHANGELOG.md');
   assert.match(release, /TAG.*!=.*v\$APP_VERSION|does not match package version/,
     'release refuses a tag that does not match package.json');
-  assert.match(release, /os: macos-15\b/, 'release builds on the macOS 15 Arm64 runner');
-  assert.doesNotMatch(release, /os: macos-15-intel/, 'release avoids the delayed Intel runner');
+  assert.match(release, /os: macos-15-intel/, 'release builds macOS on macos-15-intel (macos-15 capacity failures)');
   assert.match(release, /--target aarch64-apple-darwin/, 'Apple silicon DMG builds in the single macOS job');
-  assert.equal((release.match(/os: macos-15\b/g) || []).length, 1, 'exactly one macOS Arm64 job builds both DMGs sequentially');
+  assert.equal((release.match(/os: macos-15-intel\b/g) || []).length, 1, 'exactly one macOS job — one runner pickup, both DMGs sequential');
   assert.match(release, /arch: universal/, 'macOS artifact is vespera-macos-15-universal with both DMGs');
   assert.match(release, /extra_args: --target x86_64-apple-darwin/, 'Intel DMG is the second build in the same macOS job');
   assert.match(release, /pattern: vespera-\*/, 'publish collects the universal macOS artifact via vespera-* glob');

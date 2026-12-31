@@ -1,6 +1,6 @@
 /** Settings — every control writes a real preference and updates the browser immediately. */
 import { icon } from '../icons.js';
-import { state, applyAccentOnly, DEFAULT_SETTINGS } from '../state.js';
+import { state, applyAccentOnly } from '../state.js';
 import { SEARCH_ENGINES, safeTabUrl } from '../../../shared/privacy-utils.mjs';
 import { escapeHtml } from '../toasts.js';
 import { WALLPAPERS, saveWallpaper, removeCustomWallpaper, listCustomWallpapers, retuneWallpaper, clampAdjust } from '../wallpaper.js';
@@ -10,6 +10,7 @@ import { platform } from '../platform.js';
 import { isPrivateSession } from '../private-window.js';
 import { showTour } from '../tour.js';
 import { renderPasswordsSection } from '../passwords.js';
+import { parseBackup, mergeByUrl } from '../../../shared/backup.mjs';
 
 const privateSession = isPrivateSession();
 
@@ -36,45 +37,6 @@ function customWallpaperTilesHtml(wallpapers, current, thumbnailUrls) {
       <button class="custom-wallpaper-remove" type="button" data-wallpaper-remove="${escapeHtml(wallpaper.id)}" aria-label="Remove wallpaper ${name}" title="Remove ${name}">${icon('trash')}</button>
     </div>`;
   }).join('');
-}
-function savedAccentColorsHtml(s) {
-  const colors = Array.isArray(s.customAccents) ? s.customAccents : [];
-  if (!colors.length) return '<span class="small faint">No saved custom colors yet</span>';
-  return colors.map((color) => {
-    const selected = s.accent === 'custom' && s.customAccent.toLowerCase() === color;
-    return `<span class="saved-accent"><button type="button" class="accent-dot saved-accent-dot ${selected ? 'selected' : ''}" data-saved-accent="${color}" style="--saved-accent:${color}" aria-label="Use saved accent ${color}" aria-pressed="${selected}" title="${color}"></button><button type="button" class="saved-accent-remove" data-remove-accent="${color}" aria-label="Delete saved accent ${color}" title="Delete ${color}">${icon('x')}</button></span>`;
-  }).join('');
-}
-function normalizeHexColor(value) {
-  const hex = String(value || '').trim().replace(/^#/, '');
-  return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toLowerCase()}` : null;
-}
-function hexToHsv(hex) {
-  const color = normalizeHexColor(hex) || '#f6b93b';
-  const r = parseInt(color.slice(1, 3), 16) / 255;
-  const g = parseInt(color.slice(3, 5), 16) / 255;
-  const b = parseInt(color.slice(5, 7), 16) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const delta = max - min;
-  let h = 0;
-  if (delta) {
-    if (max === r) h = 60 * (((g - b) / delta) % 6);
-    else if (max === g) h = 60 * ((b - r) / delta + 2);
-    else h = 60 * ((r - g) / delta + 4);
-  }
-  return { h: (h + 360) % 360, s: max ? delta / max : 0, v: max };
-}
-function hsvToHex({ h, s, v }) {
-  const chroma = v * s;
-  const x = chroma * (1 - Math.abs((h / 60) % 2 - 1));
-  const m = v - chroma;
-  const [r, g, b] = h < 60 ? [chroma, x, 0]
-    : h < 120 ? [x, chroma, 0]
-      : h < 180 ? [0, chroma, x]
-        : h < 240 ? [0, x, chroma]
-          : h < 300 ? [x, 0, chroma] : [chroma, 0, x];
-  return `#${[r, g, b].map((channel) => Math.round((channel + m) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 let customWallpaperLibrary = [];
 let customWallpaperLibraryLoaded = privateSession;
@@ -105,7 +67,11 @@ function loadCustomWallpaperLibrary(refresh = false) {
   return customWallpaperLibraryPromise;
 }
 
-/** Cleanup before rerendering so container and window listeners do not accumulate. */
+/** Cleanup of the previous render per container. The settings popup
+ *  re-renders into the same body element without calling the previous
+ *  cleanup, so every rerender stacked another set of container/window
+ *  listeners (scroll-spy, wheel, focus) — each scroll then ran the spy
+ *  several times, a direct cause of the overlap/redraw glitching. */
 const containerCleanups = new WeakMap();
 
 export function renderSettings(container, ctx) {
@@ -116,7 +82,7 @@ export function renderSettings(container, ctx) {
   const releasesUrl = 'https://github.com/Makerxm800/Vespera/releases/latest';
   const defaultBrowserRow = window.vespera
     ? `<div class="setting-row default-browser-row"><div><div class="s-label">Set Vespera as default browser</div><div class="s-desc">Register Vespera for HTTP and HTTPS links, then confirm it in your operating system. Windows and some Linux desktops require a separate choice; Vespera will not claim to be the default until the OS confirms it.</div><div class="s-desc default-browser-status" id="default-browser-status" role="status" aria-live="polite">Checking desktop registration…</div></div><div class="s-control default-browser-actions"><button class="btn btn-primary" id="set-default-browser">Set Vespera as default browser</button><button class="btn" id="open-default-browser-settings">Open system settings</button></div></div>`
-    : `<div class="setting-row default-browser-row"><div><div class="s-label">Make Vespera your default browser</div><div class="s-desc">Setting a default browser needs the installed desktop app.</div><div class="s-desc default-browser-status" id="default-browser-status">Download the desktop build for Windows, macOS or Linux, then set it as default from Settings.</div></div><div class="s-control default-browser-actions"><a class="btn btn-primary" id="download-desktop" href="${releasesUrl}">${icon('download')} Download for desktop</a></div></div>`;
+    : `<div class="setting-row default-browser-row"><div><div class="s-label">Make Vespera your default browser</div><div class="s-desc">Setting a default browser needs the installed desktop app.</div><div class="s-desc default-browser-status" id="default-browser-status">Open Vespera on your computer, then set it as default from Settings there.</div></div></div>`;
   const wallpaperThumbnailUrls = [];
   const hasExtensionRuntime = Boolean(window.vespera?.extensions);
   const extensionSummary = hasExtensionRuntime
@@ -141,8 +107,8 @@ export function renderSettings(container, ctx) {
       </nav>
       <div class="settings-content">
     <section class="section" id="appearance"><h2>${icon('palette')} Appearance</h2>
-      <div class="setting-row"><div><div class="s-label">Theme</div><div class="s-desc">Twilight dark, warm light, Aurora, or follow your system.</div></div><div class="s-control">${segment('theme', [['dark', 'Dark'], ['aurora', 'Aurora'], ['light', 'Light'], ['system', 'System']], s.theme)}</div></div>
-      <div class="setting-row accent-setting-row"><div><div class="s-label">Accent color</div><div class="s-desc">Choose a preset or save your own colors for later.</div></div><div class="s-control accent-controls"><div class="accent-picker-row"><div class="accent-dots">${['gold', 'violet', 'teal', 'rose'].map((c) => `<button type="button" class="accent-dot ${c} ${s.accent === c ? 'selected' : ''}" data-accent="${c}" aria-label="${c}" aria-pressed="${s.accent === c}" title="${c}"></button>`).join('')}</div><button type="button" class="custom-color-button" id="custom-accent-open" aria-label="Choose a custom accent color" aria-expanded="false" aria-controls="custom-accent-panel"><span class="custom-color-swatch" id="custom-accent-swatch" aria-hidden="true"></span><span>Custom</span></button><button type="button" class="btn btn-sm" id="reset-accent" title="Use Vespera's default accent color">Default</button></div><div class="accent-picker-panel hidden" id="custom-accent-panel"><div class="accent-picker-header"><b>Custom accent</b><span id="custom-accent-value" aria-live="polite">${escapeHtml(s.customAccent || '#f6b93b')}</span></div><div class="accent-sv" id="custom-accent-sv" role="group" aria-label="Saturation and brightness. Use arrow keys to adjust." tabindex="0"><span class="accent-sv-thumb" id="custom-accent-thumb" aria-hidden="true"></span></div><label class="accent-hue-label" for="custom-accent-hue">Hue</label><input class="accent-hue" type="range" id="custom-accent-hue" min="0" max="359" value="45" aria-label="Accent hue"><div class="accent-picker-footer"><label for="custom-accent-hex">Hex</label><input class="input accent-hex" id="custom-accent-hex" type="text" value="${escapeHtml(s.customAccent || '#f6b93b')}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex color"><button type="button" class="btn btn-sm btn-primary" id="save-custom-accent">Save color</button></div></div><div class="saved-accents" id="saved-accent-colors" role="group" aria-label="Saved custom accent colors">${savedAccentColorsHtml(s)}</div></div></div>
+      <div class="setting-row"><div><div class="s-label">Theme</div><div class="s-desc">Twilight dark, warm light, or follow your system.</div></div><div class="s-control">${segment('theme', [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], s.theme)}</div></div>
+      <div class="setting-row"><div><div class="s-label">Accent color</div><div class="s-desc">A little color throughout your browser.</div></div><div class="s-control accent-controls"><div class="accent-dots">${['gold', 'violet', 'teal', 'rose'].map((c) => `<button class="accent-dot ${c} ${s.accent === c ? 'selected' : ''}" data-accent="${c}" aria-label="${c}" title="${c}"></button>`).join('')}</div><label class="custom-color" title="Choose a custom accent color"><input type="color" id="custom-accent" value="${escapeHtml(s.customAccent || '#f6b93b')}" aria-label="Custom accent color">${icon('plus')}</label></div></div>
       <div class="appearance-card">
         <div class="row wallpaper-home-row"><div><div class="s-label">Your home, your view</div><div class="s-desc">Choose the background for your new tab page. Images stay on this device.</div></div><label class="switch"><input type="checkbox" data-setting="showWallpaper" aria-label="Show wallpaper" ${s.showWallpaper ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></label></div>
         <div class="wallpaper-library-label"><b>Vespera wallpapers</b><span>Ready-to-use backgrounds</span></div>
@@ -255,8 +221,9 @@ export function renderSettings(container, ctx) {
     </section>
     <section class="section" id="account"><h2>${icon('user')} You &amp; sync</h2><div class="setting-row"><div><div class="s-label">${state.user ? escapeHtml(state.user.displayName) : 'Not signed in'}</div><div class="s-desc">Sync settings, bookmarks and history with your Vespera service.</div></div><button class="btn btn-primary" id="btn-account">${state.user ? 'Manage account' : 'Sign in'}</button></div>
       ${toggleRow('showProfileButton', 'Show profile button in toolbar', 'Adds a profile menu to the toolbar for your account, sync and private windows.', s.showProfileButton !== false)}
-      <div class="setting-row"><div><div class="s-label">Download a local backup</div><div class="s-desc">Export settings, bookmarks and browsing history as a JSON file. Passwords, session tokens and sign-in credentials are never included.</div></div><button class="btn" id="download-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('download')} Save backup</button></div><div id="backup-progress" class="backup-progress hidden" role="status" aria-live="polite"><div class="small" id="backup-progress-label"></div><progress id="backup-progress-bar" max="100" value="0" aria-label="Backup progress"></progress></div></section>
-    <section class="section" id="about"><h2>${icon('info')} About & updates</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version <span id="about-version">${escapeHtml(ctx.version() || '1.3.0')}</span> · ${window.vespera ? 'Tauri desktop · system webview' : 'Web preview'} · MIT licensed</div><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><div class="s-control"><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div></div><div id="update-settings-detail"></div><div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button><button class="btn btn-sm" id="replay-tour-2">Product tour</button></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced. Vespera 1.3.0 runs on Tauri with your system webview — no bundled Chromium — and supports a subset of Chrome extension APIs.</p></div>
+      <div class="setting-row"><div><div class="s-label">Download a local backup</div><div class="s-desc">Export settings, bookmarks and browsing history as a JSON file. Passwords, session tokens and sign-in credentials are never included.</div></div><button class="btn" id="download-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('download')} Save backup</button></div>
+      <div class="setting-row"><div><div class="s-label">Restore a local backup</div><div class="s-desc">Merge a Vespera backup file into this browser. Current bookmarks/history win on duplicates; settings from the backup are applied. Passwords are never in a backup.</div></div><button class="btn" id="restore-local-backup" ${state.private ? 'disabled title="Unavailable in private windows"' : ''}>${icon('upload')} Restore backup</button><input type="file" id="restore-backup-file" accept=".json,application/json" hidden></div><div id="backup-progress" class="backup-progress hidden" role="status" aria-live="polite"><div class="small" id="backup-progress-label"></div><progress id="backup-progress-bar" max="100" value="0" aria-label="Backup progress"></progress></div></section>
+    <section class="section" id="about"><h2>${icon('info')} About & updates</h2><div class="card"><div class="row"><div class="about-mark">${icon('sparkle')}</div><div class="grow"><b>Vespera Browser</b><div class="small muted">Version <span id="about-version">${escapeHtml(ctx.version() || '1.4.0')}</span> · ${window.vespera ? 'Tauri desktop · system webview' : 'Web preview'} · MIT licensed</div><div class="small muted" id="update-settings-status">Check the latest release on GitHub.</div></div><div class="s-control"><button class="btn btn-primary" id="settings-check-update" ${!window.vespera ? 'disabled title="Updates are installed by the desktop app"' : ''}>${icon('update')} Check for updates</button></div></div><div id="update-settings-detail"></div><div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" id="settings-updates">Release notes</button><button class="btn btn-sm" id="settings-welcome">Welcome & help</button><button class="btn btn-sm" id="replay-tour-2">Product tour</button></div><p class="small muted" style="margin-top:16px">No analytics. No telemetry. Settings are local-first; wallpaper images are never synced. Vespera 1.4.0 runs on Tauri with your system webview — no bundled Chromium — and supports a subset of Chrome extension APIs.</p></div>
       ${toggleRow('updateCheck', 'Check for updates automatically', 'Look for a newer Vespera release after startup. You choose when to install.', s.updateCheck !== false)}
 </section>
       <div class="empty settings-search-empty hidden" id="settings-search-empty" role="status">${icon('search')}<div><b>No settings match your search.</b><p class="small muted">Try a shorter word, like “theme”, “cookies” or “downloads”.</p><button class="btn" id="settings-search-clear" type="button">Clear search</button></div></div>
@@ -406,188 +373,23 @@ export function renderSettings(container, ctx) {
     const path = input.dataset.settingSelect, previous = readSetting(path);
     if (!state.set(path, input.value)) input.value = String(previous);
   });
-  const accentInput = container.querySelector('#custom-accent-hex');
-  const accentPanel = container.querySelector('#custom-accent-panel');
-  const accentTrigger = container.querySelector('#custom-accent-open');
-  const accentSv = container.querySelector('#custom-accent-sv');
-  const accentHue = container.querySelector('#custom-accent-hue');
-  const accentThumb = container.querySelector('#custom-accent-thumb');
-  const accentSwatch = container.querySelector('#custom-accent-swatch');
-  const accentValue = container.querySelector('#custom-accent-value');
-  const savedAccentHost = container.querySelector('#saved-accent-colors');
-  const persistAccentSettings = () => {
-    if (state.saveSettings()) return true;
-    ctx.toast('Vespera could not save this accent color to device storage.', 'error');
-    return false;
-  };
-  const updateAccentSelection = () => {
-    container.querySelectorAll('[data-accent]').forEach((button) => {
-      const selected = state.settings.accent === button.dataset.accent;
-      button.classList.toggle('selected', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    });
-    savedAccentHost?.querySelectorAll('[data-saved-accent]').forEach((button) => {
-      const selected = state.settings.accent === 'custom'
-        && state.settings.customAccent.toLowerCase() === button.dataset.savedAccent;
-      button.classList.toggle('selected', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    });
-  };
+  container.querySelectorAll('[data-accent]').forEach((btn) => btn.onclick = () => {
+    state.set('accent', btn.dataset.accent);
+    container.querySelectorAll('[data-accent]').forEach((b) => b.classList.toggle('selected', b === btn));
+  });
   let accentFrame = 0;
-  let pickerHsv = hexToHsv(state.settings.customAccent);
-  const updatePickerDisplay = (color = hsvToHex(pickerHsv), syncHsv = false) => {
-    if (syncHsv) pickerHsv = hexToHsv(color);
-    accentInput.value = color;
-    accentValue.textContent = color;
-    accentSwatch.style.backgroundColor = color;
-    accentSv.style.setProperty('--picker-hue', `hsl(${pickerHsv.h} 100% 50%)`);
-    accentHue.style.setProperty('--hue', String(pickerHsv.h));
-    accentThumb.style.left = `${pickerHsv.s * 100}%`;
-    accentThumb.style.top = `${(1 - pickerHsv.v) * 100}%`;
-    accentHue.value = String(Math.round(pickerHsv.h));
-    accentSv.setAttribute('aria-label', `Saturation and brightness, ${color}. Use arrow keys to adjust.`);
-  };
-  const previewAccent = (color) => {
-    state.settings.customAccent = color;
+  container.querySelector('#custom-accent').oninput = (e) => {
+    // Live-preview only the CSS variables, throttled to animation frames.
+    // Persisting + wallpaper re-apply on every picker tick caused lag.
+    state.settings.customAccent = e.target.value;
     state.settings.accent = 'custom';
-    updateAccentSelection();
+    container.querySelectorAll('[data-accent]').forEach((b) => b.classList.remove('selected'));
     cancelAnimationFrame(accentFrame);
     accentFrame = requestAnimationFrame(() => applyAccentOnly());
   };
-  const updateFromPicker = () => {
-    const color = hsvToHex(pickerHsv);
-    updatePickerDisplay(color);
-    previewAccent(color);
-  };
-  const toggleAccentPicker = (open) => {
-    const shouldOpen = typeof open === 'boolean' ? open : accentPanel.classList.contains('hidden');
-    accentPanel.classList.toggle('hidden', !shouldOpen);
-    accentTrigger.setAttribute('aria-expanded', String(shouldOpen));
-    if (shouldOpen) {
-      updatePickerDisplay(state.settings.customAccent.toLowerCase(), true);
-      accentInput.focus();
-    }
-  };
-  accentTrigger.onclick = () => toggleAccentPicker();
-  const closePickerOnOutside = (event) => {
-    if (!accentPanel.classList.contains('hidden')
-      && !accentPanel.contains(event.target) && !accentTrigger.contains(event.target)) toggleAccentPicker(false);
-  };
-  const closePickerOnEscape = (event) => {
-    if (event.key === 'Escape' && !accentPanel.classList.contains('hidden')) {
-      event.preventDefault();
-      event.stopPropagation();
-      toggleAccentPicker(false);
-      accentTrigger.focus();
-    }
-  };
-  document.addEventListener('pointerdown', closePickerOnOutside);
-  document.addEventListener('keydown', closePickerOnEscape);
-  accentSv.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    accentSv.setPointerCapture?.(event.pointerId);
-    const rect = accentSv.getBoundingClientRect();
-    pickerHsv.s = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    pickerHsv.v = 1 - Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    updateFromPicker();
-  });
-  accentSv.addEventListener('pointermove', (event) => {
-    if (!accentSv.hasPointerCapture?.(event.pointerId)) return;
-    const rect = accentSv.getBoundingClientRect();
-    pickerHsv.s = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    pickerHsv.v = 1 - Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    updateFromPicker();
-  });
-  accentSv.addEventListener('pointerup', persistAccentSettings);
-  accentSv.addEventListener('pointercancel', persistAccentSettings);
-  accentSv.addEventListener('keydown', (event) => {
-    const step = event.shiftKey ? 0.1 : 0.02;
-    if (event.key === 'ArrowLeft') pickerHsv.s = Math.max(0, pickerHsv.s - step);
-    else if (event.key === 'ArrowRight') pickerHsv.s = Math.min(1, pickerHsv.s + step);
-    else if (event.key === 'ArrowUp') pickerHsv.v = Math.min(1, pickerHsv.v + step);
-    else if (event.key === 'ArrowDown') pickerHsv.v = Math.max(0, pickerHsv.v - step);
-    else return;
-    event.preventDefault();
-    updateFromPicker();
-    persistAccentSettings();
-  });
-  accentHue.addEventListener('input', () => {
-    pickerHsv.h = Number(accentHue.value);
-    updateFromPicker();
-  });
-  accentHue.addEventListener('change', persistAccentSettings);
-  accentInput.addEventListener('input', () => {
-    const color = normalizeHexColor(accentInput.value);
-    if (!color) return;
-    updatePickerDisplay(color, true);
-    previewAccent(color);
-  });
-  accentInput.addEventListener('change', () => {
-    const color = normalizeHexColor(accentInput.value);
-    if (!color) {
-      updatePickerDisplay(state.settings.customAccent.toLowerCase(), true);
-      return;
-    }
-    updatePickerDisplay(color, true);
-    previewAccent(color);
-    persistAccentSettings();
-  });
-  const renderSavedAccentColors = () => {
-    if (!savedAccentHost) return;
-    savedAccentHost.innerHTML = savedAccentColorsHtml(state.settings);
-    savedAccentHost.querySelectorAll('[data-saved-accent]').forEach((button) => {
-      button.onclick = () => {
-        state.settings.customAccent = button.dataset.savedAccent;
-        state.settings.accent = 'custom';
-        updatePickerDisplay(button.dataset.savedAccent, true);
-        persistAccentSettings();
-        updateAccentSelection();
-      };
-    });
-    savedAccentHost.querySelectorAll('[data-remove-accent]').forEach((button) => {
-      button.onclick = () => {
-        state.settings.customAccents = state.settings.customAccents.filter((color) => color !== button.dataset.removeAccent);
-        persistAccentSettings();
-        renderSavedAccentColors();
-      };
-    });
-  };
-  renderSavedAccentColors();
-  container.querySelectorAll('[data-accent]').forEach((btn) => btn.onclick = () => {
-    if (!state.set('accent', btn.dataset.accent)) ctx.toast('Vespera could not save this accent color to device storage.', 'error');
-    updateAccentSelection();
-  });
-  container.querySelector('#save-custom-accent').onclick = () => {
-    const color = normalizeHexColor(accentInput.value);
-    if (!color) {
-      ctx.toast('Enter a valid six-digit hex color, such as #3ab7c9.', 'error');
-      return;
-    }
-    const colors = state.settings.customAccents;
-    if (colors.includes(color)) {
-      ctx.toast('That custom accent is already saved.', 'info');
-      return;
-    }
-    if (colors.length >= 12) {
-      ctx.toast('You can save up to 12 custom accent colors. Delete one to make room.', 'info');
-      return;
-    }
-    state.settings.customAccent = color;
-    state.settings.accent = 'custom';
-    state.settings.customAccents = [...colors, color];
-    updatePickerDisplay(color, true);
-    persistAccentSettings();
-    renderSavedAccentColors();
-  };
-  container.querySelector('#reset-accent').onclick = () => {
-    state.settings.accent = DEFAULT_SETTINGS.accent;
-    state.settings.customAccent = DEFAULT_SETTINGS.customAccent;
-    updatePickerDisplay(DEFAULT_SETTINGS.customAccent, true);
-    persistAccentSettings();
-    updateAccentSelection();
-  };
   const paintRange = (input) => { const min = Number(input.min || 0), max = Number(input.max || 100); input.style.setProperty('--fill', `${((Number(input.value) - min) / (max - min || 1)) * 100}%`); };
   container.querySelectorAll('input[type="range"]').forEach((input) => { paintRange(input); input.addEventListener('input', () => paintRange(input)); });
+  container.querySelector('#custom-accent').onchange = (e) => { state.settings.customAccent = e.target.value; state.set('accent', 'custom'); };
   const markWallpaper = (id) => container.querySelectorAll('[data-wallpaper]').forEach((button) => {
     const selected = button.dataset.wallpaper === id;
     button.classList.toggle('selected', selected);
@@ -813,13 +615,7 @@ export function renderSettings(container, ctx) {
     permsReset.disabled = !sites.length;
   };
   showPermissions();
-  permsReset.onclick = async () => {
-    const result = await window.vespera.permissions.reset();
-    if (result?.ok === false) return ctx.toast(`Could not reset site permissions: ${result.reason || 'unknown error'}`, 'error', 6000);
-    await showPermissions();
-    await renderPermissionsManager();
-    ctx.toast('Site permission choices reset. Sites will ask again.', 'ok');
-  };
+  permsReset.onclick = async () => { await window.vespera.permissions.reset(); await showPermissions(); ctx.toast('Site permission choices reset. Sites will ask again.', 'ok'); };
   const shieldMode = container.querySelector('#sel-shield-mode');
   if (shieldMode) shieldMode.onchange = () => { state.set('shields.mode', shieldMode.value); ctx.toast('Shields mode saved. Reload open sites to apply.', 'ok'); };
   const shieldCookies = container.querySelector('#sel-shield-cookies');
@@ -858,6 +654,8 @@ export function renderSettings(container, ctx) {
         ['settings', 'Collecting settings', () => { backup.settings = state.settings; return 'settings'; }],
         ['bookmarks', 'Collecting bookmarks', () => { backup.bookmarks = state.bookmarks; return `${state.bookmarks?.length || 0} bookmarks`; }],
         ['history', 'Collecting history', () => { backup.history = state.history; return `${state.history?.length || 0} history entries`; }],
+        ['readingList', 'Collecting reading list', () => { backup.readingList = state.readingList; return `${state.readingList?.length || 0} reading-list pages`; }],
+        ['savedGroups', 'Collecting saved groups', () => { try { backup.savedGroups = JSON.parse(localStorage.getItem('vespera.savedGroups') || '[]'); } catch { backup.savedGroups = []; } return `${backup.savedGroups.length} saved groups`; }],
       ];
       const done = [];
       for (let i = 0; i < steps.length; i++) {
@@ -872,6 +670,38 @@ export function renderSettings(container, ctx) {
       });
       ctx.toast('Backup saved to your Downloads folder.', 'ok');
     } finally { btn.disabled = false; }
+  };
+  container.querySelector('#restore-local-backup').onclick = () => {
+    if (state.private) return ctx.toast('Backups are disabled in private windows.', 'info');
+    container.querySelector('#restore-backup-file')?.click();
+  };
+  container.querySelector('#restore-backup-file').onchange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) return ctx.toast('That backup file is too large (25 MB max).', 'error', 6000);
+    const parsed = parseBackup(await file.text().catch(() => ''));
+    if (!parsed.ok) return ctx.toast(parsed.message, 'error', 7000);
+    const { backup, counts } = parsed;
+    const ok = await confirmAction({ title: 'Restore this backup?', message: `Merge ${counts.bookmarks} bookmarks, ${counts.history} history entries, ${counts.readingList} reading-list pages and ${counts.savedGroups} saved groups${counts.settings ? ', and apply its settings' : ''}? Nothing current is deleted.`, confirmText: 'Restore backup' });
+    if (!ok) return;
+    const bm = mergeByUrl(state.bookmarks, backup.bookmarks.map((b, i) => ({ id: 'b_restore_' + i + '_' + Math.random().toString(36).slice(2, 8), ...b })));
+    state.bookmarks = bm.items; state.saveBookmarks();
+    const hist = mergeByUrl(state.history, backup.history, 500);
+    state.history = hist.items.sort((a, b) => (b.visitedAt || 0) - (a.visitedAt || 0)).slice(0, 500);
+    try { localStorage.setItem('vespera.history', JSON.stringify({ items: state.history, deleted: state.deletedHistory || {} })); } catch { /* storage full */ }
+    const rl = mergeByUrl(state.readingList, backup.readingList.map((r, i) => ({ id: 'r_restore_' + i + '_' + Math.random().toString(36).slice(2, 8), ...r })));
+    state.readingList = rl.items; state.saveReadingList();
+    if (backup.savedGroups.length) {
+      let current = [];
+      try { current = JSON.parse(localStorage.getItem('vespera.savedGroups') || '[]'); } catch { current = []; }
+      const names = new Set(current.map((g) => g?.group?.title));
+      const merged = [...current, ...backup.savedGroups.filter((g) => !names.has(g.group.title))].slice(0, 30);
+      try { localStorage.setItem('vespera.savedGroups', JSON.stringify(merged)); } catch { /* storage full */ }
+    }
+    if (backup.settings) { state.settings = { ...state.settings, ...backup.settings }; state.saveSettings(); }
+    ctx.toast(`Backup restored: +${bm.added} bookmarks, +${hist.added} history, +${rl.added} reading-list pages.`, 'ok', 7000);
+    ctx.rerenderPage();
   };
   container.querySelector('#settings-extensions').onclick = () => ctx.openTab('vespera://extensions');
   container.querySelector('[data-open-extensions]')?.addEventListener('click', () => ctx.openTab('vespera://extensions'));
@@ -894,7 +724,6 @@ export function renderSettings(container, ctx) {
   const recheckOnReturn = () => { if (defaultStatus?.isConnected && !document.hidden) refreshDefaultBrowserStatus(); };
   window.addEventListener('focus', recheckOnReturn);
   document.addEventListener('visibilitychange', recheckOnReturn);
-  container.querySelector('#download-desktop')?.addEventListener('click', (e) => { e.preventDefault(); ctx.openTab(releasesUrl); });
   container.querySelector('#replay-tour-2').onclick = () => showTour();
   if (defaultButton) defaultButton.onclick = async () => {
     if (!window.vespera?.app?.setDefaultBrowser) return;
@@ -1029,14 +858,11 @@ export function renderSettings(container, ctx) {
     if (!host || !window.vespera?.permissions) return;
     const list = await window.vespera.permissions.list().catch(() => []);
     if (!host.isConnected) return;
-    const entries = (Array.isArray(list) ? list : []).map((entry) => {
-      const verdict = String(entry.verdict || entry.value || entry.decision || entry.state || 'ask').toLowerCase();
-      return {
-        origin: String(entry.origin || entry.site || ''),
-        permission: String(entry.permission || entry.name || entry.type || 'permission'),
-        value: verdict === 'deny' ? 'block' : verdict,
-      };
-    }).filter((entry) => entry.origin);
+    const entries = (Array.isArray(list) ? list : []).map((entry) => ({
+      origin: String(entry.origin || entry.site || ''),
+      permission: String(entry.permission || entry.name || entry.type || 'permission'),
+      value: String(entry.value || entry.decision || entry.state || 'ask').toLowerCase(),
+    })).filter((e) => e.origin);
     host.innerHTML = entries.length ? entries.map((e) => `<div class="setting-row"><div><div class="s-label">${escapeHtml(e.origin.replace(/^https?:\/\//, ''))}</div><div class="s-desc">${escapeHtml(e.permission)}</div></div><div class="s-control"><select class="select" data-permission-origin="${escapeHtml(e.origin)}" data-permission-name="${escapeHtml(e.permission)}" aria-label="${escapeHtml(e.permission)} for ${escapeHtml(e.origin)}">${['allow', 'block', 'ask'].map((v) => `<option value="${v}" ${e.value === v ? 'selected' : ''}>${v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select><button class="btn btn-sm" data-permission-reset="${escapeHtml(e.origin)}">Reset site</button></div></div>`).join('')
       : '<p class="small muted">No remembered site permissions. Vespera asks before a site uses your camera, microphone, location or notifications.</p>';
     host.querySelectorAll('[data-permission-origin]').forEach((select) => select.onchange = async () => {
@@ -1095,8 +921,6 @@ export function renderSettings(container, ctx) {
     container.removeEventListener('keydown', manualKey);
     window.removeEventListener('focus', recheckOnReturn);
     document.removeEventListener('visibilitychange', recheckOnReturn);
-    document.removeEventListener('pointerdown', closePickerOnOutside);
-    document.removeEventListener('keydown', closePickerOnEscape);
     for (const url of wallpaperThumbnailUrls.splice(0)) URL.revokeObjectURL(url);
   };
   containerCleanups.set(container, cleanup);
