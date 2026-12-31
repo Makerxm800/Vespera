@@ -53,6 +53,7 @@ export function openPalette({ actions }) {
       <div class="palette-list" id="palette-list" role="listbox" aria-label="Commands"></div>
     </div>`;
   document.body.appendChild(overlay);
+  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
 
   const q = overlay.querySelector('#palette-q');
   const list = overlay.querySelector('#palette-list');
@@ -168,6 +169,7 @@ export function closePalette() {
   if (!overlay) return;
   const returnId = overlay.dataset.returnFocus;
   overlay.remove();
+  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   if (returnId) document.getElementById(returnId)?.focus?.({ preventScroll: true });
 }
 

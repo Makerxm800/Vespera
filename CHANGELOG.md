@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.2 — 2026-12-31
+
+- Overlay inset, deterministic: the native guest now shrinks away from small overlays by position only — right-anchored panels (Shields, downloads, menu, extensions) always inset right, lock/site-info left, toasts/autofill bottom, suggestions/tab-hover top with a hard cap (never more than half the page height, 380px max). The old cheapest-area side flipped as a panel grew, so the page jumped under it. Audited every overlay: popovers, downloads, Shields, lock, menus, context menus, tab search, group editor, suggestions, hover card, rail-reveal (inset); palette, settings popup and dialogs (guest hides, restores on close); toasts (capped bottom inset, restores on remove); find/store/bookmarks bars (in-flow). Overlay open/close syncs the guest immediately, and a hung native bounds/show/hide call times out and retries instead of wedging every later sync.
+- Settings popup first open: opens and hides the guest before the heavy settings render, with explicit 50%/50% centering and vh/dvh sizing — no longer clipped at the top with only the header visible over the page.
+- Tab hover preview: real page thumbnail for native guests, captured inside the page (`guest_capture`, form values redacted, images as sized blocks, size-capped) on load and when a tab comes to the front; cache is URL-keyed. Fallback is a clean favicon + title + host card — never a giant letter tile or broken image. Shields/login behaviour untouched.
+- Toggles unified: one `--sw-*` geometry system, derived travel, no overshoot easing, press state can no longer jump the thumb; Shields refresh timer is guarded (never stacks, never repaints a dead panel, never rewrites a toggle under the pointer).
+- Window buttons: full titlebar-height 46px hit area flush to the corner, capture-phase instant pointerdown, solid red close hover in dark and light, no scale animation, failures are reported instead of swallowed.
+- Private window: opened from an async command (window creation in a synchronous command opens blank white/deadlocks on Windows), unique label per private window, build errors surfaced, dark background while loading, settings seeded read-only from normal prefs, and guests attach to the calling window instead of a guessed label.
+- Settings audit: every control now applies + persists + visibly works — new interface font family (system/rounded/serif/mono), text size actually scales UI text, focus highlight/high contrast/density strengthened, spellcheck applies live to fields and open tabs, translate preserves zh-CN, force-dark reapplies on guest load, and Shields fingerprinting/scripts/autoplay/social/GPC/DNT/cookie settings finally reach the native guest (page-level, honest limits in code).
+- Search: Startpage and every engine navigate in the native guest (never proxy); a failed guest navigate recreates the guest and a failed create retries once instead of "page couldn't be opened"; the load-error fallback no longer fires while the guest is still making progress.
+- Tooltips: custom chrome tooltips (450ms, warm 90ms) below toolbar/titlebar controls, right of the rail, above bottom bars, clamped in-window; native title suppressed in chrome; tabs keep the hover preview.
+- Bookmarking hardened: it can never take the browser down (guarded, title/favicon capped, failures toasted); search-tabs popover re-places after layout and clamps to the window.
+- Extension popup/menu toggle works every time (stale-overlay and recreated-anchor safe, one overlay at a time, details popover anchored before the menu closes).
+- Task Manager: Shift+Esc or Menu → Task Manager (`vespera://task-manager`) — tabs/extensions, honest whole-process memory, End task closes the tab / disables the extension. Letter favicon tiles removed everywhere: real site icon or a clean globe.
+- Rapid Back/Forward coalesces (300ms guard, serialized guest history commands) instead of concurrent evals/guest churn that could crash.
+- YouTube fullscreen: chrome hides and the guest fills the window via a fullscreen-state poll fallback when the page report is swallowed; helper processes (reg/cmd/explorer/updater/downloads) spawn with CREATE_NO_WINDOW — no more Command Prompt flashes.
+- Honest limits: thumbnails are a serialised page snapshot (layout/text/colours), not a pixel screenshot — page images render as sized blocks; Windows/macOS paths compile/source-verified here, the owner's PC test is decisive.
+
 ## 1.4.1 — 2026-12-31
 
 - Downloads, Chrome-style: top-right popover opens when a download starts — progress bar, %, size, speed, time left, Open, Show in folder (reveals the file, selected), pause/resume, cancel, retry, remove from list, Clear list, Show all downloads. Toolbar badge shows the active count, then a check until you look.

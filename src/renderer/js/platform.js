@@ -12,6 +12,7 @@
  */
 import { state } from './state.js';
 import { safeTabUrl } from '../../shared/privacy-utils.mjs';
+import { insetGuestBounds } from '../../shared/overlay-inset.mjs';
 import { loginDetectionScript, pendingLoginScript, autofillScript } from './passwords.js';
 
 export function previewPrefsMask(docUrl) {
@@ -72,9 +73,18 @@ function recordForView(view) {
 const BLOCKING_OVERLAYS = [
   'dialog[open]', '.palette-overlay', '.settings-popup',
 ].join(',');
-// Small overlays (context menu, popovers, suggestions, hovercard, password
-// prompt) shrink the guest around them instead of hiding/blanking the page.
-const INSET_OVERLAYS = '.popover, .menu, #suggestions:not(.hidden), .password-prompt, .tab-hovercard';
+// Small overlays shrink the guest around them instead of hiding/blanking
+// the page. Audit (1.4.2): .popover = Shields, lock/site-info, extension
+// action; .menu = main menu, downloads, profile, extensions, tab search,
+// group editor, context menus; #suggestions = omnibox suggestions;
+// .tab-hovercard = tab hover preview; .rail-reveal = hidden-rail edge
+// button (the guest must not cover the only way back). Centre modals
+// (palette, settings popup, confirm/password/tour/whats-new dialogs)
+// are BLOCKING above: the guest hides, then restores on close. Toasts
+// and the autofill offer take a capped bottom inset in computeOverlayState.
+// In-flow bars (find bar, store banner, bookmarks bar) shrink the
+// placeholder itself, so they need no inset.
+const INSET_OVERLAYS = '.popover, .menu, #suggestions:not(.hidden), .tab-hovercard, .rail-reveal:not([hidden]), .vespera-tooltip';
 function overlayState() {
   // Cache per animation frame: syncGuest runs per guest and each call did
   // querySelectorAll + getBoundingClientRect (layout thrash on resize).
@@ -116,25 +126,17 @@ function placeholderBounds(record) {
   const rect = frame?.getBoundingClientRect();
   if (rect && rect.width > 0 && rect.height > 0) {
     const { insetBottom, overlayRects } = overlayState();
-    // Shrink guest by the cheapest side per small overlay so the page stays
-    // visible behind menus/popovers; restored automatically on close via
-    // MutationObserver re-sync (overlay gone -> full bounds).
-    let { left, top, right, bottom } = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom - insetBottom };
-    for (const o of overlayRects || []) {
-      if (o.right <= left || o.left >= right || o.bottom <= top || o.top >= bottom) continue;
-      const options = [
-        { cost: (o.bottom + 8 - top) * (right - left), apply: () => { top = o.bottom + 8; } },
-        { cost: (bottom - o.top + 8) * (right - left), apply: () => { bottom = o.top - 8; } },
-        { cost: (o.right + 8 - left) * (bottom - top), apply: () => { left = o.right + 8; } },
-        { cost: (right - o.left + 8) * (bottom - top), apply: () => { right = o.left - 8; } },
-      ].filter((x) => x.cost > 0).sort((a, b) => a.cost - b.cost);
-      // Never shrink below half the page for a small overlay.
-      if (options[0] && options[0].cost < rect.width * rect.height / 2) options[0].apply();
-    }
-    return {
-      x: Math.round(left), y: Math.round(top),
-      width: Math.max(0, Math.round(right - left)), height: Math.max(0, Math.round(bottom - top)),
-    };
+    // Deterministic inset (overlay-inset.mjs): the side comes from the
+    // overlay's position only — right-anchored panels (Shields,
+    // downloads, menu) always inset right, lock/site-info left,
+    // toasts bottom, suggestions/hover top with a hard cap — never the
+    // old cheapest-area side that flipped as a panel grew. No overlay
+    // means the full placeholder rect, so closing restores exactly.
+    // An overlay no feasible inset can reveal reports blocking and the
+    // guest hides rather than covering it.
+    return insetGuestBounds(
+      { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+      overlayRects || [], insetBottom);
   }
   return null;
 }
@@ -173,7 +175,7 @@ function syncGuest(record, { retry = false } = {}) {
   const shouldShow = Boolean(
     record.view?.isConnected
     && !record.view.classList.contains('hidden')
-    && bounds && bounds.width > 0 && bounds.height > 0
+    && bounds && bounds.width > 0 && bounds.height > 0 && !bounds.blocking
     && document.visibilityState !== 'hidden'
     && (record.fullscreen || !overlayState().blocking),
   );
@@ -190,31 +192,54 @@ function syncGuest(record, { retry = false } = {}) {
   }
   record.desiredVisible = shouldShow;
   record.desiredBounds = shouldShow ? bounds : null;
-  if (record.syncPending) return; // settle handler re-syncs the latest goal
+  if (record.syncPending) {
+    // Watchdog: a native bounds/show/hide call that never settles must
+    // not wedge every later sync — that left the guest compositing over
+    // the settings popup (only its header, above the guest, visible).
+    // After a beat, abandon the flight; its settle is generation-guarded
+    // and the retry below reconciles against the latest goal.
+    if (Date.now() - (record.syncStartedAt || 0) < 900) return;
+    record.syncPending = false;
+    record.syncGeneration = (record.syncGeneration || 0) + 1;
+  }
   const needsBounds = shouldShow && boundsKey !== record.boundsKey;
   const needsVisibility = shouldShow !== record.visible;
   if (!needsBounds && !needsVisibility) { record.syncAttempts = 0; return; }
 
   record.syncPending = true;
+  record.syncStartedAt = Date.now();
+  const generation = (record.syncGeneration = (record.syncGeneration || 0) + 1);
   const goalKey = desiredKey;
+  // Bound each native call too: a hung invoke becomes a retryable
+  // failure instead of a permanently pending sync.
+  const bounded = (fn) => Promise.race([
+    guestCall(fn),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('Guest sync timed out.')), 900)),
+  ]);
   (async () => {
     try {
       if (shouldShow) {
         if (needsBounds) {
-          await guestCall(() => guest.bounds(record.id, bounds));
+          await bounded(() => guest.bounds(record.id, bounds));
           record.boundsKey = boundsKey;
         }
         if (!record.visible) {
-          await guestCall(() => guest.show(record.id));
+          await bounded(() => guest.show(record.id));
           record.visible = true;
         }
       } else if (record.visible) {
-        await guestCall(() => guest.hide(record.id));
+        await bounded(() => guest.hide(record.id));
         record.visible = false;
         record.boundsKey = '';
       }
       record.syncAttempts = 0;
     } catch {
+      // A timed-out call may still land natively after we give up on
+      // it, so assume the opposite of the goal: the retry then always
+      // re-issues show/hide instead of believing a stale confirmed
+      // state and leaving the guest over (or under) an overlay.
+      if (goalKey.startsWith('hide')) record.visible = true;
+      else { record.visible = false; record.boundsKey = ''; }
       // Confirmed state is untouched, so the next sync still knows the
       // guest is in the wrong state. Retry with backoff (bounded); a
       // changed goal resets the budget above.
@@ -228,6 +253,7 @@ function syncGuest(record, { retry = false } = {}) {
         }, delay);
       }
     } finally {
+      if (record.syncGeneration !== generation) return; // abandoned flight
       record.syncPending = false;
       // The goal moved while we were in flight (panel opened/closed,
       // resize): reconcile against the latest desired state now.
@@ -235,20 +261,31 @@ function syncGuest(record, { retry = false } = {}) {
     }
   })();
 }
-export function syncGuests() {
-  if (syncQueued) return;
-  syncQueued = true;
-  const schedule = typeof requestAnimationFrame === 'function'
-    ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
-  schedule(() => {
+let syncFrame = null;
+export function syncGuests(immediate = false) {
+  const run = () => {
     syncQueued = false;
+    syncFrame = null;
     // Never reuse overlay state from before this frame's DOM change:
     // a popover (lock/Shields/menu/palette) closing in the same frame
     // bucket left blocking=true cached, no later sync ran, and the
     // guest stayed hidden — whole page blank behind/after the panel.
     overlayCache = null;
     for (const record of guests.values()) syncGuest(record);
-  });
+  };
+  if (immediate) {
+    // Overlay open/close (settings popup, palette, popovers) syncs NOW,
+    // not next frame: the guest must be gone before the modal paints
+    // and back the moment it closes, not a frame later.
+    if (syncFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(syncFrame);
+    run();
+    return;
+  }
+  if (syncQueued) return;
+  syncQueued = true;
+  const schedule = typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+  syncFrame = schedule(run);
 }
 
 function installGuestListeners() {
@@ -312,18 +349,31 @@ function installGuestListeners() {
     const record = recordFor(payload);
     if (record && payload?.title) record.handlers?.onTitle?.(String(payload.title).slice(0, 500));
   });
-  window.vespera.on('guest:fullscreen', (payload) => {
-    const record = recordFor(payload);
-    if (!record) return;
-    record.fullscreen = Boolean(payload?.active);
+  const applyFullscreen = (record, active) => {
+    if (!record || record.fullscreen === active) return;
+    record.fullscreen = active;
     document.body.classList.toggle('guest-fullscreen',
       [...guests.values()].some((r) => r.fullscreen));
-    // Bounds change twice: now (chrome hiding) and after the native
-    // window finishes entering/leaving fullscreen (resize settle).
-    syncGuests();
-    setTimeout(syncGuests, 150);
-    setTimeout(syncGuests, 450);
+    syncGuests(true);
+    setTimeout(() => syncGuests(true), 150);
+    setTimeout(() => syncGuests(true), 450);
+  };
+  window.vespera.on('guest:fullscreen', (payload) => {
+    applyFullscreen(recordFor(payload), Boolean(payload?.active));
   });
+  // Poll fallback: the fullscreenchange report can be swallowed inside
+  // a fullscreen element (YouTube), leaving browser bars visible. Poll
+  // the visible guest's real fullscreen state and hide chrome here.
+  setInterval(async () => {
+    const guest = guestApi();
+    if (!guest || typeof guest.fullscreenState !== 'function') return;
+    const record = [...guests.values()].find((r) => r.created && r.visible);
+    if (!record) return;
+    try {
+      const result = await guest.fullscreenState(record.id);
+      if (result?.ok) applyFullscreen(record, Boolean(result.active));
+    } catch { /* guest gone mid-poll */ }
+  }, 700);
   window.vespera.on('guest:error', (payload) => {
     const record = recordFor(payload);
     if (record) record.handlers?.onError?.(String(payload?.message || payload?.error || 'Failed to load page').slice(0, 300));
@@ -361,7 +411,7 @@ function installGuestListeners() {
   document.addEventListener('visibilitychange', syncGuests);
   // Popover open/close (lock, Shields, menus) announces itself so the
   // guest hides/restores even if a mutation batch was coalesced.
-  window.addEventListener('vespera:overlay-changed', syncGuests);
+  window.addEventListener('vespera:overlay-changed', () => syncGuests(true));
   if (!overlayObserver && typeof MutationObserver === 'function') {
     overlayObserver = new MutationObserver(syncGuests);
     overlayObserver.observe(document.body, {
@@ -512,11 +562,25 @@ export const platform = {
     return null;
   },
   async capturePreview(view) {
+    // Native guest: capture inside the page via guest_capture
+    // (eval_with_callback returns the serialised visible page). This is
+    // the real page thumbnail for tab hover — previously native tabs
+    // returned null here and hover showed a letter tile / broken image.
+    const record = recordForView(view);
+    if (record?.created && typeof window.vespera?.guest?.capture === 'function') {
+      try {
+        const result = await window.vespera.guest.capture(record.id);
+        const image = typeof result === 'string' ? result : result?.image;
+        if (result?.ok !== false && typeof image === 'string'
+          && /^data:image\/(svg\+xml|png|jpeg|webp)[;,]/.test(image) && image.length <= 600000) {
+          return image;
+        }
+      } catch { /* fall through to the DOM snapshot / site card */ }
+      return null;
+    }
     // Real snapshot of what the UI layer can see: internal Vespera pages
     // and web-preview frames are DOM, so clone the visible view with
-    // computed styles inlined into an SVG image. Native desktop browser
-    // views composite above the UI and cannot be snapshotted from here;
-    // those return null and hover shows the site card instead.
+    // computed styles inlined into an SVG image.
     try {
       const root = view?.querySelector?.('.content-frame') || view;
       if (!root || root.classList?.contains('guest-placeholder')) return null;
@@ -623,14 +687,18 @@ export const platform = {
         record.history = [url];
         record.historyIndex = 0;
         const bounds = placeholderBounds(record) || fallbackBounds();
-        record.creating = Promise.resolve(guest.create(record.id, url, this.isPrivate, bounds))
+        const createOnce = () => Promise.resolve(guest.create(record.id, url, this.isPrivate, bounds))
           .then((result) => {
             if (result && typeof result === 'object' && result.ok === false) {
               throw new Error(result.message || 'This page could not be opened in the desktop browser view.');
             }
-            // A freshly created (or reused) guest is shown by the shell,
-            // so confirmed state starts visible; syncGuest then hides it
-            // with retry if an overlay (e.g. Shields) is already open.
+          });
+        // Search (Startpage etc.) opens in the native guest, never the
+        // proxy. One retry before any error fallback: a transient
+        // create failure must not become "page couldn't be opened".
+        record.creating = createOnce()
+          .catch(() => new Promise((r) => setTimeout(r, 350)).then(createOnce))
+          .then(() => {
             record.boundsKey = ''; record.visible = true; record.desiredKey = '';
             syncGuest(record);
           })
@@ -650,8 +718,22 @@ export const platform = {
         }
         Promise.resolve(record.creating)
           .then(() => guest.navigate(record.id, url))
-          .then(() => syncGuest(record))
-          .catch((err) => record.handlers?.onError?.(err?.message || 'This page could not be opened.'));
+          .then((result) => {
+            if (result && typeof result === 'object' && result.ok === false) {
+              throw new Error(result.message || 'No guest tab.');
+            }
+            syncGuest(record);
+          })
+          .catch(() => {
+            // The guest view is gone (closed/crashed): recreate it for
+            // this navigation instead of leaving the tab loading until
+            // the error fallback fires. This is the Startpage-search
+            // "page couldn't be opened" path.
+            record.created = false;
+            record.visible = false;
+            record.boundsKey = '';
+            this.navigateView(view, url);
+          });
       }
       syncGuests();
       return;
@@ -677,7 +759,10 @@ export const platform = {
     const record = recordForView(view);
     if (!record?.created || !this.canGoBack(view)) return false;
     record.handlers?.onLoading?.(true);
-    Promise.resolve(guestApi().back(record.id)).catch(() => record.handlers?.onLoading?.(false));
+    record.navChain = Promise.resolve(record.navChain)
+      .then(() => guestApi().back(record.id))
+      .then((r) => { if (r && r.ok === false) record.handlers?.onLoading?.(false); })
+      .catch(() => record.handlers?.onLoading?.(false));
     return true;
   },
   forward(view) {
@@ -686,7 +771,10 @@ export const platform = {
     const record = recordForView(view);
     if (!record?.created || !this.canGoForward(view)) return false;
     record.handlers?.onLoading?.(true);
-    Promise.resolve(guestApi().forward(record.id)).catch(() => record.handlers?.onLoading?.(false));
+    record.navChain = Promise.resolve(record.navChain)
+      .then(() => guestApi().forward(record.id))
+      .then((r) => { if (r && r.ok === false) record.handlers?.onLoading?.(false); })
+      .catch(() => record.handlers?.onLoading?.(false));
     return true;
   },
   reload(view) {

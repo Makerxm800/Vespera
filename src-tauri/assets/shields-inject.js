@@ -118,6 +118,13 @@
     if (pathHit) return { kind: 'ad', domain: target };
     const inList = (list) => (list || []).some(
       (d) => target === d || target.endsWith('.' + d));
+    const SOCIAL = ['connect.facebook.net', 'facebook.net', 'platform.twitter.com',
+      'platform.x.com', 'platform.linkedin.com', 'snap.licdn.com',
+      'instagram.com/embed', 'tiktok.com/embed', 'assets.pinterest.com',
+      'widgets.pinterest.com', 'syndication.twitter.com'];
+    const isSocial = cfg.blockSocial && SOCIAL.some(
+      (d) => target === d || target.endsWith('.' + d) || (target + url.pathname).includes(d));
+    if (isSocial && !firstParty) return { kind: 'tracker', domain: target };
     const isAd = inList(cfg.adDomains);
     const isTracker = !isAd && inList(cfg.domains);
     if (!isAd && !isTracker) return null;
@@ -270,6 +277,9 @@
       configurable: true, enumerable: desc.enumerable,
       get() { return desc.get.call(this); },
       set(value) {
+        if (active() && cfg.blockScripts && this.tagName === 'SCRIPT') {
+          report('tracker', host()); this.dataset.vesperaShield = 'blocked'; return;
+        }
         const hit = value && classify(value);
         if (hit) {
           report(hit.kind, hit.domain);
@@ -324,6 +334,80 @@
     }
   }
 
+  /* ---- autoplay / fingerprinting / cookies / GPC / DNT ----
+   * These settings used to never reach the guest config, so the toggles
+   * did nothing on websites. Page-level, honest limits: engine-level
+   * third-party cookies and parser-inserted scripts are outside page JS. */
+  let userGestured = false;
+  for (const ev of ['pointerdown', 'keydown', 'touchstart']) {
+    document.addEventListener(ev, () => { userGestured = true; }, true);
+  }
+  function guardAutoplay(root) {
+    if (!active() || !cfg.blockAutoplay || userGestured || !root.querySelectorAll) return;
+    for (const m of root.querySelectorAll('video[autoplay],audio[autoplay]')) {
+      m.removeAttribute('autoplay');
+      if (!m.muted && !m.paused) { try { m.pause(); } catch {} }
+    }
+  }
+  if (window.HTMLMediaElement?.prototype) {
+    const origPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (active() && cfg.blockAutoplay && !userGestured && !this.muted) {
+        this.removeAttribute('autoplay');
+        return Promise.resolve();
+      }
+      return origPlay.apply(this, arguments);
+    };
+  }
+  function applyFingerprinting() {
+    if (!active() || !cfg.fingerprinting) return;
+    try {
+      Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4, configurable: true });
+      Object.defineProperty(navigator, 'deviceMemory', { get: () => 4, configurable: true });
+    } catch {}
+  }
+  if (window.HTMLCanvasElement?.prototype) {
+    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function () {
+      if (active() && cfg.fingerprinting && this.width > 16 && this.height > 16) {
+        try {
+          const copy = document.createElement('canvas');
+          copy.width = this.width; copy.height = this.height;
+          const ctx = copy.getContext('2d');
+          ctx.drawImage(this, 0, 0);
+          const img = ctx.getImageData(0, 0, copy.width, copy.height);
+          for (let i = 0; i < img.data.length; i += 4096) img.data[i] ^= 1;
+          ctx.putImageData(img, 0, 0);
+          return origToDataURL.apply(copy, arguments);
+        } catch {}
+      }
+      return origToDataURL.apply(this, arguments);
+    };
+  }
+  function applyPrivacySignals() {
+    if (!active()) return;
+    try {
+      if (cfg.gpc) Object.defineProperty(navigator, 'globalPrivacyControl', { get: () => true, configurable: true });
+      if (cfg.dnt) Object.defineProperty(navigator, 'doNotTrack', { get: () => '1', configurable: true });
+    } catch {}
+    if (cfg.cookies === 'all') {
+      try {
+        const desc = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')
+          || Object.getOwnPropertyDescriptor(window.HTMLDocument?.prototype || {}, 'cookie');
+        if (desc?.set && desc.configurable && !document.__vesperaCookieGuard) {
+          document.__vesperaCookieGuard = true;
+          Object.defineProperty(document, 'cookie', {
+            configurable: true,
+            get() { return desc.get.call(document); },
+            set() { /* Block all cookies: page cookie writes are dropped. */ },
+          });
+        }
+      } catch {}
+    }
+  }
+  applyFingerprinting();
+  applyPrivacySignals();
+
   /* ---- DOM observer + SPA navigation ---- */
   let lastHref = location.href;
   const observer = new MutationObserver((mutations) => {
@@ -334,6 +418,7 @@
       applyCosmetic();
     }
     if (!active()) return;
+    guardAutoplay(document);
     for (const m of mutations) {
       for (const node of m.addedNodes) {
         if (node.nodeType !== 1) continue;
@@ -364,11 +449,15 @@
       cfg = next || {};
       applyCosmetic();
       cleanCurrentUrl();
+      applyFingerprinting();
+      applyPrivacySignals();
+      guardAutoplay(document);
     },
   };
 
   applyCosmetic();
   cleanCurrentUrl();
+  guardAutoplay(document);
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => { applyCosmetic(); startObserver(); });
   }

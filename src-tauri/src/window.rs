@@ -42,18 +42,36 @@ pub fn toggle_fullscreen(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+static WINDOW_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_label(prefix: &str) -> String {
+    format!("{prefix}-{}", WINDOW_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Open a private window (fresh session, no persisted state).
-pub fn incognito(app: &AppHandle) -> Result<(), String> {
-    // Bundled frontend like the main window (remote origins get no IPC);
-    // private flag is injected before any renderer script runs.
-    let _ = WebviewWindowBuilder::new(app, "private", WebviewUrl::App("renderer/index.html".into()))
-        .initialization_script("window.__VESPERA_PRIVATE__ = true;")
+/// Called from an ASYNC command: building a window inside a synchronous
+/// command deadlocks / paints blank white on Windows. Every private
+/// window gets its own label (the fixed "private" label made the second
+/// open fail silently), build errors are returned instead of swallowed,
+/// and the window paints the app background colour, never white, while
+/// the UI loads. Settings seed read-only from normal prefs.
+pub fn incognito(app: &AppHandle, prefs_seed: &serde_json::Value) -> Result<(), String> {
+    let seed = serde_json::to_string(prefs_seed).unwrap_or_else(|_| "{}".into())
+        .replace("</", "<\\/");
+    let label = next_label("private");
+    let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("renderer/index.html".into()))
+        .initialization_script(format!(
+            "window.__VESPERA_PRIVATE__ = true; window.__VESPERA_PREFS_SEED__ = {seed};"))
         .title("Vespera — Private")
         .inner_size(1320.0, 860.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
+        .background_color(tauri::window::Color(10, 14, 28, 255))
         .disable_drag_drop_handler()
-        .build();
+        .build()
+        .map_err(|e| format!("Could not open a private window: {e}"))?;
+    let _ = win.show();
+    let _ = win.set_focus();
     Ok(())
 }
 
@@ -91,14 +109,13 @@ pub fn memory_summary() -> serde_json::Value {
 /// The renderer calls this as window_open_url; it was never registered,
 /// so "New window" silently did nothing.
 pub fn open_url(app: &AppHandle, url: &str, private: bool) -> Result<(), String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let label = format!("window-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let label = next_label(if private { "private" } else { "window" });
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("renderer/index.html".into()))
         .title(if private { "Vespera — Private" } else { "Vespera" })
         .inner_size(1320.0, 860.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
+        .background_color(tauri::window::Color(10, 14, 28, 255))
         .disable_drag_drop_handler();
     if private {
         builder = builder.initialization_script("window.__VESPERA_PRIVATE__ = true;");
@@ -108,6 +125,8 @@ pub fn open_url(app: &AppHandle, url: &str, private: bool) -> Result<(), String>
             "window.__VESPERA_LAUNCH_URL__ = \"{escaped}\";"
         ));
     }
-    builder.build().map_err(|e| e.to_string())?;
+    let win = builder.build().map_err(|e| format!("Could not open a new window: {e}"))?;
+    let _ = win.show();
+    let _ = win.set_focus();
     Ok(())
 }

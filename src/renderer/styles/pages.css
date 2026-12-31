@@ -1002,9 +1002,7 @@
 .extension-pin-btn:active { transform: scale(.9); }
 .extension-pin-btn.is-pinned { color: var(--accent); }
 .extension-pin-btn.is-pinned svg { fill: currentColor; }
-.extension-manager-controls .switch { width: 38px; height: 22px; }
-.extension-manager-controls .switch .thumb { width: 14px; height: 14px; top: 3px; left: 3px; }
-.extension-manager-controls .switch input:checked + .track + .thumb { transform: translateX(18px); }
+.extension-manager-controls .switch { --sw-w: 38px; --sw-h: 22px; --sw-thumb: 16px; }
 
 /* Access on this site panel */
 .access-panel { padding: 6px 18px 14px; }
@@ -1133,10 +1131,8 @@
 .extension-tool-title { flex: 1; min-width: 0; }
 .extension-tool-category { display: block; margin-bottom: 2px; color: var(--text-faint); font-size: 9px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
 .extension-tool-title h3 { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
-.extension-tool-switch { width: 48px; height: 28px; margin-left: auto; }
+.extension-tool-switch { --sw-w: 48px; --sw-h: 28px; --sw-thumb: 20px; --sw-pad: 4px; margin-left: auto; }
 .extension-tool-switch .track { border-radius: var(--r-pill); }
-.extension-tool-switch .thumb { top: 4px; left: 4px; width: 18px; height: 18px; }
-.extension-tool-switch input:checked + .track + .thumb { transform: translateX(20px); }
 .extension-tool-switch input:checked + .track + .thumb { background: var(--accent-ink, #1a1200); }
 .extension-tool-switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 3px; }
 .extension-tool-description { flex: 1; margin: 13px 0 14px; color: var(--text-dim); font-size: 11.5px; line-height: 1.6; }

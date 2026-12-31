@@ -1,6 +1,6 @@
 {
   "name": "vespera-browser",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Vespera \u2014 a private, community-first browser on Tauri v2 (native browser views) with a browser-hosted web preview.",
   "type": "commonjs",
   "scripts": {

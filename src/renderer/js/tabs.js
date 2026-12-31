@@ -708,8 +708,8 @@ export class TabManager {
     // overlays the letter and removes it on load; on error the icon
     // removes itself and the letter shows. Side-by-side in the 15px
     // grid box, they used to clip each other.
-    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
-    return tab.url.startsWith('vespera://') ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
+    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback" aria-hidden="true">${icon('globe')}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
+    return tab.url.startsWith('vespera://') ? icon('sparkle') : icon('globe');
   }
   audioHtml(tab) {
     const mode = this.getSettings()?.tabBehavior?.tabAudioMode || 'click-to-mute';

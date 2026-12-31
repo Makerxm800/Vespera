@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS = {
   siteZoom: {},                  // hostname -> zoom factor
   pageZoomDefault: 1,
   fontSize: 'medium',            // small | medium | large | xlarge (browser UI text)
+  fontFamily: 'system',          // system | rounded | serif | mono (whole UI font)
   spellcheck: true,
   translateLanguage: '', // '' = browser language
   newtab: { showClock: true, showShortcuts: true, showRecent: true },
@@ -113,7 +114,9 @@ function normalizedExtras(settings) {
   out.siteZoom = (settings.siteZoom && typeof settings.siteZoom === 'object' && !Array.isArray(settings.siteZoom)) ? settings.siteZoom : {};
   out.newtab = { ...DEFAULT_SETTINGS.newtab, ...(settings.newtab || {}) };
   out.accessibility = { ...DEFAULT_SETTINGS.accessibility, ...(settings.accessibility || {}) };
-  if (!['small', 'medium', 'large', 'xlarge'].includes(out.fontSize)) out.fontSize = 'medium';
+if (!['small', 'medium', 'large', 'xlarge'].includes(out.fontSize)) out.fontSize = 'medium';
+  if (!['system', 'rounded', 'serif', 'mono'].includes(out.fontFamily)) out.fontFamily = 'system';
+  out.memorySaverMinutes = [5, 15, 30, 60].includes(Number(out.memorySaverMinutes)) ? Number(out.memorySaverMinutes) : 15;
   out.pageZoomDefault = Math.max(.5, Math.min(2, Number(out.pageZoomDefault) || 1));
   // Appearance values are normalized here so a stale/corrupt persisted value
   // (e.g. theme "Dark", a wallpaper saved as a bare string) can never leave
@@ -254,10 +257,14 @@ export const state = {
     bus.emit('bookmarks', this.bookmarks);
     this.pushSync('bookmarks', { items: this.bookmarks, deleted: this.deletedBookmarks });
   },
-  addBookmark({ title, url, favicon }) {
+  addBookmark({ title, url, favicon } = {}) {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || url.length > 4096) return false;
     if (this.bookmarks.some((b) => b.url === url)) return false;
     delete this.deletedBookmarks[url];
-    this.bookmarks.unshift({ id: 'b_' + Math.random().toString(36).slice(2, 10), title, url, favicon: favicon || '', createdAt: Date.now() });
+    // Cap title/favicon: a hostile page title or a giant data-URL favicon
+    // must not blow up storage/rendering when bookmarked.
+    const safeFavicon = typeof favicon === 'string' && favicon.length <= 2048 ? favicon : '';
+    this.bookmarks.unshift({ id: 'b_' + Math.random().toString(36).slice(2, 10), title: String(title || url).slice(0, 300), url, favicon: safeFavicon, createdAt: Date.now() });
     this.saveBookmarks();
     return true;
   },
@@ -506,10 +513,14 @@ export function applyAppearance() {
   document.body.classList.toggle('vertical-tabs', s.tabLayout === 'vertical');
   document.body.classList.toggle('focus-mode', Boolean(s.extensions?.focusMode));
   setData(root, 'fontSize', s.fontSize || 'medium');
+  setData(root, 'fontFamily', ['rounded', 'serif', 'mono'].includes(s.fontFamily) ? s.fontFamily : 'system');
   setData(root, 'contrast', s.accessibility?.highContrast ? 'high' : 'normal');
   setData(root, 'focusHighlight', s.accessibility?.focusHighlight === false ? 'off' : 'on');
-  const omni = document.getElementById('omni-input');
-  if (omni) omni.spellcheck = s.spellcheck !== false;
+  // Spellcheck applies to every Vespera text field (except fields that
+  // explicitly opt out with spellcheck="false" in markup, e.g. URLs),
+  // and re-applies live when the setting toggles.
+  document.querySelectorAll('input:not([type="password"]):not([type="url"]):not([type="email"]), textarea')
+    .forEach((el) => { if (el.getAttribute('spellcheck') !== 'false' || el.dataset.spellcheckManaged) { el.spellcheck = s.spellcheck !== false; el.dataset.spellcheckManaged = '1'; } });
   setData(root, 'wpDrift', s.wallpaperDrift === false ? 'off' : 'on');
   // The cache key must describe the actual wallpaper choice. The old key
   // joined the wallpaper *object* ("[object Object]") plus fields that do

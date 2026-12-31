@@ -3,11 +3,13 @@ import { state, applyAppearance, bus } from './state.js';
 import { platform } from './platform.js';
 import { TabManager, TAB_GROUP_COLORS, animateViewEntry } from './tabs.js';
 import { initTabHover } from './tab-hover.js';
+import { initTooltips } from './tooltips.js';
 import { initOmnibox } from './omnibox.js';
 import { toggleShields, updateShieldBadge, hostOf } from './shields.js';
 import { openPalette, closePalette, paletteOpen } from './palette.js';
 import { toast, escapeHtml } from './toasts.js';
 import { icon } from './icons.js';
+import { createNavGuard } from '../../shared/nav-guard.mjs';
 import { classifyInput, buildSearchUrl, encodeSearchQuery, isInternal, internalPageKey, INTERNAL_PAGES, cleanTrackingParams, safeTabUrl, SEARCH_ENGINES } from '../../shared/privacy-utils.mjs';
 import { droppedLink, isLinkDrag } from '../../shared/link-input.mjs';
 import { closePopover, openPopover } from './popover.js';
@@ -29,6 +31,7 @@ import { extensionSiteAccess } from '../../shared/extensions.mjs';
 import { renderReader, renderNotFound } from './pages/tools.js';
 import { renderUpdates } from './pages/updates.js';
 import { renderAbout } from './pages/about.js';
+import { renderTaskManager } from './pages/task-manager.js';
 import { bridge } from './app-bridge.js';
 import { initProfileMenu } from './profile-menu.js';
 import { maybeShowWhatsNew, compareVersions, APP_VERSION } from './whats-new.js';
@@ -44,8 +47,9 @@ const PAGE_RENDERERS = {
   'vespera://logs': renderLogs, 'vespera://extensions': renderExtensions,
   'vespera://reader': renderReader,
   'vespera://updates': renderUpdates, 'vespera://about': renderAbout,
+  'vespera://task-manager': renderTaskManager,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.4.1';
+let tabs, omnibox, saveTimer, serviceVersion = '1.4.2';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -109,10 +113,11 @@ function openSettingsPopup(section = '') {
     refreshPage: () => renderSettings(body, ctx),
     reload: () => reload(), reader: () => openReader(),
     version: () => serviceVersion, diagnostics: () => diagnostics,
+    getAllTabs: () => tabs.tabs,
+    closeTabById: (id) => tabs.close(id),
+    activateTab: (id) => tabs.activate(id),
     download: downloadUrl, back: () => goBack(),
   };
-  try { renderSettings(body, ctx); } catch (err) { diagnostic(err.stack || err.message); }
-  if (section) requestAnimationFrame(() => { const link = body.querySelector(`.settings-nav [data-section="${CSS.escape(section)}"]`); if (link) link.click(); else body.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }); });
   dialog.querySelector('[data-settings-close]').onclick = close;
   // Explicit Escape handling: native dialog cancel can be swallowed when
   // another overlay's keydown handler calls preventDefault first (seen in
@@ -120,12 +125,20 @@ function openSettingsPopup(section = '') {
   dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
   dialog.querySelector('[data-settings-full]').onclick = () => { close(); openSettingsPage(section); };
   dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
-  dialog.addEventListener('cancel', () => { dialog.remove(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); platform.syncGuests(); });
+  dialog.addEventListener('cancel', () => { dialog.remove(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); platform.syncGuests(true); });
+  // Open FIRST, render second. Rendering the whole settings page into a
+  // closed (display:none) dialog and only then showModal() left the
+  // first open clipped at the top with the native guest still covering
+  // the body — only the header, above the guest, was visible. Opening
+  // and hiding the guest immediately, before the heavy render, makes
+  // the first open identical to every later one.
   if (typeof dialog.showModal === 'function') dialog.showModal();
   else dialog.setAttribute('open', '');
-  dialog.querySelector('[data-settings-close]')?.focus({ preventScroll: true });
   window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
-  platform.syncGuests();
+  platform.syncGuests(true);
+  try { renderSettings(body, ctx); } catch (err) { diagnostic(err.stack || err.message); }
+  if (section) requestAnimationFrame(() => { const link = body.querySelector(`.settings-nav [data-section="${CSS.escape(section)}"]`); if (link) link.click(); else body.querySelector('#' + CSS.escape(section))?.scrollIntoView({ block: 'start' }); });
+  dialog.querySelector('[data-settings-close]')?.focus({ preventScroll: true });
 }
 /** A sleeping tab keeps its place, title and history but frees the page it was showing. */
 function wakeTab(tab) {
@@ -197,8 +210,9 @@ function openInTab(tab, url, { push = true, reuseGuest = false } = {}) {
         if (!loading) { clearTimeout(tab.loadTimer); applyPageExtensions(tab); state.addHistory({ title: tab.title, url: tab.url }); }
         tabs.update(tab);
       },
-      onTitle: (title) => { if (title) { tabs.update(tab, { title }); state.addHistory({ title, url: tab.url }); } },
+      onTitle: (title) => { tab._guestProgressAt = Date.now(); if (title) { tabs.update(tab, { title }); state.addHistory({ title, url: tab.url }); } },
       onUrl: (next) => {
+        tab._guestProgressAt = Date.now();
         if (!safeTabUrl(next, { allowFile: platform.isDesktop }) || isInternal(next)) return;
         // Native back/forward: move the entry pointer instead of
         // rewriting the current entry.
@@ -215,8 +229,15 @@ function openInTab(tab, url, { push = true, reuseGuest = false } = {}) {
         if (typeof favicon === 'string' && /^(https?:|data:image\/)/.test(favicon)) tabs.update(tab, { favicon });
       },
       onLoaded: ({ url: loadedUrl } = {}) => {
+        tab._guestProgressAt = Date.now();
         applySiteZoom(tab, loadedUrl || tab.url);
-        if (state.settings.spellcheck === false) platform.evalInPage(tab.view, "document.querySelectorAll('input,textarea,[contenteditable]').forEach((el) => { el.spellcheck = false; })").catch(() => {});
+        applyPageExtensions(tab);
+        // Real tab-hover thumbnail: capture the page once it has loaded
+        // (captureForTab was defined but never called, so native tabs
+        // only ever showed the letter fallback).
+        clearTimeout(tab._previewCaptureTimer);
+        tab._previewCaptureTimer = setTimeout(() => tabHover?.captureForTab(tab), 700);
+        platform.evalInPage(tab.view, `document.querySelectorAll('input,textarea,[contenteditable]').forEach((el) => { el.spellcheck = ${state.settings.spellcheck !== false}; })`).catch(() => {});
       },
       onLogin: (data) => { void handleLoginSubmit(tab, data); },
       onLoginForm: (data) => { if (tab.id === tabs.activeId) void maybeOfferAutofill(tab, data?.url || tab.url); },
@@ -244,7 +265,19 @@ function openInTab(tab, url, { push = true, reuseGuest = false } = {}) {
     contentEl.appendChild(tab.view);
     platform.navigateView(tab.view, url, { reuseIfSame: reuseGuest });
     state.addHistory({ title: tab.title, url });
-    tab.loadTimer = setTimeout(() => { if (tab.loading && tab.view) showLoadError(tab, 'This page is taking longer than expected. You can retry or open the original site.'); }, 25000);
+    tab._guestProgressAt = Date.now();
+    const armLoadTimer = () => {
+      clearTimeout(tab.loadTimer);
+      tab.loadTimer = setTimeout(() => {
+        if (!tab.loading || !tab.view) return;
+        // A native guest that is still reporting progress (navigated /
+        // title / loaded) is not a failed page — re-arm instead of
+        // dropping the error fallback over a slow search result.
+        if (Date.now() - (tab._guestProgressAt || 0) < 20000) { armLoadTimer(); return; }
+        showLoadError(tab, 'This page is taking longer than expected. You can retry or open the original site.');
+      }, 25000);
+    };
+    armLoadTimer();
   }
   tab.view.classList.toggle('hidden', tabs.activeId !== tab.id);
   if (tabs.activeId === tab.id) animateViewEntry(tab.view);
@@ -315,6 +348,12 @@ function updateChromeFor(tab) {
   document.querySelectorAll('[data-nav]').forEach((el) => el.classList.toggle('active',
     Boolean(tab._internal && el.dataset.nav === internalPageKey(tab.url))));
   syncStoreBanner(tab);
+  // Refresh the hover thumbnail for the tab now in front (guarded
+  // inside captureForTab against repeats for the same URL).
+  if (!tab._internal && !tab.loading) {
+    clearTimeout(tab._previewCaptureTimer);
+    tab._previewCaptureTimer = setTimeout(() => tabHover?.captureForTab(tab), 900);
+  }
   const zp = $('zoom-pill');
   if (zp) { const pct = Math.round((tab.zoom || 1) * 100); zp.textContent = pct + '%'; zp.classList.toggle('hidden', pct === 100 || tab._internal); }
  
@@ -484,6 +523,7 @@ function buildRail() {
 }
 function renderBookmarksBar() {
   const bar = $('bookmarks-bar');
+  if (!bar) return;
   bar.classList.toggle('hidden', !state.settings.showBookmarksBar);
   syncSavedGroups();
   const groupChips = savedGroups().map((g, i) => `<button class="bookmark-chip saved-group-chip" data-saved-group="${i}" title="Saved group: ${escapeHtml(g.group.title)} (${g.tabs.length} tabs)"><span class="group-dot" data-group-color="${escapeHtml(g.group.color)}"></span><span>${escapeHtml(g.group.title)}</span></button>`).join('');
@@ -505,14 +545,29 @@ function renderBookmarksBar() {
     chip.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); const list = savedGroups(); const g = list[Number(chip.dataset.savedGroup)]; if (g) { list.splice(Number(chip.dataset.savedGroup), 1); writeSavedGroups(list); toast(`Removed “${g.group.title}” from saved groups.`, 'info'); renderBookmarksBar(); } };
   });
 }
-function goBack(tab = tabs.active) {
+const navGuard = createNavGuard(300);
+function guardedNav(tab, direction) {
+  if (!tab) return;
+  const decision = navGuard.press(tab.id, direction);
+  if (decision === 'run') { direction === 'back' ? goBackNow(tab) : goForwardNow(tab); return; }
+  if (decision === 'queue') {
+    clearTimeout(tab._navPendingTimer);
+    tab._navPendingTimer = setTimeout(() => {
+      const dir = navGuard.takePending(tab.id);
+      if (dir && tabs.tabs.includes(tab)) dir === 'back' ? goBackNow(tab) : goForwardNow(tab);
+    }, 320);
+  }
+}
+function goBack(tab = tabs.active) { guardedNav(tab, 'back'); }
+function goForward(tab = tabs.active) { guardedNav(tab, 'forward'); }
+function goBackNow(tab) {
   if (!tab) return;
   const target = tab.entries[tab.entryIndex - 1];
   if (target && !isInternal(target.url) && platform.back(tab.view)) return;
   if (tab.entryIndex <= 0) return;
   tab.entryIndex--; openInTab(tab, tab.entries[tab.entryIndex].url, { push: false, reuseGuest: true });
 }
-function goForward(tab = tabs.active) {
+function goForwardNow(tab) {
   if (!tab) return;
   const target = tab.entries[tab.entryIndex + 1];
   if (target && !isInternal(target.url) && platform.forward(tab.view)) return;
@@ -535,8 +590,9 @@ function reload(tab = tabs.active) {
   tab.loadTimer = setTimeout(() => { if (tab.loading) showLoadError(tab, 'The site did not respond. Try again or open the original.'); }, 25000);
 }
 function bookmarkActive() {
+  try {
   const tab = tabs.active;
-  if (!tab || tab._internal) return toast('Open a website to bookmark it.', 'info');
+  if (!tab || tab._internal || !/^https?:\/\//i.test(tab.url || '')) return toast('Open a website to bookmark it.', 'info');
   const existing = state.bookmarks.find((b) => b.url === tab.url);
   if (existing) {
     state.removeBookmark(existing.id);
@@ -548,6 +604,11 @@ function bookmarkActive() {
       onAction: () => { const b = state.bookmarks.find((x) => x.url === tab.url); if (b) state.removeBookmark(b.id); updateChromeFor(tab); } });
   }
   updateChromeFor(tab);
+  } catch (err) {
+    // Bookmarking must never take the browser down with it.
+    diagnostic('bookmark: ' + (err?.message || err));
+    toast('That bookmark could not be saved. The page is still open.', 'error');
+  }
 }
 async function setZoom(delta, reset = false) {
   const tab = tabs.active;
@@ -571,6 +632,7 @@ function toggleTabMute(id) {
   platform.setAudioMuted(tab.view, tab.muted);
   tabs.update(tab, { muted: tab.muted });
 }
+window.addEventListener('vespera:private-window-failed', (e) => toast(e.detail || 'Could not open a private window.', 'error'));
 function createPrivateSession() {
   if (!openPrivateWindow()) {
     toast('Private windows open in the Vespera desktop app.', 'info');
@@ -981,7 +1043,8 @@ async function pagePictureInPicture() {
 function translatePage() {
   const t = tabs.active;
   if (!t || t._internal || !/^https?:/.test(t.url)) return toast('Open a website to translate it.', 'info');
-  const tl = (state.settings.translateLanguage || navigator.language || 'en').split('-')[0];
+  const rawTl = state.settings.translateLanguage || navigator.language || 'en';
+  const tl = /^zh/i.test(rawTl) ? 'zh-CN' : rawTl.split('-')[0];
   tabs.add('https://translate.google.com/translate?sl=auto&tl=' + encodeURIComponent(tl) + '&u=' + encodeURIComponent(t.url));
   toast('Translating via Google Translate — the page URL is sent to Google.', 'info', 5000);
 }
@@ -1016,7 +1079,7 @@ function openMenu(anchor) {
     ${item('newtab', 'plus', 'New tab', 'Ctrl+T')}${item('newwindow', 'window', 'New window', 'Ctrl+N')}
     ${item('private', 'eyeOff', state.private ? 'Private window' : 'New private window', 'Ctrl+Shift+N')}
     <div class="menu-sep"></div>
-    ${item('history', 'history', 'History')}${item('downloads', 'download', 'Downloads', 'Ctrl+J')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('tab-groups', 'split', 'New tab group')}${item('extensions', 'puzzle', 'Extensions')}${item('reading-list', 'reader', 'Reading list')}${item('delete-data', 'trash', 'Delete browsing data…', 'Ctrl+Shift+Del')}
+    ${item('history', 'history', 'History')}${item('downloads', 'download', 'Downloads', 'Ctrl+J')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('tab-groups', 'split', 'New tab group')}${item('extensions', 'puzzle', 'Extensions')}${item('task-manager', 'activity', 'Task Manager', 'Shift+Esc')}${item('reading-list', 'reader', 'Reading list')}${item('delete-data', 'trash', 'Delete browsing data…', 'Ctrl+Shift+Del')}
     <div class="menu-sep"></div>
     <div class="zoom-row"><span>Zoom</span><button class="icon-btn" data-act="zoom-out" title="Zoom out">−</button><b id="zoom-value">${Math.round(tabs.active.zoom * 100)}%</b><button class="icon-btn" data-act="zoom-in" title="Zoom in">+</button><button class="icon-btn" data-act="zoom-reset" title="Reset zoom">${icon('refresh')}</button><button class="icon-btn" data-act="fullscreen" title="Fullscreen (F11)">${icon('expand')}</button></div>
     ${item('find', 'search', 'Find in page', 'Ctrl+F')}${item('print', 'print', 'Print…', 'Ctrl+P')}${item('share', 'share', 'Copy link to share')}
@@ -1067,7 +1130,7 @@ function openMenu(anchor) {
       case 'tab-settings': navigate('vespera://settings#tabs'); break;
       case 'tour': showTour(); break;
       case 'private': createPrivateSession(); break;
-      case 'history': case 'bookmarks': case 'reading-list': case 'downloads': case 'extensions': case 'privacy': case 'community': case 'account': case 'logs': case 'welcome': case 'updates': case 'about': tabs.add('vespera://' + act); break;
+      case 'history': case 'bookmarks': case 'reading-list': case 'downloads': case 'extensions': case 'privacy': case 'community': case 'account': case 'logs': case 'welcome': case 'updates': case 'about': case 'task-manager': tabs.add('vespera://' + act); break;
       case 'settings': openSettingsPage(); break;
       case 'check-update': navigate('vespera://updates'); break;
       case 'customize': navigate('vespera://settings#appearance'); break;
@@ -1127,16 +1190,32 @@ function wireWindowControls() {
     let maximizedNow = false;
     const wireInstant = (btn, action, optimistic) => {
       let firedAt = 0;
+      const fire = () => {
+        firedAt = Date.now();
+        optimistic?.();
+        // A failed window command must not look like a dead button:
+        // say so (the old code swallowed it into the console).
+        Promise.resolve(action()).then((ok) => {
+          if (ok === false) toast('That window control is not available right now.', 'error');
+        }).catch(() => toast('That window control is not available right now.', 'error'));
+      };
+      // Instant: act on pointerdown, in the capture phase, and stop the
+      // event there — titlebar drag handling and the tab hover card's
+      // document pointerdown must never swallow a window-button press.
       btn.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
-        firedAt = Date.now();
+        e.preventDefault();
+        e.stopPropagation();
         btn.classList.add('wc-pressed');
-        optimistic?.();
-        Promise.resolve(action()).catch(() => {});
-      });
-      btn.addEventListener('pointerup', () => btn.classList.remove('wc-pressed'));
-      btn.addEventListener('pointerleave', () => btn.classList.remove('wc-pressed'));
-      btn.onclick = (e) => { if (Date.now() - firedAt > 350) { optimistic?.(); action(); } };
+        fire();
+      }, { capture: true });
+      const release = () => btn.classList.remove('wc-pressed');
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+      // Keyboard (Enter/Space) and any pointer path that missed
+      // pointerdown still fire via click, deduped against the press.
+      btn.onclick = () => { if (Date.now() - firedAt > 350) fire(); };
     };
     wireInstant(min, () => platform.minimize());
     wireInstant(max, () => platform.maximize(), () => { maximizedNow = !maximizedNow; paintMaximize(maximizedNow); });
@@ -1173,7 +1252,7 @@ function paletteActions() {
     { title: 'Reopen Closed Tab', icon: 'refresh', kbd: 'Ctrl+Shift+T', run: () => tabs.reopenClosed() || toast('No recently closed tabs.', 'info') },
     { title: 'Take the Vespera Tour', icon: 'sparkle', run: showTour },
     { title: 'New Private Window', icon: 'eyeOff', kbd: 'Ctrl+Shift+N', run: createPrivateSession },
-    ...['settings', 'extensions', 'privacy', 'community', 'history', 'bookmarks', 'reading-list', 'downloads', 'account', 'welcome', 'updates', 'about'].map((page) => ({ title: 'Open ' + (INTERNAL_PAGES['vespera://' + page]?.title || page), icon: INTERNAL_PAGES['vespera://' + page]?.icon || 'sparkle', run: go('vespera://' + page) })),
+    ...['settings', 'extensions', 'task-manager', 'privacy', 'community', 'history', 'bookmarks', 'reading-list', 'downloads', 'account', 'welcome', 'updates', 'about'].map((page) => ({ title: 'Open ' + (INTERNAL_PAGES['vespera://' + page]?.title || page), icon: INTERNAL_PAGES['vespera://' + page]?.icon || 'sparkle', run: go('vespera://' + page) })),
     { title: 'Customize wallpaper & colors', icon: 'palette', run: go('vespera://settings#appearance') },
     { title: 'Toggle Theme', icon: 'moon', run: () => state.set('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
     { title: 'Toggle Vertical Tabs', icon: 'split', run: () => state.set('tabLayout', state.settings.tabLayout === 'vertical' ? 'horizontal' : 'vertical') },
@@ -1188,7 +1267,7 @@ function paletteActions() {
   ];
 }
 async function showExtensionsMenu(anchor) {
-  const pop = openPopover(anchor, '<div class="menu-label">Extensions</div><div class="popover-copy">Loading extensions…</div>', { className: 'menu browser-menu extensions-menu', label: 'Installed extensions' });
+  const pop = openPopover(anchor, '<div class="menu-label">Extensions</div><div class="popover-copy">Loading extensions…</div>', { className: 'menu browser-menu extensions-menu', label: 'Installed extensions', toggleKey: 'extensions-menu' });
   if (!pop) return;
   const trigger = $('btn-extensions');
   trigger?.setAttribute('aria-expanded', 'true');
@@ -1199,6 +1278,7 @@ async function showExtensionsMenu(anchor) {
     try { items = await window.vespera.extensions.list() || []; }
     catch (err) { diagnostic('Could not list extensions: ' + err.message); }
   }
+  if (!pop.el.isConnected) return; // closed while loading: do not resurrect
   updateExtensionActions(items);
   const extIcon = (ext) => typeof ext.icon === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(ext.icon)
     ? '<img src="' + ext.icon + '" alt="" referrerpolicy="no-referrer">' : icon('puzzle');
@@ -1274,7 +1354,7 @@ function showExtensionAction(anchor, ext) {
   // Extension pages run in a sandboxed frame: Vespera supports a subset
   // of Chrome extension APIs, not the full Chrome runtime.
   const frameHtml = `<iframe class="extension-action-frame${isOptions ? ' is-options' : ''}" src="${escapeHtml(extensionPageUrl(ext, rel))}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" title="${escapeHtml(label)}"></iframe>`;
-  const pop = openPopover(anchor, `<div class="extension-action-popup-head"><span>${icon('puzzle')}</span><b>${escapeHtml(label)}</b><span class="grow"></span><button class="icon-btn" data-dismiss aria-label="Close extension ${isOptions ? 'options' : 'popup'}" title="Close">${icon('x')}</button></div>${frameHtml}`, { className: 'popover extension-action-popover', label });
+  const pop = openPopover(anchor, `<div class="extension-action-popup-head"><span>${icon('puzzle')}</span><b>${escapeHtml(label)}</b><span class="grow"></span><button class="icon-btn" data-dismiss aria-label="Close extension ${isOptions ? 'options' : 'popup'}" title="Close">${icon('x')}</button></div>${frameHtml}`, { className: 'popover extension-action-popover', label, toggleKey: 'extension-action:' + ext.id });
   if (!pop) return;
   const frame = pop.el.querySelector('iframe');
   frame?.addEventListener('error', () => {
@@ -1725,6 +1805,9 @@ function wireKeyboard() {
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     const field = /^(input|textarea|select)$/i.test(e.target.tagName) || e.target.isContentEditable;
+    if (e.key === 'Escape' && e.shiftKey) {
+      e.preventDefault(); tabs.add('vespera://task-manager'); return;
+    }
     if (e.key === 'Escape') {
       const settingsPopup = document.querySelector('dialog.settings-popup');
       if (settingsPopup) { e.preventDefault(); settingsPopup.querySelector('[data-settings-close]')?.click(); return; }
@@ -1856,6 +1939,7 @@ function boot() {
     allowFileUrls: platform.isDesktop,
   });
   tabHover = initTabHover(tabs, () => state.settings);
+  initTooltips();
   buildRail(); positionTabUI(); renderBookmarksBar();
   omnibox = initOmnibox({ onNavigate: (target) => { if (target.newTab) tabs.add(target.kind === 'search' ? buildSearchUrl(target.value, state.settings.searchEngine, state.settings.customSearchEngines) : target.value); else navigate(target.value, { kind: target.kind }); focusPageSoon(); }, });
   window.__vesperaPaletteSearch = (value) => {
@@ -1916,6 +2000,9 @@ function boot() {
     applyAppearance(); omnibox?.refreshEngine(); positionTabUI(); tabs.render(); renderBookmarksBar(); updateExtensionActions();
     tabHover?.close();
     tabs.focusActiveStrip();
+    for (const tab of tabs.tabs) if (!tab._internal && tab.view) {
+      platform.evalInPage(tab.view, `document.querySelectorAll('input,textarea,[contenteditable]').forEach((el) => { el.spellcheck = ${state.settings.spellcheck !== false}; })`).catch(() => {});
+    }
     if (previousDark !== state.settings.extensions.darkPages) {
       previousDark = state.settings.extensions.darkPages;
       for (const tab of tabs.tabs) if (!tab._internal) platform.isGuestView(tab.view) ? applyPageExtensions(tab) : reload(tab);

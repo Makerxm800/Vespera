@@ -85,7 +85,7 @@ test('backup restore validates, sanitizes and merges without secrets', () => {
 test('Twilight refresh layer linked; X buttons red hover, no spin', () => {
   assert.match(read('src/renderer/index.html'), /vespera-140\.css/);
   const css = read('src/renderer/styles/vespera-140.css');
-  assert.match(css, /\.wc-close:hover\{background:#e5484d/);
+  assert.match(css, /\.wc-close:hover[^{]*\{background:#e81123/);
   assert.doesNotMatch(css, /transform:[^}]*rotate/);
   assert.match(css, /input\[type="password"\]/);
 });

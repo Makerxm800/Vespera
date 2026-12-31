@@ -263,7 +263,7 @@ body.desktop .window-controls { display: flex; }
   box-shadow: var(--shadow);
   overflow: hidden;
   z-index: 60;
-  max-height: 380px;
+  max-height: min(320px, 42dvh);
   overflow-y: auto;
 }
 .suggestion {
@@ -928,9 +928,7 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
 .extensions-menu .menu-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .extension-menu-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 2px; border-bottom: 1px solid var(--border); }
 .extension-menu-row.is-disabled { opacity: .55; }
-.extension-menu-row .switch { width: 34px; height: 20px; flex: none; }
-.extension-menu-row .switch .thumb { width: 12px; height: 12px; top: 3px; left: 3px; }
-.extension-menu-row .switch input:checked + .track + .thumb { transform: translateX(14px); }
+.extension-menu-row .switch { --sw-w: 36px; --sw-h: 21px; --sw-thumb: 15px; flex: none; }
 .extension-menu-row .icon-btn { width: 26px; height: 26px; flex: none; color: var(--text-faint); }
 .extension-menu-row .icon-btn:hover { color: var(--text); background: var(--surface-2); }
 .extension-menu-row .icon-btn.is-pinned { color: var(--accent); }
@@ -966,9 +964,7 @@ body.focus-mode .sidebar, body.focus-mode .bookmarks-bar { display: none !import
 .shields-popover .pop-head { padding:12px 14px; }
 .shields-popover .pop-body { padding:10px 14px 12px; gap:8px; }
 .shields-popover .pop-body .btn { min-height:30px; padding:6px 10px; font-size:12px; justify-content:flex-start; }
-.shields-popover .pop-body .switch { width:38px; height:22px; }
-.shields-popover .pop-body .switch .thumb { width:14px; height:14px; top:3px; left:3px; }
-.shields-popover .pop-body .switch input:checked + .track + .thumb { transform:translateX(16px); }
+.shields-popover .pop-body .switch { --sw-w:38px; --sw-h:22px; --sw-thumb:16px; }
 .recent-downloads-menu { width:min(340px, calc(100vw - 16px)); max-width:calc(100vw - 16px); }
 .recent-download-row { width:100%; display:flex; gap:10px; align-items:center; text-align:left; padding:9px 7px; border:0; border-radius:9px; background:transparent; cursor:pointer; }
 .recent-download-row:hover { background:var(--surface-2); }
@@ -1254,12 +1250,17 @@ dialog.vespera-tour::backdrop { background: rgba(5, 7, 18, .60); backdrop-filter
 .settings-gear-btn:hover svg { transform: rotate(40deg); }
 .settings-gear-btn:active svg { transform: rotate(40deg) scale(.92); }
 dialog.settings-popup {
-  /* Fixed + inset/margin auto: UA dialog positioning with display:flex
-     clipped the top under the titlebar on shorter windows. */
-  position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+  /* Explicit centering: fixed at 50%/50% with a translate, sized to
+     the viewport with a vh fallback before dvh. The old inset:0 +
+     margin:auto relied on UA dialog sizing and clipped the top on
+     first open / shorter windows. */
+  position: fixed; inset: auto; left: 50%; top: 50%;
+  transform: translate(-50%, -50%); margin: 0; box-sizing: border-box;
   width: min(980px, calc(100vw - 32px));
+  height: min(820px, calc(100vh - 32px));
   height: min(820px, calc(100dvh - 32px));
-  max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px);
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
   padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-xl);
   background: var(--surface); color: var(--text); box-shadow: var(--shadow);
   overflow: hidden;
@@ -1293,7 +1294,7 @@ dialog.settings-popup::backdrop { background: rgba(5, 7, 18, .62); backdrop-filt
 .menu-toggle-row .menu-switch i {
   width: 18px; height: 18px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 3px rgba(10,16,30,.35);
-  transition: transform .26s cubic-bezier(.22,1.05,.36,1);
+  transition: transform .22s cubic-bezier(.22,.8,.28,1);
 }
 .menu-toggle-row[aria-checked="true"] .menu-switch { background: var(--accent); }
 .menu-toggle-row[aria-checked="true"] .menu-switch i { transform: translateX(16px); }

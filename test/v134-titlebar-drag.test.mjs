@@ -19,13 +19,13 @@ test('hovercard insets guest, never blanks; native preview fallback site card',(
  assert.match(p,/INSET_OVERLAYS/); assert.match(p,/overlayRects/);
  const h=read('src/renderer/js/tab-hover.js');
  assert.doesNotMatch(h,/Preview not available/);
- assert.match(h,/native view cannot be DOM-captured/);
+ assert.match(h,/capturePreview/); assert.match(p,/guest\.capture/);
 });
 test('context menu/popovers inset guest, only modals block',()=>{
  const p=read('src/renderer/js/platform.js');
  assert.doesNotMatch(p,/BLOCKING_OVERLAYS = \[[^\]]*\.menu/);
  assert.match(p,/INSET_OVERLAYS = '[^']*\.menu/);
- assert.match(p,/cheapest side/);
+ assert.match(p,/Deterministic inset/);
 });
 test('modern pill toasts with progress bar',()=>{
  const css=read('src/renderer/styles/chrome.css'), js=read('src/renderer/js/toasts.js');

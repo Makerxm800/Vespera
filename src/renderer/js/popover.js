@@ -11,8 +11,18 @@ export function closePopoverMatching(className) {
 export function popoverOpen(className) {
   return className ? Boolean(current?.el?.classList.contains(className)) : Boolean(current);
 }
-export function openPopover(anchor, html, { className = 'menu', label = 'Menu', onClose, align = 'end' } = {}) {
-  if (current?.anchor === anchor) { closePopover(); return null; }
+export function openPopover(anchor, html, { className = 'menu', label = 'Menu', onClose, align = 'end', toggleKey = null } = {}) {
+  // One overlay at a time, and toggle must work every time: a stale
+  // `current` whose element was already removed must not eat the next
+  // open as a "toggle close" (extension popup only opened once).
+  if (current && !current.el.isConnected) current = null;
+  const sameToggle = current && (current.anchor === anchor
+    || (toggleKey && current.toggleKey === toggleKey));
+  if (sameToggle) { closePopover(); return null; }
+  // Capture the anchor rect BEFORE closing the previous overlay: the
+  // anchor may live inside it (extension details inside the extensions
+  // menu) and would report a 0,0 rect once detached.
+  const anchorRect = anchor.getBoundingClientRect();
   closePopover();
   const el = document.createElement('div');
   el.className = className;
@@ -20,10 +30,10 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
   el.setAttribute('aria-label', label);
   el.innerHTML = html;
   document.body.appendChild(el);
-  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   anchor.setAttribute('aria-expanded', 'true');
   const place = () => {
-    const r = anchor.getBoundingClientRect();
+    const live = anchor.isConnected ? anchor.getBoundingClientRect() : anchorRect;
+    const r = live.width || live.height ? live : anchorRect;
     const margin = 8, gap = 7;
     const width = el.offsetWidth;
     const wantedLeft = align === 'context' ? r.left : r.right - width;
@@ -40,7 +50,14 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
     el.style.left = Math.max(margin, Math.min(wantedLeft, innerWidth - width - margin)) + 'px';
     el.style.top = Math.max(margin, Math.min(wantedTop, innerHeight - height - margin)) + 'px';
   };
+  el.style.maxWidth = 'calc(100vw - 16px)';
   place();
+  // Re-place once layout/fonts settle, then re-announce so the guest
+  // inset matches the final rect (search-tabs menu clipped on open).
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (el.isConnected) { place(); window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')); } });
+  // Announce only after placement: the guest syncs immediately on this
+  // event and must read the popover's final rect, not its unplaced one.
+  window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   const controller = new AbortController();
   const opts = { signal: controller.signal };
   const previouslyFocused = document.activeElement;
@@ -54,7 +71,7 @@ export function openPopover(anchor, html, { className = 'menu', label = 'Menu', 
     onClose?.();
     if (restoreFocus && previouslyFocused?.isConnected && el.contains(document.activeElement) === false && document.activeElement === document.body) previouslyFocused.focus?.({ preventScroll: true });
   };
-  current = { el, anchor, close };
+  current = { el, anchor, close, toggleKey };
   document.addEventListener('pointerdown', (e) => {
     if (!e.composedPath().includes(el) && !e.composedPath().includes(anchor)) close();
   }, opts);

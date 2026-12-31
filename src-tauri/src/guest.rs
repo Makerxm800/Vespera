@@ -202,7 +202,7 @@ pub fn set_shields_config(app: &AppHandle, cfg: Value) {
 
 fn label(id: &str) -> String { format!("guest-{}", id.chars().filter(|c| c.is_alphanumeric() || *c=='-' || *c=='_').collect::<String>()) }
 
-pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, url: String, private: bool, bounds: Value, shields_cfg: Value, extension_scripts: Vec<String>) -> Value {
+pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, url: String, private: bool, bounds: Value, shields_cfg: Value, extension_scripts: Vec<String>, owner_label: String) -> Value {
     let parsed = match url::Url::parse(&url) { Ok(u) if u.scheme()=="http"||u.scheme()=="https"||u.scheme()=="about" => u,
         _ => return json!({"ok":false,"message":"Only http/https pages open in guest tabs."}) };
     let lbl = label(&id);
@@ -211,8 +211,8 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
         set_shields_config(&app, shields_cfg);
         let _ = existing.navigate(parsed); let _ = existing.show(); return json!({"ok":true,"reused":true});
     }
-    let Some(window) = app.get_window(if private {"private"} else {"main"}).or_else(|| app.get_window("main")) else {
-        return json!({"ok":false,"message":"Main window not found."}); };
+    let Some(window) = app.get_window(&owner_label).or_else(|| app.get_window("main")) else {
+        return json!({"ok":false,"message":"Browser window not found."}); };
     let (x,y,w,h) = (bounds["x"].as_f64().unwrap_or(0.0), bounds["y"].as_f64().unwrap_or(120.0),
                       bounds["width"].as_f64().unwrap_or(1000.0).max(50.0), bounds["height"].as_f64().unwrap_or(700.0).max(50.0));
     let app_nav = app.clone(); let id_nav = id.clone(); let owner_label = window.label().to_string();
@@ -396,6 +396,50 @@ pub fn reload(app:&AppHandle,id:&str)->Value{ match wv(app,id){Some(w)=>{let _=w
 pub fn stop(app:&AppHandle,id:&str)->Value{ eval(app,id,"window.stop()") }
 pub fn eval(app:&AppHandle,id:&str,script:&str)->Value{ match wv(app,id){Some(w)=>match w.eval(script){Ok(())=>json!({"ok":true}),Err(e)=>json!({"ok":false,"message":e.to_string()})},None=>json!({"ok":false})} }
 pub fn zoom(app:&AppHandle,id:&str,factor:f64)->Value{ match wv(app,id){Some(w)=>{let _=w.set_zoom(factor);json!({"ok":true})},None=>json!({"ok":false})} }
+/// Real tab-hover thumbnail of the native guest page. The capture script
+/// serialises the visible page inside the guest (layout/text/colours,
+/// form values redacted, images as sized blocks) and returns an SVG data
+/// URL via eval_with_callback — plain guest_eval returns no value, which
+/// is why native tabs used to fall back to a letter tile. A dedicated
+/// command, so the login/eval paths are untouched. Bounded: a page that
+/// never answers resolves ok:false and the UI shows favicon + title.
+const CAPTURE_SCRIPT: &str = include_str!("../assets/guest-capture.js");
+pub async fn capture(app:&AppHandle,id:&str)->Value{
+    let Some(w)=wv(app,id) else {return json!({"ok":false,"message":"No guest tab."})};
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    if w.eval_with_callback(CAPTURE_SCRIPT, move |result| { let _ = sender.send(result); }).is_err() {
+        return json!({"ok":false,"message":"Capture is not available for this page."});
+    }
+    let raw = tauri::async_runtime::spawn_blocking(move || {
+        receiver.recv_timeout(std::time::Duration::from_millis(2500)).ok()
+    }).await.ok().flatten();
+    // eval_with_callback JSON-serialises the script result (a string).
+    let image = raw.as_deref()
+        .and_then(|s| serde_json::from_str::<String>(s).ok())
+        .unwrap_or_default();
+    if image.starts_with("data:image/svg+xml") && image.len() <= 600_000 {
+        json!({"ok":true,"image":image})
+    } else {
+        json!({"ok":false,"message":"This page could not be captured."})
+    }
+}
+/// Pollable HTML5 fullscreen state. The fullscreenchange anchor report
+/// can be swallowed inside a fullscreen element (YouTube), leaving the
+/// browser bars visible; the renderer polls this for the visible guest
+/// and hides chrome / expands the guest itself.
+pub async fn fullscreen_state(app:&AppHandle,id:&str)->Value{
+    let Some(w)=wv(app,id) else {return json!({"ok":false,"active":false})};
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    let script = "Boolean(document.fullscreenElement || document.webkitFullscreenElement)";
+    if w.eval_with_callback(script, move |result| { let _ = sender.send(result); }).is_err() {
+        return json!({"ok":false,"active":false});
+    }
+    let raw = tauri::async_runtime::spawn_blocking(move || {
+        receiver.recv_timeout(std::time::Duration::from_millis(900)).ok()
+    }).await.ok().flatten();
+    let active = raw.as_deref().map(|s| s.trim() == "true").unwrap_or(false);
+    json!({"ok":true,"active":active})
+}
 /// Push a script into every live guest (newly installed/enabled extension
 /// content scripts; the script itself match-gates and double-run-guards).
 pub fn eval_all(app: &AppHandle, script: &str) {

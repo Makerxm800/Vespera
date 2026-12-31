@@ -4,7 +4,6 @@
 //! system-settings message.
 
 use serde_json::json;
-use std::process::Command;
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn exe_path() -> String {
@@ -18,7 +17,7 @@ fn windows_registered(scheme: &str) -> bool {
     let key = format!(
         r"HKCU\Software\Microsoft\Windows\Shell\Associations\URLAssociations\{scheme}\UserChoice"
     );
-    let output = Command::new("reg")
+    let output = crate::proc::hidden_command("reg")
         .args(["query"])
         .arg(key)
         .args(["/v", "ProgId"])
@@ -34,7 +33,7 @@ fn windows_registry_add(key: &str, name: &str, value: &str) -> Result<(), String
     // Pass each registry argument directly to reg.exe. Building a shell command
     // and splitting it on whitespace breaks paths containing spaces and also
     // cannot safely quote the "%1" argument.
-    let mut command = Command::new("reg");
+    let mut command = crate::proc::hidden_command("reg");
     command.args(["add", key]);
     if name.is_empty() {
         command.arg("/ve");
@@ -92,7 +91,7 @@ fn windows_register() -> Result<bool, String> {
 
 #[cfg(target_os = "linux")]
 fn linux_registered() -> bool {
-    let output = Command::new("xdg-settings").arg("get").arg("default-web-browser").output();
+    let output = crate::proc::hidden_command("xdg-settings").arg("get").arg("default-web-browser").output();
     match output {
         Ok(o) if o.status.success() => {
             let text = String::from_utf8_lossy(&o.stdout).to_lowercase();
@@ -120,11 +119,11 @@ fn linux_register() -> Result<bool, String> {
     std::fs::write(dir.join(desktop), desktop_file).map_err(|e| format!("Could not write the desktop file. ({e})"))?;
     // Refresh the desktop database and bind the web schemes explicitly so
     // links from other apps reach Vespera on desktops that ignore xdg-settings.
-    let _ = Command::new("update-desktop-database").arg(&dir).status();
+    let _ = crate::proc::hidden_command("update-desktop-database").arg(&dir).status();
     for mime in ["x-scheme-handler/http", "x-scheme-handler/https"] {
-        let _ = Command::new("xdg-mime").args(["default", desktop, mime]).status();
+        let _ = crate::proc::hidden_command("xdg-mime").args(["default", desktop, mime]).status();
     }
-    let status = Command::new("xdg-settings").arg("set").arg("default-web-browser").arg(desktop).status();
+    let status = crate::proc::hidden_command("xdg-settings").arg("set").arg("default-web-browser").arg(desktop).status();
     match status {
         Ok(s) if s.success() => Ok(linux_registered()),
         _ => Err("The desktop environment declined the registration. Set Vespera in your system's default-applications settings.".to_string()),
@@ -204,9 +203,9 @@ pub fn open_settings() -> serde_json::Value {
         "xdg-settings:default-applications"
     };
     let status = if std::env::consts::OS == "windows" {
-        Command::new("cmd").args(["/c", "start", "", target]).status()
+        crate::proc::hidden_command("cmd").args(["/c", "start", "", target]).status()
     } else {
-        Command::new("xdg-open").arg(target).status()
+        crate::proc::hidden_command("xdg-open").arg(target).status()
     };
     match status {
         Ok(s) if s.success() => json!({ "ok": true }),
