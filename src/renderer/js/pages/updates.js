@@ -5,6 +5,12 @@ import { showWhatsNew, compareVersions } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
+  ['Downloads popover', 'Downloads open top-right like Chrome: progress, %, speed, time left, Open, Show in folder, pause/resume, cancel, retry and clear — with a toolbar badge. Pause really pauses, resume continues the partial file, and big files are no longer cut off by a timeout.'],
+  ['Lighter, tidier', 'The UI was embedded twice in the app; now it ships once, and preview-only code no longer rides along in the desktop build. New About page (vespera://about), chrome:// and about: addresses map to real Vespera pages, and menu labels say what they do.'],
+  ['Missing shortcuts restored', 'Ctrl+J downloads, Ctrl+S save page, Ctrl+U view source, Ctrl+N new window, Ctrl+Shift+D bookmark all tabs, Ctrl+Shift+Delete clear data, F12 inspect, Esc stops loading.'],
+  ['Downloads popover', 'Downloads open top-right like Chrome: progress, %, speed, time left, Open, Show in folder, pause/resume, cancel, retry and clear — with a toolbar badge. Pause really pauses, resume continues the partial file, and big files are no longer cut off by a timeout.'],
+  ['Lighter, tidier', 'The UI was embedded twice in the app; now it ships once, and preview-only code no longer rides along in the desktop build. New About page (vespera://about), chrome:// and about: addresses map to real Vespera pages, and menu labels say what they do.'],
+  ['Missing shortcuts restored', 'Ctrl+J downloads, Ctrl+S save page, Ctrl+U view source, Ctrl+N new window, Ctrl+Shift+D bookmark all tabs, Ctrl+Shift+Delete clear data, F12 inspect, Esc stops loading.'],
   ['Extensions actually run', 'Content scripts inject into real tabs, popup/options/background pages open with a working chrome.* bridge (tabs, storage, badge, notifications, scripting), and “Add to Vespera” installs from the Chrome Web Store. Request-blocking APIs Tauri cannot provide are flagged on the card, not faked.'],
   ['Silent updates', 'Check → download with progress → size-verified against the release → silent install and relaunch on Windows (AppImage self-replace on Linux; macOS opens the disk image, honestly).'],
   ['Backup restore + Twilight refresh', 'Restore a local backup (settings, bookmarks, history, reading list, saved groups) with validation, in a modernized dark/light Twilight UI.'],
@@ -20,7 +26,7 @@ function formatDate(value) {
 }
 
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '1.4.0';
+  const version = ctx.version?.() || '1.4.1';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">
@@ -44,7 +50,7 @@ export function renderUpdates(container, ctx) {
       </section>
       <section class="card account-card">
         <div class="account-card-head"><h2>Earlier releases</h2></div>
-        <div class="release-links"><a href="${RELEASES}/tag/v1.0.0" target="_blank" rel="noopener noreferrer">v1.0.0 ${icon('external')}</a> <a href="${RELEASES}/tag/v0.2.13" target="_blank" rel="noopener noreferrer">v0.2.13 ${icon('external')}</a></div>
+        <div class="release-links"><a class="btn btn-ghost" href="${RELEASES}/tag/v1.4.0" target="_blank" rel="noopener noreferrer">v1.4.0 ${icon('external')}</a></div>
       </section>
     </div>`;
   const status = container.querySelector('#update-status');

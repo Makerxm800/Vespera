@@ -5,7 +5,7 @@ import { downloadText } from '../downloads.js';
 
 export function renderReader(container, ctx) {
   const article = ctx.getActiveTab().reader;
-  if (!article) { container.innerHTML = '<div class="page"><h1>Reader View</h1><p>Open an article, then choose Reader View from the Extensions page or command palette.</p></div>'; return; }
+  if (!article) { container.innerHTML = '<div class="page"><div class="empty">' + icon('reader') + '<h1>Reader View</h1><p>Open an article page first, then right-click it and choose Reader View.</p><button class="btn btn-primary" id="reader-home">Take me home</button></div></div>'; container.querySelector('#reader-home').onclick = () => ctx.navigate('vespera://newtab'); return; }
   const size = state.settings.readerFontSize || 18;
   container.innerHTML = `<div class="reader-page"><div class="reader-toolbar"><button class="btn btn-ghost" id="reader-back">← Back to page</button><span class="chip">Reader View</span><span class="grow"></span><button class="icon-btn" id="reader-smaller" title="Smaller text">A−</button><output id="reader-size">${size}</output><button class="icon-btn" id="reader-larger" title="Larger text">A+</button><button class="btn btn-ghost" id="reader-font">Serif</button><button class="icon-btn" id="reader-save" title="Save article as text">${icon('download')}</button></div><article class="reader-article"><span class="eyebrow">${escapeHtml(new URL(article.url).hostname)}</span><h1>${escapeHtml(article.title)}</h1><div class="reader-meta">About ${Math.max(1, Math.ceil(article.text.split(/\s+/).length / 220))} min read · Extracted locally</div><div id="reader-text"></div></article></div>`;
   const text = container.querySelector('#reader-text'); text.textContent = article.text;
@@ -19,6 +19,7 @@ export function renderReader(container, ctx) {
 }
 
 export function renderNotFound(container, ctx) {
-  container.innerHTML = `<div class="page"><div class="empty">${icon('globe')}<h1>That Vespera page doesn’t exist.</h1><p>Try Home, Settings, History, Downloads, or Extensions.</p><button class="btn btn-primary" id="notfound-home">Take me home</button></div></div>`;
+  container.innerHTML = `<div class="page"><div class="empty">${icon('globe')}<h1>That Vespera page doesn’t exist.</h1><p>Check the address, or open one of these:</p><div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn btn-primary" id="notfound-home">Home</button><button class="btn" data-nf="vespera://settings">Settings</button><button class="btn" data-nf="vespera://history">History</button><button class="btn" data-nf="vespera://downloads">Downloads</button><button class="btn" data-nf="vespera://about">About Vespera</button></div></div></div>`;
   container.querySelector('#notfound-home').onclick = () => ctx.navigate('vespera://newtab');
+  container.querySelectorAll('[data-nf]').forEach((btn) => { btn.onclick = () => ctx.navigate(btn.dataset.nf); });
 }

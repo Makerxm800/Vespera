@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1 — 2026-12-31
+
+- Downloads, Chrome-style: top-right popover opens when a download starts — progress bar, %, size, speed, time left, Open, Show in folder (reveals the file, selected), pause/resume, cancel, retry, remove from list, Clear list, Show all downloads. Toolbar badge shows the active count, then a check until you look.
+- Fixed downloads that lied: pause/cancel now actually stop the transfer (pause keeps the partial file, resume continues it with a Range request, cancel deletes the partial); Clear list no longer deletes the running entries and keeps the finished ones; large files are no longer killed by a 120-second total timeout; duplicate filenames become `name (1).ext` instead of overwriting; server filenames (Content-Disposition) are respected; private-window downloads are no longer written to the on-disk records; page download links and native download requests now go through the manager instead of the engine's invisible handling.
+- Smaller/faster: the UI was embedded twice in the desktop binary (Tauri frontend assets + local server copy, ~1.2 MB) — now once, and the local server only serves `/api/*` and extension pages. Preview-only modules (filter engine, blocklists, guest bridge, permissions, zip) moved out of the shipped UI bundle; the preview's html2canvas is restored so tab previews/screenshots work there again without bloating the desktop app. Icons losslessly recompressed.
+- Normal details: new `vespera://about` (version, update check, every internal page listed); `chrome://…`, `edge://…`, `about:version` and `vespera://version` land on the matching page; menu labels make sense (Menu, Find in page, Copy link to share, New tab group); Logs is out of the everyday menu/palette/suggestions (still at `vespera://logs`); Reader/not-found pages offer a way home; Extensions icon is a puzzle piece again.
+- Restored shortcuts: Ctrl+J downloads, Ctrl+S save page, Ctrl+U view source, Ctrl+N new window, Ctrl+Shift+D bookmark all tabs, Ctrl+Shift+Delete clear data, F12 / Ctrl+Shift+I inspect, Esc stops loading. View page source added to the page context menu.
+- Docs: `docs/feature-inventory.md` — the v1.4.0 baseline feature/system inventory every update must keep, plus the release rule: keep only v1.4.0 and newer on the Releases page.
+- Honest limits: manager downloads do not carry site cookies (a file behind a sign-in may fail); native download requests are re-fetched by the manager, so POST downloads cannot be captured this way. Windows/macOS paths compile-verified here; the owner's PC test is decisive.
+
 ## 1.4.0 — 2026-12-31
 
 - New: extensions actually run in the Tauri build. Content scripts/styles inject into native browser views (match-pattern checked on every navigation, pushed into open tabs on install/enable; private windows get none). Popup, options and background contexts open as sandboxed extension pages with a working `chrome.*` bridge — tabs, storage (persistent, per extension), action badge, notifications, scripting, context menus, runtime messaging to the background. Enable/disable/remove/pin/site-access all work from the manager.
@@ -9,14 +19,6 @@
 - Removed: "Download for desktop" placeholder and download-style extension install buttons. Normal file downloads manager unchanged.
 - UI: Twilight refresh — coherent modern dark + light, theme-following borders, clear X buttons (red hover, simple fade), pill omnibox, glass popovers/toasts, readable password inputs in both themes. Every feature kept: tabs/groups/saved groups, sidebar, bookmarks, history/downloads, reader/find/print, passwords, Shields (per-site, counts, custom filters, element picker), privacy hub, accounts/sync/community/logs, settings search, tour, private windows, split/PiP/translate/force-dark/screenshot, context menus, command palette, session restore, default browser, web preview.
 - Honest limits: extension background service workers run as plain scripts (no SW lifecycle); disabling an extension stops it on next page load (code already in a page cannot be un-run); native-view page screenshot remains internal/preview only; Windows/macOS silent-install paths are compile/source-verified here, real-machine proof still owed.
-
-## 1.3.6 — 2026-12-27
-
-- Added: Aurora navy-and-teal browser theme and an in-page custom accent picker with hue, saturation/brightness, and hex controls; saved swatches can be selected, deleted, or reset to Default.
-- Improved: Settings opens as a full page, site permission choices can be changed/reset, and browser chrome and Settings spacing are more compact.
-- Improved: native website tabs show safe page favicons, Vespera pages use their own icons, and hover previews are clearer with an honest fallback when native snapshots are unavailable.
-- Fixed: update checks select the matching Windows installer, show download progress, and install the downloaded build; the first-run tour respects reduced-motion preferences.
-- Improved: overlays and toasts preserve the visible site, preview cards stay in the window, and internal Vespera pages report their local secure status accurately.
 
 ## 1.3.5 — 2026-12-26
 

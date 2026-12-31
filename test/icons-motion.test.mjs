@@ -22,7 +22,8 @@ test('icons are decorative, distinct, and match their actions', () => {
   assert.match(extensions, /icon\('reader'\)\} Open Reader View/);
   assert.doesNotMatch(extensions, /extension-banner-icon">\$\{icon\('split'\)\}/);
   const app = read('src/renderer/js/app.js');
-  assert.match(app, /item\('logs', 'logs', 'View logs'\)/);
+  assert.match(app, /item\('about', 'info', 'About Vespera'\)/);
+  assert.doesNotMatch(app, /item\('logs', 'logs', 'View logs'\)/);
   assert.match(app, /item\('updates', 'sparkle', 'What’s new'\)/);
   const library = read('src/renderer/js/pages/library.js');
   assert.match(library, /empty">\$\{icon\('history'\)\}/);

@@ -5,7 +5,7 @@
  * "Vespera Ad List"    — ad-serving network patterns.
  * "Vespera Annoyances" — cookie-banner / newsletter overlay heuristics.
  *
- * Syntax is the EasyList subset implemented by src/shared/filter-engine.js.
+ * Syntax is the EasyList subset implemented by server/shared/filter-engine.js.
  * Lists are bundled in the binary: zero telemetry, zero external lookups.
  */
 

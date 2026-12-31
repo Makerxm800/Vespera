@@ -5,9 +5,10 @@ import { isPrivateSession } from './private-window.js';
 
 const SEEN_KEY = 'vespera.whatsNewSeen';
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.4.1';
 export const SLIDES = [
-  { icon: 'sparkle', title: 'Twilight, refreshed', body: 'Vespera 1.4.0 keeps the small Tauri engine and Twilight identity, with a modernized dark/light UI and every feature wired for real.' },
+  { icon: 'download', title: 'Downloads, like Chrome', body: 'Downloads open in a top-right popover with progress, speed and time left — pause, resume, open or show in folder, with a badge on the toolbar button.' },
+  { icon: 'sparkle', title: 'Lighter and tidier', body: 'Vespera 1.4.1 trims duplicated weight from the app, adds an About page, and makes chrome:// and about: addresses land on the right Vespera page.' },
   { icon: 'update', title: 'Silent updates', body: 'Updates download with progress, verify their size, install silently on Windows and reopen Vespera on the new version.' },
   { icon: 'lock', title: 'Passwords, encrypted', body: 'Save sign-ins encrypted on this device, fill them with one click, and manage them in Settings → Passwords. Never in private windows.' },
   { icon: 'puzzle', title: 'Add to Vespera', body: 'Chrome Web Store pages say “Add to Vespera” — one click installs hidden, and page scripts, popup, options and background actually run. Unsupported APIs are flagged on the card.' },

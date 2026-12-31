@@ -16,8 +16,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 
-test('version is 1.4.0 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
-  assert.equal(pkg.version, '1.4.0');
+test('version is 1.4.1 and agrees across package, lockfile, Cargo, tauri.conf and CHANGELOG', () => {
+  assert.equal(pkg.version, '1.4.1');
   const lock = JSON.parse(read('package-lock.json'));
   assert.equal(lock.version, pkg.version, 'package-lock root version');
   assert.equal(lock.packages[''].version, pkg.version, 'package-lock packages[""] version');
@@ -35,7 +35,7 @@ test('version is 1.4.0 and agrees across package, lockfile, Cargo, tauri.conf an
   const top = changelog.match(/^##\s+(\d+\.\d+\.\d+)\b[^\n]*$/m);
   assert.ok(top, 'CHANGELOG has a version heading');
   assert.equal(top[1], pkg.version, 'CHANGELOG top entry is the current version');
-  assert.match(top[0], /2026-12-31/, 'CHANGELOG 1.4.0 entry is dated 2026-12-31');
+  assert.match(top[0], /2026-12-31/, 'CHANGELOG 1.4.1 entry is dated 2026-12-31');
 });
 
 test('no Electron anywhere in package metadata; dist scripts are Tauri bundles', () => {
@@ -121,7 +121,7 @@ test('origin matching is exact: scheme, host and port all matter (saved-login sc
   // There is no JS password-vault module in src/shared today (the vault is
   // native-side); the JS origin primitive every per-site store keys on is
   // permissions.originOf. A saved login must never match a lookalike origin.
-  const { originOf, decide, setDecision } = require('../src/shared/permissions.js');
+  const { originOf, decide, setDecision } = require('../server/shared/permissions.js');
   assert.equal(originOf('https://accounts.example.com/login?next=/'), 'https://accounts.example.com');
   assert.equal(originOf('https://accounts.example.com:8443/login'), 'https://accounts.example.com:8443');
   assert.notEqual(originOf('http://accounts.example.com/'), originOf('https://accounts.example.com/'),
@@ -146,7 +146,7 @@ test('origin matching is exact: scheme, host and port all matter (saved-login sc
 });
 
 test('auth-domain shield exceptions unblock sign-in hosts, nothing else', () => {
-  const { FilterEngine } = require('../src/shared/filter-engine.js');
+  const { FilterEngine } = require('../server/shared/filter-engine.js');
   // The JS-side exception mechanism Shields relies on for sign-in domains:
   // a broad block plus a narrow @@ exception for the auth host.
   const e = new FilterEngine([

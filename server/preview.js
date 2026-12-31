@@ -14,6 +14,11 @@ function createPreviewServer() {
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/proxy') return handleProxy(req, res, url);
+    if (url.pathname === '/vendor/html2canvas.min.js') {
+      const file = path.join(__dirname, 'vendor', 'html2canvas.min.js');
+      res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' });
+      return res.end(fs.readFileSync(file));
+    }
     if (url.pathname === '/api/health') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end(JSON.stringify({ ok: true, preview: true, version: require('../package.json').version }));

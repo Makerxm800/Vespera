@@ -12,7 +12,7 @@ import { classifyInput, buildSearchUrl, encodeSearchQuery, isInternal, internalP
 import { droppedLink, isLinkDrag } from '../../shared/link-input.mjs';
 import { closePopover, openPopover } from './popover.js';
 import { confirmAction } from './dialog.js';
-import { initDownloads, downloadUrl, downloads, downloadAction, formatBytes } from './downloads.js';
+import { initDownloads, downloadUrl, downloads, downloadAction, formatBytes, formatSpeed, formatEta, downloadProgress, clearDownloads, activeDownloads } from './downloads.js';
 import * as api from './api.js';
 import { renderWelcome } from './pages/welcome.js';
 import { renderNewtab } from './pages/newtab.js';
@@ -28,6 +28,7 @@ import { renderExtensions, extensionPermissionsPopover } from './pages/extension
 import { extensionSiteAccess } from '../../shared/extensions.mjs';
 import { renderReader, renderNotFound } from './pages/tools.js';
 import { renderUpdates } from './pages/updates.js';
+import { renderAbout } from './pages/about.js';
 import { bridge } from './app-bridge.js';
 import { initProfileMenu } from './profile-menu.js';
 import { maybeShowWhatsNew, compareVersions, APP_VERSION } from './whats-new.js';
@@ -42,9 +43,9 @@ const PAGE_RENDERERS = {
   'vespera://downloads': renderDownloads, 'vespera://shields': renderPrivacy,
   'vespera://logs': renderLogs, 'vespera://extensions': renderExtensions,
   'vespera://reader': renderReader,
-  'vespera://updates': renderUpdates,
+  'vespera://updates': renderUpdates, 'vespera://about': renderAbout,
 };
-let tabs, omnibox, saveTimer, serviceVersion = '1.4.0';
+let tabs, omnibox, saveTimer, serviceVersion = '1.4.1';
 let tabHover;
 let previousDark = false;
 let previousShieldPrefs = '';
@@ -694,27 +695,81 @@ function showSiteInfoMenu(anchor, tab = tabs.active) {
     if (action === 'privacy') navigate('vespera://settings#privacy', { tab });
   });
 }
+let downloadsPop = null;
+let unseenDownloads = 0;
+function updateDownloadBadge() {
+  const badge = $('download-badge');
+  if (!badge) return;
+  const active = activeDownloads().length;
+  badge.textContent = active ? String(active) : (unseenDownloads ? '✓' : '');
+  badge.classList.toggle('hidden', !active && !unseenDownloads);
+  badge.classList.toggle('is-done', !active && unseenDownloads > 0);
+  const btn = $('btn-downloads');
+  if (btn) btn.title = active ? `${active} download${active === 1 ? '' : 's'} in progress` : 'Downloads';
+}
+function downloadRowHtml(entry) {
+  const { percent, speed } = downloadProgress(entry);
+  const active = entry.status === 'progressing';
+  const paused = entry.status === 'paused';
+  const status = { completed: 'Downloaded', browser: 'Saved by browser', progressing: 'Downloading', paused: 'Paused', interrupted: 'Download failed', cancelled: 'Cancelled' }[entry.status] || entry.status;
+  const detail = [status,
+    active && percent !== null ? `${percent}%` : '',
+    `${formatBytes(entry.received || 0)}${entry.size ? ' / ' + formatBytes(entry.size) : ''}`,
+    active && speed ? formatSpeed(speed) : '',
+    active ? formatEta(entry) : '',
+  ].filter(Boolean).join(' · ');
+  const actions = [
+    entry.status === 'completed' ? `<button class="btn btn-sm" data-dl-action="open" data-id="${escapeHtml(entry.id)}">Open</button><button class="icon-btn" data-dl-action="show" data-id="${escapeHtml(entry.id)}" title="Show in folder" aria-label="Show ${escapeHtml(entry.name)} in folder">${icon('external')}</button>` : '',
+    active ? `<button class="icon-btn" data-dl-action="pause" data-id="${escapeHtml(entry.id)}" title="Pause" aria-label="Pause ${escapeHtml(entry.name)}">Ⅱ</button><button class="icon-btn" data-dl-action="cancel" data-id="${escapeHtml(entry.id)}" title="Cancel" aria-label="Cancel ${escapeHtml(entry.name)}">${icon('x')}</button>` : '',
+    paused ? `<button class="icon-btn" data-dl-action="resume" data-id="${escapeHtml(entry.id)}" title="Resume" aria-label="Resume ${escapeHtml(entry.name)}">▶</button><button class="icon-btn" data-dl-action="cancel" data-id="${escapeHtml(entry.id)}" title="Cancel" aria-label="Cancel ${escapeHtml(entry.name)}">${icon('x')}</button>` : '',
+    ['interrupted', 'cancelled'].includes(entry.status) && entry.url ? `<button class="icon-btn" data-dl-action="retry" data-id="${escapeHtml(entry.id)}" title="Retry" aria-label="Retry ${escapeHtml(entry.name)}">${icon('refresh')}</button>` : '',
+    !active && !paused ? `<button class="icon-btn" data-dl-action="remove" data-id="${escapeHtml(entry.id)}" title="Remove from list" aria-label="Remove ${escapeHtml(entry.name)} from list">${icon('x')}</button>` : '',
+  ].join('');
+  return `<div class="recent-download-row" data-download-row="${escapeHtml(entry.id)}">
+    <span class="recent-download-icon">${icon(entry.status === 'completed' ? 'check' : 'download')}</span>
+    <span class="recent-download-copy"><b title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</b><small>${escapeHtml(detail)}</small>
+    ${active || paused ? `<progress max="100"${percent !== null ? ` value="${percent}"` : ''} aria-label="Download progress${percent !== null ? ' ' + percent + '%' : ''}"></progress>` : ''}
+    ${entry.error ? `<small class="form-error">${escapeHtml(entry.error)}</small>` : ''}</span>
+    <span class="recent-download-actions">${actions}</span></div>`;
+}
+function downloadsPopoverHtml() {
+  const recent = downloads.items.slice(0, 6);
+  const rows = recent.length ? recent.map(downloadRowHtml).join('')
+    : '<div class="popover-copy">Files you download will appear here.</div>';
+  const clearable = downloads.items.some((d) => !['progressing', 'paused'].includes(d.status));
+  return `<div class="menu-label">Downloads</div>${rows}<div class="menu-sep"></div>
+    <button class="menu-item" data-open-downloads>${icon('download')} Show all downloads</button>
+    ${clearable ? `<button class="menu-item" data-clear-downloads>${icon('trash')} Clear list</button>` : ''}`;
+}
 function showRecentDownloadsMenu(anchor) {
-  const recent = downloads.items.slice(0, 5);
-  const rows = recent.length ? recent.map((entry) => {
-    const status = { completed: 'Downloaded', browser: 'Saved by browser', progressing: 'Downloading…', paused: 'Paused', interrupted: 'Interrupted', cancelled: 'Cancelled' }[entry.status] || entry.status;
-    return `<button class="recent-download-row" data-download-id="${escapeHtml(entry.id)}"><span class="recent-download-icon">${icon(entry.status === 'completed' ? 'check' : 'download')}</span><span class="recent-download-copy"><b>${escapeHtml(entry.name)}</b><small>${escapeHtml(status)} · ${formatBytes(entry.received || entry.size)}</small></span></button>`;
-  }).join('') : '<div class="popover-copy">Your recent downloads will appear here.</div>';
-  const pop = openPopover(anchor, `<div class="menu-label">Recent downloads</div>${rows}<div class="menu-sep"></div><button class="menu-item" data-open-downloads>${icon('history')} Show all downloads</button>`, { className: 'menu recent-downloads-menu', label: 'Recent downloads' });
-  if (!pop) return;
+  unseenDownloads = 0;
+  updateDownloadBadge();
+  if (downloadsPop?.el?.isConnected) { downloadsPop.el.innerHTML = downloadsPopoverHtml(); return downloadsPop; }
+  const pop = openPopover(anchor, downloadsPopoverHtml(), { className: 'menu recent-downloads-menu', label: 'Downloads' });
+  if (!pop) return null;
+  downloadsPop = pop;
   pop.el.addEventListener('click', async (event) => {
-    const id = event.target.closest('[data-download-id]')?.dataset.downloadId;
-    if (id) {
-      const entry = downloads.items.find((item) => item.id === id);
-      pop.close();
-      if (entry?.status === 'completed' && window.vespera) await downloadAction('open', id);
-      else navigate('vespera://downloads');
+    const actionBtn = event.target.closest('[data-dl-action]');
+    if (actionBtn) {
+      const { dlAction, id } = actionBtn.dataset;
+      if (dlAction === 'retry') {
+        const entry = downloads.items.find((d) => d.id === id);
+        if (entry) await downloadAction('resume', id).catch(() => downloadUrl(entry.url, entry.name));
+      } else {
+        await downloadAction(dlAction, id);
+      }
+      if (downloadsPop?.el?.isConnected) downloadsPop.el.innerHTML = downloadsPopoverHtml();
       return;
     }
-    if (event.target.closest('[data-open-downloads]')) { pop.close(); navigate('vespera://downloads'); }
+    if (event.target.closest('[data-clear-downloads]')) {
+      clearDownloads();
+      if (downloadsPop?.el?.isConnected) downloadsPop.el.innerHTML = downloadsPopoverHtml();
+      return;
+    }
+    if (event.target.closest('[data-open-downloads]')) { pop.close(); downloadsPop = null; navigate('vespera://downloads'); }
   });
+  return pop;
 }
-
 function showContextMenu(tab, x, y, info = {}) {
   if (!tab) return;
   const item = (act, ic, label, disabled = false) => `<button class="menu-item" data-ctx="${act}" ${disabled ? 'disabled' : ''}>${icon(ic)} ${label}</button>`;
@@ -724,7 +779,7 @@ function showContextMenu(tab, x, y, info = {}) {
   if (info.image) html += item('open-image', 'image', 'Open image in new tab') + item('copy-image', 'link', 'Copy image address') + item('save-image', 'download', 'Save image as…') + sep;
   if (info.selection) html += item('copy-selection', 'copy', 'Copy selection') + item('search-selection', 'search', 'Search for “' + escapeHtml(info.selection.slice(0, 28)) + (info.selection.length > 28 ? '…' : '') + '”') + sep;
   html += item('back', 'arrowLeft', 'Back', tab.entryIndex <= 0) + item('forward', 'arrowRight', 'Forward', tab.entryIndex >= tab.entries.length - 1) + item('reload', 'refresh', 'Reload') + sep;
-  if (!tab._internal) html += item('save-page', 'download', 'Save page as…') + item('reader', 'eye', 'Reader View') + item('reading-list', 'reader', 'Add to reading list') + item('print', 'reader', 'Print / save as PDF') + item('bookmark', 'bookmark', state.isBookmarked(tab.url) ? 'Remove bookmark' : 'Bookmark page') + sep + item('inspect', 'inspect', 'Inspect', !platform.isDesktop) + sep;
+  if (!tab._internal) html += item('save-page', 'download', 'Save page as…') + item('reader', 'eye', 'Reader View') + item('reading-list', 'reader', 'Add to reading list') + item('print', 'print', 'Print…') + item('view-source', 'code', 'View page source') + item('bookmark', 'bookmark', state.isBookmarked(tab.url) ? 'Remove bookmark' : 'Bookmark page') + sep + item('inspect', 'inspect', 'Inspect', !platform.isDesktop) + sep;
   if (internalPageKey(tab.url) === 'vespera://newtab') html += item('customize', 'palette', 'Customize home') + sep;
   html += item('copy-address', 'link', 'Copy page address') + item('home', 'sparkle', 'Home') + item('settings', 'gear', 'Settings');
   const anchor = document.createElement('span');
@@ -749,6 +804,7 @@ function showContextMenu(tab, x, y, info = {}) {
       case 'forward': goForward(tab); break;
       case 'reload': reload(tab); break;
       case 'save-page': downloadUrl(tab.url, (tab.title || 'page') + '.html'); break;
+      case 'view-source': tabs.add('view-source:' + tab.url); break;
       case 'reader': openReader(tab); break;
       case 'reading-list': toast(state.addToReadingList({ title: tab.title, url: tab.url }) ? 'Added to reading list' : 'Already in your reading list', 'ok'); break;
       case 'print': if (!platform.print(tab.view)) toast('Open a website tab to print it.', 'info'); break;
@@ -960,10 +1016,10 @@ function openMenu(anchor) {
     ${item('newtab', 'plus', 'New tab', 'Ctrl+T')}${item('newwindow', 'window', 'New window', 'Ctrl+N')}
     ${item('private', 'eyeOff', state.private ? 'Private window' : 'New private window', 'Ctrl+Shift+N')}
     <div class="menu-sep"></div>
-    ${item('history', 'history', 'History')}${item('downloads', 'download', 'Downloads', 'Ctrl+J')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('tab-groups', 'split', 'Tab groups')}${item('extensions', 'puzzle', 'Extensions')}${item('reading-list', 'reader', 'Reading list')}${item('delete-data', 'trash', 'Delete browsing data…', 'Ctrl+Shift+Del')}
+    ${item('history', 'history', 'History')}${item('downloads', 'download', 'Downloads', 'Ctrl+J')}${item('bookmarks', 'bookmark', 'Bookmarks')}${item('tab-groups', 'split', 'New tab group')}${item('extensions', 'puzzle', 'Extensions')}${item('reading-list', 'reader', 'Reading list')}${item('delete-data', 'trash', 'Delete browsing data…', 'Ctrl+Shift+Del')}
     <div class="menu-sep"></div>
     <div class="zoom-row"><span>Zoom</span><button class="icon-btn" data-act="zoom-out" title="Zoom out">−</button><b id="zoom-value">${Math.round(tabs.active.zoom * 100)}%</b><button class="icon-btn" data-act="zoom-in" title="Zoom in">+</button><button class="icon-btn" data-act="zoom-reset" title="Reset zoom">${icon('refresh')}</button><button class="icon-btn" data-act="fullscreen" title="Fullscreen (F11)">${icon('expand')}</button></div>
-    ${item('find', 'search', 'Find and edit', 'Ctrl+F')}${item('print', 'reader', 'Print…', 'Ctrl+P')}${item('share', 'share', 'Save and share')}${item('more-tools', 'wrench', 'More tools')}
+    ${item('find', 'search', 'Find in page', 'Ctrl+F')}${item('print', 'print', 'Print…', 'Ctrl+P')}${item('share', 'share', 'Copy link to share')}
     ${item('split-view', 'split', tabs.splitId ? 'Exit split view' : 'Split view', 'Ctrl+Shift+S')}${item('pip', 'pip', 'Picture-in-picture')}${item('translate', 'languages', 'Translate page')}${item('screenshot', 'camera', 'Save page screenshot')}${toggle('darkpages', 'moon', 'Force dark pages', s.extensions.darkPages)}
     <div class="menu-sep"></div>
     <div class="menu-label">Tabs</div>
@@ -975,8 +1031,8 @@ function openMenu(anchor) {
     ${item('palette', 'keyboard', 'Command palette', 'Ctrl+K')}${item('privacy', 'shield', 'Privacy Hub')}${item('community', 'users', 'Community')}${item('account', 'user', state.user ? 'Account · ' + escapeHtml(state.user.displayName) : 'Sign in / create account')}${item('settings', 'gear', 'Settings')}
     <div class="menu-sep"></div>
     <div class="menu-label">About Vespera <span id="menu-version">${escapeHtml(serviceVersion || APP_VERSION)}</span></div>
-    ${item('check-update', 'update', 'Check for updates')}<span class="menu-update-flag ${updateAvailable ? '' : 'hidden'}" id="menu-update-flag" title="New Vespera version available" aria-label="Update available">${icon('update')}</span>${item('updates', 'sparkle', 'What’s new')}${item('welcome', 'info', 'Welcome & help')}${item('tour', 'sparkle', 'Product tour')}${item('logs', 'logs', 'View logs')}
-  `, { label: 'Toggle Menu', className: 'menu browser-menu' });
+    ${item('check-update', 'update', 'Check for updates')}<span class="menu-update-flag ${updateAvailable ? '' : 'hidden'}" id="menu-update-flag" title="New Vespera version available" aria-label="Update available">${icon('update')}</span>${item('updates', 'sparkle', 'What’s new')}${item('about', 'info', 'About Vespera')}${item('welcome', 'info', 'Welcome & help')}${item('tour', 'sparkle', 'Product tour')}
+  `, { label: 'Menu', className: 'menu browser-menu' });
   if (!pop) return;
   Promise.resolve(window.vespera?.app?.version?.()).then((v) => {
     const version = typeof v === 'string' ? v : v?.version;
@@ -1011,7 +1067,7 @@ function openMenu(anchor) {
       case 'tab-settings': navigate('vespera://settings#tabs'); break;
       case 'tour': showTour(); break;
       case 'private': createPrivateSession(); break;
-      case 'history': case 'bookmarks': case 'reading-list': case 'downloads': case 'extensions': case 'privacy': case 'community': case 'account': case 'logs': case 'welcome': case 'updates': tabs.add('vespera://' + act); break;
+      case 'history': case 'bookmarks': case 'reading-list': case 'downloads': case 'extensions': case 'privacy': case 'community': case 'account': case 'logs': case 'welcome': case 'updates': case 'about': tabs.add('vespera://' + act); break;
       case 'settings': openSettingsPage(); break;
       case 'check-update': navigate('vespera://updates'); break;
       case 'customize': navigate('vespera://settings#appearance'); break;
@@ -1117,7 +1173,7 @@ function paletteActions() {
     { title: 'Reopen Closed Tab', icon: 'refresh', kbd: 'Ctrl+Shift+T', run: () => tabs.reopenClosed() || toast('No recently closed tabs.', 'info') },
     { title: 'Take the Vespera Tour', icon: 'sparkle', run: showTour },
     { title: 'New Private Window', icon: 'eyeOff', kbd: 'Ctrl+Shift+N', run: createPrivateSession },
-    ...['settings', 'extensions', 'privacy', 'community', 'history', 'bookmarks', 'reading-list', 'downloads', 'logs', 'account', 'welcome', 'updates'].map((page) => ({ title: 'Open ' + (INTERNAL_PAGES['vespera://' + page]?.title || page), icon: INTERNAL_PAGES['vespera://' + page]?.icon || 'sparkle', run: go('vespera://' + page) })),
+    ...['settings', 'extensions', 'privacy', 'community', 'history', 'bookmarks', 'reading-list', 'downloads', 'account', 'welcome', 'updates', 'about'].map((page) => ({ title: 'Open ' + (INTERNAL_PAGES['vespera://' + page]?.title || page), icon: INTERNAL_PAGES['vespera://' + page]?.icon || 'sparkle', run: go('vespera://' + page) })),
     { title: 'Customize wallpaper & colors', icon: 'palette', run: go('vespera://settings#appearance') },
     { title: 'Toggle Theme', icon: 'moon', run: () => state.set('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
     { title: 'Toggle Vertical Tabs', icon: 'split', run: () => state.set('tabLayout', state.settings.tabLayout === 'vertical' ? 'horizontal' : 'vertical') },
@@ -1672,9 +1728,10 @@ function wireKeyboard() {
     if (e.key === 'Escape') {
       const settingsPopup = document.querySelector('dialog.settings-popup');
       if (settingsPopup) { e.preventDefault(); settingsPopup.querySelector('[data-settings-close]')?.click(); return; }
-      closePopover();
+      closePopover(); downloadsPop = null;
       if (paletteOpen()) closePalette();
       closeFind();
+      if (tabs?.active?.loading) { platform.stop(tabs.active.view); tabs.update(tabs.active, { loading: false }); }
       return;
     }
     else if (mod && !e.shiftKey && !e.altKey && (key === ',' || e.code === 'Comma')) { e.preventDefault(); openSettingsPopup(); }
@@ -1690,6 +1747,13 @@ function wireKeyboard() {
     else if (e.key === 'F6' || (e.altKey && key === 'd')) { e.preventDefault(); omnibox?.focus(); }
     else if (mod && key === 'k') { e.preventDefault(); openPalette({ actions: paletteActions() }); }
     else if (mod && key === 'l') { e.preventDefault(); omnibox?.focus(); }
+    else if (mod && !e.shiftKey && key === 'j') { e.preventDefault(); navigate('vespera://downloads'); }
+    else if (mod && !e.shiftKey && key === 's') { e.preventDefault(); if (tabs.active && !tabs.active._internal) downloadUrl(tabs.active.url, (tabs.active.title || 'page') + '.html'); }
+    else if (mod && !e.shiftKey && key === 'u') { e.preventDefault(); if (tabs.active && !tabs.active._internal) tabs.add('view-source:' + tabs.active.url); }
+    else if (mod && !e.shiftKey && key === 'n') { e.preventDefault(); if (platform.isDesktop) window.vespera.window.openUrl('vespera://newtab', false); else window.open(location.href, '_blank'); }
+    else if (mod && e.shiftKey && key === 'd') { e.preventDefault(); let added = 0; for (const t of tabs.tabs) if (!t._internal && state.addBookmark({ title: t.title, url: t.url, favicon: t.favicon })) added++; toast(added ? `Bookmarked ${added} tab${added === 1 ? '' : 's'}.` : 'Those tabs are already bookmarked.', 'ok'); }
+    else if (mod && e.shiftKey && (key === 'delete' || e.key === 'Delete')) { e.preventDefault(); navigate('vespera://settings#privacy'); }
+    else if (e.key === 'F12' || (mod && e.shiftKey && (key === 'i' || key === 'j'))) { e.preventDefault(); if (tabs.active) inspectTab(tabs.active); }
     else if (mod && key === 't') { e.preventDefault(); tabs.add('vespera://newtab', { besideId: null }); }
     else if (mod && key === 'w' && !field) { e.preventDefault(); tabs.close(tabs.activeId); }
     else if (mod && key === 'd') { e.preventDefault(); bookmarkActive(); }
@@ -1902,10 +1966,20 @@ function boot() {
     else if (!tabs.active.view || tabs.active.view.classList.contains('hidden')) { wakeTab(tabs.active); tabs.activate(tabs.active.id); }
     tabs.render();
   } catch (err) { diagnostic('Startup tab recovery: ' + err.message); try { tabs.add('vespera://newtab'); } catch { /* give up quietly */ } }
-  initDownloads().catch((err) => diagnostic(err.message));
+  bus.on('downloads', () => {
+    updateDownloadBadge();
+    if (downloadsPop?.el?.isConnected) downloadsPop.el.innerHTML = downloadsPopoverHtml();
+    else downloadsPop = null;
+  });
+  initDownloads({
+    onStarted: () => { if (document.hasFocus()) showRecentDownloadsMenu($('btn-downloads')); },
+    onDone: (entry) => { if (entry.status === 'completed' && !downloadsPop?.el?.isConnected) { unseenDownloads++; updateDownloadBadge(); } },
+  }).catch((err) => diagnostic(err.message));
+  updateDownloadBadge();
   if (platform.isDesktop) {
     window.vespera.on('browser:extensions-changed', (items) => bus.emit('extensions', Array.isArray(items) ? items : []));
     window.vespera.on('extension:store-install', handleStoreInstallRequest);
+    window.vespera.on('browser:download', (request) => { if (request?.url) downloadUrl(request.url, request.name || ''); });
     // Opened from another app while Vespera is the default browser (cold start).
     if (typeof window.__VESPERA_LAUNCH_URL__ === 'string' && safeTabUrl(window.__VESPERA_LAUNCH_URL__)) tabs.add(window.__VESPERA_LAUNCH_URL__, { activate: true });
     window.vespera.app.takeLaunchUrl?.().then((url) => {
@@ -1962,7 +2036,7 @@ function boot() {
       if (!shieldFlushTimer) shieldFlushTimer = setTimeout(flushShieldQueue, 200);
     });
     window.vespera.on('browser:shortcut', (action) => {
-      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), settings: () => openSettingsPopup(), fullscreen: () => window.vespera.window.toggleFullscreen() };
+      const actions = { newtab: () => tabs.add('vespera://newtab', { besideId: null }), reopen: () => tabs.reopenClosed(), closetab: () => tabs.close(tabs.activeId), private: () => window.vespera.window.incognito(), reload: () => reload(), find: openFind, 'focus-address': () => omnibox?.focus(), bookmark: bookmarkActive, 'zoom-in': () => setZoom(.1), 'zoom-out': () => setZoom(-.1), 'zoom-reset': () => setZoom(0, true), back: () => goBack(), forward: () => goForward(), 'tab-next': () => tabs.next(), 'tab-prev': () => tabs.prev(), downloads: () => navigate('vespera://downloads'), history: () => navigate('vespera://history'), 'save-page': () => { if (tabs.active && !tabs.active._internal) downloadUrl(tabs.active.url, (tabs.active.title || 'page') + '.html'); }, 'view-source': () => { if (tabs.active && !tabs.active._internal) tabs.add('view-source:' + tabs.active.url); }, 'delete-data': () => navigate('vespera://settings#privacy'), inspect: () => { if (tabs.active) inspectTab(tabs.active); }, print: () => { if (tabs.active && !tabs.active._internal) platform.print(tabs.active.view); }, palette: () => openPalette({ actions: paletteActions() }), settings: () => openSettingsPopup(), fullscreen: () => window.vespera.window.toggleFullscreen() };
       if (actions[action]) actions[action]();
       else if (!tabShortcut(action) && INTERNAL_PAGES['vespera://' + action]) navigate('vespera://' + action);
     });

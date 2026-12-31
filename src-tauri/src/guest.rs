@@ -4,7 +4,7 @@
 //! persist across restarts); private mode is incognito/ephemeral.
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl};
-use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 
 pub fn clean_user_agent() -> String {
     // No Electron/Vespera token: embedded-browser tokens are what make
@@ -34,7 +34,15 @@ const CONTEXT_SCRIPT: &str = r#"
     e.preventDefault(); e.stopPropagation();
     send('vespera-newtab', { url: link.href, gesture: e.type === 'auxclick' ? 'middle' : 'ctrl' });
   };
-  document.addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey) modified(e); }, true);
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[download][href]');
+    if (link && /^https?:/i.test(link.href) && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault(); e.stopPropagation();
+      send('vespera-download', { url: link.href, name: link.getAttribute('download') || '' });
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) modified(e);
+  }, true);
   document.addEventListener('auxclick', (e) => { if (e.button === 1) modified(e); }, true);
   document.addEventListener('contextmenu', (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -211,6 +219,7 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
     let app_load = app.clone(); let id_load = id.clone();
     let app_title = app.clone(); let id_title = id.clone();
     let app_new = app.clone();
+    let app_dl = app.clone();
     if let Ok(mut guard) = SHIELDS_CONFIG.lock() { *guard = Some(shields_cfg.clone()); }
     if let Ok(mut ids) = GUEST_IDS.lock() { if !ids.contains(&id) { ids.push(id.clone()); } }
     let mut builder = WebviewBuilder::new(&lbl, WebviewUrl::External(parsed))
@@ -275,6 +284,19 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
                 }
                 return false;
             }
+            if url.scheme() == "vespera-download" {
+                if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
+                    use base64::Engine as _;
+                    if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data) {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                            let _ = app_nav.emit("browser:download", json!({
+                                "url": v["url"], "name": v["name"],
+                            }));
+                        }
+                    }
+                }
+                return false;
+            }
             if url.scheme() == "vespera-context" {
                 if let Some(data) = url.path_segments().and_then(|mut s| s.next_back()) {
                     let _ = app_nav.emit("guest:context", json!({"id": id_nav, "data": data}));
@@ -324,6 +346,17 @@ pub async fn create(app: AppHandle, data_dir: std::path::PathBuf, id: String, ur
         })
         .on_document_title_changed(move |_wv, title| {
             let _ = app_title.emit("guest:title", json!({"id": id_title, "title": title}));
+        })
+        .on_download(move |_wv, event| {
+            // Hand every native download to Vespera's download manager so it
+            // gets progress, speed, pause/resume and the top-right popover
+            // instead of the engine's invisible default handling.
+            if let DownloadEvent::Requested { url, destination } = event {
+                let name = destination.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                let _ = app_dl.emit("browser:download", json!({ "url": url.to_string(), "name": name }));
+                return false; // cancel the engine download; manager re-fetches
+            }
+            true
         })
         .on_new_window(move |url, _features| {
             // OAuth/popups open as a new Vespera tab in the same profile/session.
