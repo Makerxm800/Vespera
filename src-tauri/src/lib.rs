@@ -11,6 +11,7 @@ pub mod filters;
 pub mod logs;
 pub mod permissions;
 pub mod prefs;
+pub mod proc;
 pub mod reader;
 pub mod server;
 pub mod state;
@@ -151,6 +152,7 @@ pub fn run() {
                 .inner_size(1320.0, 860.0)
                 .min_inner_size(720.0, 500.0)
                 .decorations(false)
+                .background_color(tauri::window::Color(10, 14, 28, 255))
                 .disable_drag_drop_handler()
                 .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")).expect("vespera icon")).expect("window icon")
                 .build();
@@ -200,7 +202,7 @@ pub fn run() {
             extensions_disable,
             extensions_remove,
             guest_create, guest_navigate, guest_bounds, guest_show, guest_hide, guest_close,
-            guest_back, guest_forward, guest_reload, guest_stop, guest_eval, guest_zoom,
+            guest_back, guest_forward, guest_reload, guest_stop, guest_eval, guest_zoom, guest_capture, guest_fullscreen_state,
             passwords_status, passwords_list, passwords_save, passwords_get, passwords_reveal,
             passwords_edit, passwords_delete, passwords_never, passwords_remove_never,
             passwords_is_never, passwords_export, passwords_import,
@@ -261,13 +263,16 @@ fn window_fullscreen_toggle(calling_window: tauri::WebviewWindow) -> Result<(), 
     window::toggle_fullscreen(&calling_window)
 }
 
+// Async on purpose: building a window inside a synchronous command
+// deadlocks / opens blank white on Windows.
 #[tauri::command]
-fn window_incognito(app: AppHandle) -> Result<(), String> {
-    window::incognito(&app)
+async fn window_incognito(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let seed = state.prefs.lock().unwrap().data.clone();
+    window::incognito(&app, &seed)
 }
 
 #[tauri::command]
-fn window_open_url(app: AppHandle, url: String, private: bool) -> Result<(), String> {
+async fn window_open_url(app: AppHandle, url: String, private: bool) -> Result<(), String> {
     window::open_url(&app, &url, private)
 }
 
@@ -726,10 +731,14 @@ fn extensions_remove(app: AppHandle, state: tauri::State<AppState>, id: String) 
 
 // --- Guest tabs + passwords (1.1.0) ---
 fn is_private_window(window:&tauri::Window)->bool{ window.label()=="private" }
-#[tauri::command] async fn guest_create(app:AppHandle,state:tauri::State<'_,AppState>,id:String,url:String,private:bool,bounds:Value)->Result<Value,String>{
+#[tauri::command] async fn guest_create(app:AppHandle,calling_window:tauri::WebviewWindow,state:tauri::State<'_,AppState>,id:String,url:String,private:bool,bounds:Value)->Result<Value,String>{
     let cfg = filters::shields_config(&state.prefs.lock().unwrap().data);
     let scripts = if private { Vec::new() } else { extension_scripts(&state) };
-    Ok(guest::create(app,state.data_dir.clone(),id,url,private,bounds,cfg,scripts).await) }
+    // The guest belongs to the CALLING window (main / private-N /
+    // window-N): guessing "private"/"main" attached private guests to
+    // the wrong window or none at all.
+    let owner = calling_window.label().to_string();
+    Ok(guest::create(app,state.data_dir.clone(),id,url,private,bounds,cfg,scripts,owner).await) }
 #[tauri::command] fn guest_navigate(app:AppHandle,id:String,url:String)->Value{ guest::navigate(&app,&id,&url) }
 #[tauri::command] fn guest_bounds(app:AppHandle,id:String,bounds:Value)->Value{ guest::bounds(&app,&id,&bounds) }
 #[tauri::command] fn guest_show(app:AppHandle,id:String)->Value{ guest::show(&app,&id) }
@@ -741,6 +750,8 @@ fn is_private_window(window:&tauri::Window)->bool{ window.label()=="private" }
 #[tauri::command] fn guest_stop(app:AppHandle,id:String)->Value{ guest::stop(&app,&id) }
 #[tauri::command] fn guest_eval(app:AppHandle,id:String,script:String)->Value{ guest::eval(&app,&id,&script) }
 #[tauri::command] fn guest_zoom(app:AppHandle,id:String,factor:f64)->Value{ guest::zoom(&app,&id,factor) }
+#[tauri::command] async fn guest_capture(app:AppHandle,id:String)->Value{ guest::capture(&app,&id).await }
+#[tauri::command] async fn guest_fullscreen_state(app:AppHandle,id:String)->Value{ guest::fullscreen_state(&app,&id).await }
 fn pw(state:&tauri::State<AppState>)->passwords::Passwords{ passwords::Passwords::new(&state.data_dir) }
 #[tauri::command] fn passwords_status(state:tauri::State<AppState>)->Value{ pw(&state).status() }
 #[tauri::command] fn passwords_list(window:tauri::Window,state:tauri::State<AppState>)->Value{ if is_private_window(&window){return json!({"ok":false,"message":"Passwords are unavailable in private windows."});} pw(&state).list() }

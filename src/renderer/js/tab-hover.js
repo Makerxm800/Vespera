@@ -31,7 +31,7 @@ export function initTabHover(tabs, getSettings) {
   let leaveTimer = null;
   let current = null;
   let generation = 0;
-  const previewCache = new Map(); // tabId -> dataURL
+  const previewCache = new Map(); // tabId -> { url, image } (URL-keyed: navigation invalidates)
   const lists = [tabs.strip, tabs.vlist].filter(Boolean);
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches
     || document.documentElement.dataset.effects === 'lite';
@@ -56,6 +56,13 @@ export function initTabHover(tabs, getSettings) {
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
     card.style.visibility = 'visible';
+    // The guest insets around the card; announce placement (and the
+    // end of the slide transition) so the inset tracks the card and
+    // restores exactly when it closes.
+    window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
+    clearTimeout(reposition.settleTimer);
+    reposition.settleTimer = setTimeout(
+      () => window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed')), 260);
   }
 
   function close() {
@@ -67,6 +74,7 @@ export function initTabHover(tabs, getSettings) {
     if (current) {
       current.card.remove();
       current = null;
+      window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
       window.removeEventListener('resize', reposition);
       window.removeEventListener('scroll', reposition, true);
     }
@@ -78,57 +86,83 @@ export function initTabHover(tabs, getSettings) {
     const letter = (()=>{ try { return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase(); } catch { return 'V'; } })();
     // Same overlay stack as the tab strip: icon over letter, load
     // removes the letter, error removes the icon and shows the letter.
-    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback favicon-letter" aria-hidden="true">${letter}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
-    return tab._internal ? icon('sparkle') : `<span class="favicon-letter" aria-hidden="true">${letter}</span>`;
+    if (src && /^(https?:|data:image\/)/.test(src)) return `<span class="favicon-stack"><span class="favicon-fallback" aria-hidden="true">${icon('globe')}</span><img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" onload="this.previousElementSibling?.remove()" onerror="this.remove()"></span>`;
+    return tab._internal ? icon('sparkle') : icon('globe');
   }
 
-  function previewPlaceholder(text) {
-    return `<div class="tab-hovercard-placeholder">${icon('image')}<span>${text}</span></div>`;
+  /** Clean fallback when no thumbnail exists: favicon + title + host.
+   *  Never a giant letter tile and never a broken-image glyph. */
+  function previewFallback(tab) {
+    return `<div class="tab-hovercard-placeholder tab-hovercard-site">
+      <span class="tab-hovercard-site-icon">${faviconHtml(tab)}</span>
+      <strong>${escapeHtml(tab.title || siteLabel(tab.url))}</strong>
+      <span>${escapeHtml(siteLabel(tab.url))}</span>
+    </div>`;
+  }
+  function validPreview(image) {
+    return typeof image === 'string'
+      && /^data:image\/(svg\+xml|png|jpeg|webp)[;,]/.test(image) && image.length <= 600000;
+  }
+  function previewImg(tab, image) {
+    return `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer" data-hover-img>`;
+  }
+  function wirePreviewImg(card, tab) {
+    const img = card.querySelector('[data-hover-img]');
+    if (img) img.onerror = () => {
+      previewCache.delete(tab.id);
+      const target = card.querySelector('[data-hover-preview]');
+      if (target) target.innerHTML = previewFallback(tab);
+    };
+  }
+  function cachedPreview(tab) {
+    const hit = previewCache.get(tab.id);
+    return hit && hit.url === tab.url && validPreview(hit.image) ? hit.image : null;
   }
 
   function fillCard(card, tab, mode, showMemory) {
-    const cached = mode === 'preview' ? previewCache.get(tab.id) : null;
+    const cached = mode === 'preview' ? cachedPreview(tab) : null;
     const preview = mode === 'preview'
       ? `<div class="tab-hovercard-preview" data-hover-preview>${cached
-        ? `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`
-        : previewPlaceholder(tab._internal ? 'Loading preview…' : `<span class="favicon-letter big">${(()=>{try{return (new URL(tab.url).hostname.replace(/^www\./,'')[0]||'V').toUpperCase()}catch{return 'V'}})()}</span><span>${escapeHtml(siteLabel(tab.url))}</span>`)}</div>`
+        ? previewImg(tab, cached)
+        : previewFallback(tab)}</div>`
       : '';
     const stateLabel = tab.muted ? 'Muted' : tab.audible ? 'Playing audio' : tab.sleeping ? 'Sleeping' : '';
     card.innerHTML = `<div class="tab-hovercard-head"><div class="tab-hovercard-favicon">${faviconHtml(tab)}</div><div class="tab-hovercard-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(siteLabel(tab.url))}</span></div></div>
       ${preview}
       ${stateLabel ? `<div class="tab-hovercard-meta"><span class="tab-hovercard-state">${escapeHtml(stateLabel)}</span></div>` : ''}
       <div class="tab-hovercard-url">${escapeHtml(tab.url)}</div>`;
+    wirePreviewImg(card, tab);
   }
 
   async function ensurePreview(card, tab, mode, token) {
     if (mode !== 'preview') return;
     const target = card.querySelector('[data-hover-preview]');
     if (!target) return;
-    const cached = previewCache.get(tab.id);
+    const cached = cachedPreview(tab);
     if (cached) {
-      target.innerHTML = `<img src="${escapeHtml(cached)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`;
+      target.innerHTML = previewImg(tab, cached);
+      wirePreviewImg(card, tab);
       return;
     }
-    if (!tab._internal && platform.isDesktop && !tab.view?.querySelector?.('.preview-frame')) return; // native view cannot be DOM-captured: favicon+title site card stays
-    // Capture on demand when no automatic snapshot exists yet; if the page
-    // wasn't ready, retry once shortly after so hover previews still appear.
+    // Real capture for every tab kind: native guests capture inside the
+    // page (guest_capture), internal/preview pages snapshot the DOM.
+    // Failure leaves the clean favicon + title fallback in place.
     try {
       const image = await platform.capturePreview(tab.view);
       if (!current || current.token !== token) return;
-      if (image) {
-        previewCache.set(tab.id, image);
-        target.innerHTML = `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`; requestAnimationFrame(reposition);
+      if (validPreview(image)) {
+        previewCache.set(tab.id, { url: tab.url, image });
+        target.innerHTML = previewImg(tab, image);
+        wirePreviewImg(card, tab);
+        requestAnimationFrame(reposition);
       } else if (!tab._previewRetried) {
         tab._previewRetried = true;
         setTimeout(() => {
           tab._previewRetried = false;
           if (current?.tab?.id === tab.id) ensurePreview(card, tab, mode, token);
-        }, 600);
-      } else {
-        tab._previewRetried = false;
-        target.innerHTML = previewPlaceholder(`<span>${escapeHtml(siteLabel(tab.url))}</span>`);
+        }, 700);
       }
-    } catch { /* The page may have navigated mid-capture. */ }
+    } catch { /* The page may have navigated mid-capture; fallback stays. */ }
   }
 
   async function fetchMemory(card, tab, token) {
@@ -277,38 +311,35 @@ export function initTabHover(tabs, getSettings) {
   }
   return {
     close,
-    /** Capture (and cache) a snapshot for a tab — called when it is active. */
+    /** Capture (and cache) a snapshot for a tab — called on load and
+     *  when the tab comes to the front. Guarded: one capture in flight
+     *  per tab, and a fresh same-URL thumbnail is not recaptured. */
     async captureForTab(tab) {
-      if (!tab || tab._internal || !platform.isDesktop) return;
+      if (!tab || tab.sleeping || !tab.view) return;
+      if (getSettings()?.tabBehavior?.tabHoverMode === 'tooltip') return;
+      if (tab._previewCapturing) return;
+      const hit = previewCache.get(tab.id);
+      if (hit && hit.url === tab.url && Date.now() - (hit.at || 0) < 15000) return;
+      tab._previewCapturing = true;
+      const urlAtStart = tab.url;
       try {
         const image = await platform.capturePreview(tab.view);
-        if (!image) {
-          // A just-loaded page may need one short retry. Never spin if a page
-          // or the browser view cannot be captured.
-          if (!tab._previewAutoRetried) {
-            tab._previewAutoRetried = true;
-            clearTimeout(tab._previewRetryTimer);
-            tab._previewRetryTimer = setTimeout(() => {
-              delete tab._previewRetryTimer;
-              this.captureForTab(tab);
-            }, 700);
-          } else {
-            tab._previewAutoRetried = false;
-          }
-          return;
-        }
-        tab._previewAutoRetried = false;
-        previewCache.set(tab.id, image);
-        if (current?.tab?.id === tab.id) {
+        if (!validPreview(image) || tab.url !== urlAtStart) return;
+        previewCache.set(tab.id, { url: urlAtStart, image, at: Date.now() });
+        if (current?.tab?.id === tab.id
+          && getSettings()?.tabBehavior?.tabHoverMode === 'preview') {
           const target = current.card.querySelector('[data-hover-preview]');
-          if (target && getSettings()?.tabBehavior?.tabHoverMode === 'preview') {
-            target.innerHTML = `<img src="${escapeHtml(image)}" alt="Preview of ${escapeHtml(tab.title)}" referrerpolicy="no-referrer">`; requestAnimationFrame(reposition);
-            reposition();
+          if (target) {
+            target.innerHTML = previewImg(tab, image);
+            wirePreviewImg(current.card, tab);
+            requestAnimationFrame(reposition);
           }
         }
-      } catch { /* The tab navigated mid-capture; the next activation retries. */ }
+      } catch { /* The tab navigated mid-capture; the next load retries. */ }
+      finally { tab._previewCapturing = false; }
     },
-    hasPreview(tabId) { return previewCache.has(tabId); },
+    invalidate(tabId) { previewCache.delete(tabId); },
+    hasPreview(tabId) { const hit = previewCache.get(tabId); return Boolean(hit && validPreview(hit.image)); },
     destroy() {
       close();
       document.removeEventListener('pointerdown', onDocumentPointerDown, true);

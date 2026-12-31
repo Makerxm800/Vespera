@@ -31,7 +31,7 @@ test('rust puts host window in native fullscreen and restores on exit', () => {
 
 test('renderer hides chrome and expands guest to whole window', () => {
   assert.match(platform, /guest:fullscreen/);
-  assert.match(platform, /record\.fullscreen = Boolean\(payload\?\.active\)/);
+  assert.match(platform, /applyFullscreen\(recordFor\(payload\), Boolean\(payload\?\.active\)\)/); assert.match(platform, /fullscreenState\(record\.id\)/);
   assert.match(platform, /classList\.toggle\('guest-fullscreen'/);
   assert.match(platform, /if \(record\.fullscreen\) \{\s*return \{ x: 0, y: 0, width: Math\.max\(1, innerWidth\), height: Math\.max\(1, innerHeight\) \};/);
   assert.match(chrome, /body\.guest-fullscreen \.titlebar/);

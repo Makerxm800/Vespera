@@ -5,6 +5,7 @@ import { showWhatsNew, compareVersions } from '../whats-new.js';
 
 const RELEASES = 'https://github.com/Makerxm800/Vespera/releases';
 const NOTES = [
+  ['Overlays, previews, private windows', 'Panels inset the page deterministically (right/left/bottom, capped top) and restore it exactly on close; the settings popup opens centred over pages on first open; tab hover shows a real captured thumbnail with a clean favicon + title fallback; toggles no longer glitch; window buttons are full-height with a solid red close hover; private windows open reliably instead of blank white.'],
   ['Downloads popover', 'Downloads open top-right like Chrome: progress, %, speed, time left, Open, Show in folder, pause/resume, cancel, retry and clear — with a toolbar badge. Pause really pauses, resume continues the partial file, and big files are no longer cut off by a timeout.'],
   ['Lighter, tidier', 'The UI was embedded twice in the app; now it ships once, and preview-only code no longer rides along in the desktop build. New About page (vespera://about), chrome:// and about: addresses map to real Vespera pages, and menu labels say what they do.'],
   ['Missing shortcuts restored', 'Ctrl+J downloads, Ctrl+S save page, Ctrl+U view source, Ctrl+N new window, Ctrl+Shift+D bookmark all tabs, Ctrl+Shift+Delete clear data, F12 inspect, Esc stops loading.'],
@@ -26,7 +27,7 @@ function formatDate(value) {
 }
 
 export function renderUpdates(container, ctx) {
-  const version = ctx.version?.() || '1.4.1';
+  const version = ctx.version?.() || '1.4.2';
   const desktop = Boolean(window.vespera?.app?.checkUpdate);
   container.innerHTML = `
     <div class="page page-narrow updates-page">

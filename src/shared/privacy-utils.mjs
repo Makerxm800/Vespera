@@ -239,6 +239,7 @@ export const INTERNAL_PAGES = {
   'vespera://logs': { title: 'Logs', icon: 'logs' },
   'vespera://reader': { title: 'Reader View', icon: 'eye' },
   'vespera://updates': { title: 'What’s New', icon: 'sparkle' },
+  'vespera://task-manager': { title: 'Task Manager', icon: 'activity' },
 };
 
 /**

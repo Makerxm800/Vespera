@@ -478,14 +478,14 @@ impl DownloadManager {
                 let result = if action == "show" {
                     // Reveal in the file manager, selected — not "open it".
                     match std::env::consts::OS {
-                        "windows" => std::process::Command::new("explorer")
+                        "windows" => crate::proc::hidden_command("explorer")
                             .arg(format!("/select,{target}")).spawn(),
-                        "macos" => std::process::Command::new("open").arg("-R").arg(&target).spawn(),
+                        "macos" => crate::proc::hidden_command("open").arg("-R").arg(&target).spawn(),
                         _ => {
                             let parent = Path::new(&target).parent()
                                 .map(|p| p.to_string_lossy().to_string())
                                 .unwrap_or_else(|| target.clone());
-                            std::process::Command::new("xdg-open").arg(parent).spawn()
+                            crate::proc::hidden_command("xdg-open").arg(parent).spawn()
                         }
                     }
                 } else {
@@ -494,7 +494,7 @@ impl DownloadManager {
                         "macos" => "open",
                         _ => "xdg-open",
                     };
-                    std::process::Command::new(opener).arg(&target).spawn()
+                    crate::proc::hidden_command(opener).arg(&target).spawn()
                 };
                 result.map_err(|e| format!("Could not open the file. ({e})"))?;
                 Ok(json!({ "ok": true }))

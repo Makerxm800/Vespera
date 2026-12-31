@@ -15,11 +15,11 @@ pub fn read_tail(path: &Path, max_lines: usize) -> String {
 pub fn open_dir(path: &Path) -> Result<(), String> {
     let target = path.to_string_lossy().to_string();
     let status = if std::env::consts::OS == "windows" {
-        std::process::Command::new("explorer").arg(&target).status()
+        crate::proc::hidden_command("explorer").arg(&target).status()
     } else if std::env::consts::OS == "macos" {
-        std::process::Command::new("open").arg(&target).status()
+        crate::proc::hidden_command("open").arg(&target).status()
     } else {
-        std::process::Command::new("xdg-open").arg(&target).status()
+        crate::proc::hidden_command("xdg-open").arg(&target).status()
     };
     match status {
         Ok(s) if s.success() => Ok(()),

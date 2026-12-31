@@ -13,7 +13,7 @@
  *   vespera.guest.close(id)           vespera.guest.back(id)
  *   vespera.guest.forward(id)         vespera.guest.reload(id)
  *   vespera.guest.stop(id)            vespera.guest.eval(id, script)
- *   vespera.guest.zoom(id, factor)
+ *   vespera.guest.zoom(id, factor)   vespera.guest.capture(id) -> { ok, image }
  *   bounds = { x, y, width, height } in CSS pixels relative to the window.
  *   Events (via vespera.on): 'guest:navigated' and 'guest:loaded', payload
  *   { id, url, title?, loading?, canGoBack?, canGoForward?, favicon?, error? }.
@@ -80,7 +80,13 @@
       toggleFullscreen: () => invoke('window_fullscreen_toggle'),
       openUrl: (url, privateMode) => invoke('window_open_url', { url: String(url || ''), private: Boolean(privateMode) }),
     },
-    prefs: { save: (value) => invoke('prefs_save', { value }) },
+    prefs: {
+      save: (value) => invoke('prefs_save', { value }),
+      // Private windows seed settings read-only from normal prefs,
+      // injected by the shell before any renderer script runs.
+      seed: (window.__VESPERA_PREFS_SEED__ && typeof window.__VESPERA_PREFS_SEED__ === 'object')
+        ? window.__VESPERA_PREFS_SEED__ : null,
+    },
     app: {
       version: () => invoke('app_version'),
       serverOrigin: () => invoke('app_server_origin'),
@@ -111,12 +117,14 @@
       show: (id) => invoke('guest_show', { id: String(id) }),
       hide: (id) => invoke('guest_hide', { id: String(id) }),
       close: (id) => invoke('guest_close', { id: String(id) }),
+      fullscreenState: (id) => invoke('guest_fullscreen_state', { id: String(id) }),
       back: (id) => invoke('guest_back', { id: String(id) }),
       forward: (id) => invoke('guest_forward', { id: String(id) }),
       reload: (id) => invoke('guest_reload', { id: String(id) }),
       stop: (id) => invoke('guest_stop', { id: String(id) }),
       eval: (id, script) => invoke('guest_eval', { id: String(id), script: String(script || '') }),
       zoom: (id, factor) => invoke('guest_zoom', { id: String(id), factor: Number(factor) || 1 }),
+      capture: (id) => invoke('guest_capture', { id: String(id) }),
     },
     passwords: {
       list: (origin) => invoke('passwords_list', { origin: origin ? String(origin) : null }),

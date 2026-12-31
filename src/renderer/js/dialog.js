@@ -11,9 +11,11 @@ export function confirmAction({ title, message, confirmText = 'Continue', danger
     document.body.appendChild(dialog);
     dialog.querySelector('[data-cancel]').onclick = () => dialog.close('cancel');
     dialog.querySelector('[data-confirm]').onclick = () => dialog.close('confirm');
-    dialog.addEventListener('cancel', () => { resolve(false); dialog.remove(); });
-    dialog.addEventListener('close', () => { resolve(dialog.returnValue === 'confirm'); dialog.remove(); });
+    const announce = () => window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
+    dialog.addEventListener('cancel', () => { resolve(false); dialog.remove(); announce(); });
+    dialog.addEventListener('close', () => { resolve(dialog.returnValue === 'confirm'); dialog.remove(); announce(); });
     dialog.showModal();
+    announce();
     dialog.querySelector('[data-cancel]').focus();
   });
 }

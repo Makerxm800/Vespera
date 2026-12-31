@@ -30,8 +30,8 @@ test('guest visibility flips only on confirmed success, failures retry', () => {
   // { ok:false } results count as failures, not success.
   assert.match(platform, /result\.ok === false/);
   // Confirmed state set after await, retry with backoff, mid-flight goal re-sync.
-  assert.match(platform, /await guestCall\(\(\) => guest\.hide\(record\.id\)\);\s*\n\s*record\.visible = false;/);
-  assert.match(platform, /await guestCall\(\(\) => guest\.show\(record\.id\)\);\s*\n\s*record\.visible = true;/);
+  assert.match(platform, /await bounded\(\(\) => guest\.hide\(record\.id\)\);\s*\n\s*record\.visible = false;/);
+  assert.match(platform, /await bounded\(\(\) => guest\.show\(record\.id\)\);\s*\n\s*record\.visible = true;/);
   assert.match(platform, /syncRetryTimer = setTimeout/);
   assert.match(platform, /record\.desiredKey !== goalKey\) syncGuest\(record\)/);
   // Shields popover insets the guest (page stays visible), modals block.
@@ -107,12 +107,12 @@ test('Shields counts refresh live while panel is open; toggles reflect state', (
   assert.match(shields, /data-shield-count="trackers"/);
   assert.match(shields, /data-shield-domains/);
   assert.match(shields, /export function refreshShieldsPanel/);
-  assert.match(shields, /setInterval\(\(\) => refreshShieldsPanel\(\), 500\)/);
+  assert.match(shields, /setInterval\(\(\) => \{[\s\S]{0,400}refreshShieldsPanel\(\);\s*\}, 500\)/);
   assert.match(shields, /clearInterval\(thisSession\.refreshTimer\)/);
   // Badge updates (shield events) also refresh the open panel.
   assert.match(shields, /refreshShieldsPanel\(tab\); \/\/ shield events/);
   // Toggles/chip/selects re-painted from live settings.
-  assert.match(shields, /input\.checked = Boolean\(settings\[input\.dataset\.shieldToggle\]\)/);
+  assert.match(shields, /const next = Boolean\(settings\[input\.dataset\.shieldToggle\]\);[\s\S]{0,120}input\.checked !== next/);
   assert.match(shields, /chip\.textContent = enabled \? 'Up' : 'Down'/);
 });
 
@@ -164,18 +164,18 @@ test('Rust window controls act on the calling window, not always main', () => {
 
 /* ---------------- Favicon ---------------- */
 
-test('favicon icon overlays letter; load removes letter, error shows it', async () => {
+test('favicon real icon overlays globe fallback, no letter tile', async () => {
   const { TabManager } = await import('../src/renderer/js/tabs.js');
   const faviconHtml = TabManager.prototype.faviconHtml;
   const withIcon = faviconHtml.call({}, { url: 'https://example.com/page', favicon: 'https://example.com/i.png', loading: false });
   assert.match(withIcon, /class="favicon-stack"/);
-  assert.match(withIcon, /favicon-letter" aria-hidden="true">E<\/span><img /);
+  assert.doesNotMatch(withIcon, /favicon-letter/); assert.match(withIcon, /favicon-fallback" aria-hidden="true"><svg/);
   assert.match(withIcon, /onload="this\.previousElementSibling\?\.remove\(\)"/);
   assert.match(withIcon, /onerror="this\.remove\(\)"/);
   // No reported favicon: synthesized /favicon.ico over the letter.
   const synthesized = faviconHtml.call({}, { url: 'https://news.site/story', favicon: null, loading: false });
   assert.match(synthesized, /src="https:\/\/news\.site\/favicon\.ico"/);
-  assert.match(synthesized, />N<\/span><img /);
+  assert.doesNotMatch(synthesized, /favicon-letter|>N<\/span>/);
   // Hover card uses the same stack.
   assert.match(tabHover, /class="favicon-stack"/);
   assert.match(tabHover, /onload="this\.previousElementSibling\?\.remove\(\)"/);

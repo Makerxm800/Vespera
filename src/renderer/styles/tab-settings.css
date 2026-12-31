@@ -77,10 +77,9 @@ body.tab-groups-disabled #btn-new-group { display: none; }
 }
 .menu-toggle:hover { background: var(--surface-2); }
 .menu-toggle-label { min-width: 0; }
-.menu-switch { width: 30px; height: 17px; flex: none; display: flex; align-items: center; padding: 2px; border-radius: 99px; background: var(--surface-3); transition: background var(--fast); }
-.menu-switch i { width: 13px; height: 13px; border-radius: 50%; background: var(--text-faint); transition: transform var(--fast), background var(--fast); }
-.menu-toggle[aria-checked="true"] .menu-switch { background: var(--accent); }
-.menu-toggle[aria-checked="true"] .menu-switch i { transform: translateX(13px); background: var(--accent-ink, #101522); }
+/* Menu switch geometry lives in chrome.css (.menu-toggle-row); this
+   file used to redefine it smaller, so the same toggle changed size
+   depending on stylesheet order. Only the row layout stays here. */
 
 /* The full Settings route: compact navigation, clear content hierarchy. */
 .settings-layout { max-width: 1180px; padding-top: 36px; padding-bottom: 76px; }
@@ -301,3 +300,10 @@ html[data-effects="lite"] .tab-hovercard-preview > img {
 .tab-hovercard.has-preview { width: 288px; }
 .tab-hovercard-preview { height: 128px; border-radius: 12px; }
 .tab-hovercard-preview > img { object-position: top center; }
+
+/* 1.4.2 clean hover fallback: favicon + title + host, no letter tile. */
+.tab-hovercard-site { gap: 5px; }
+.tab-hovercard-site-icon { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow: hidden; }
+.tab-hovercard-site-icon img { width: 20px; height: 20px; object-fit: contain; }
+.tab-hovercard-site strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 12px; }
+.tab-hovercard-site span:last-child { color: var(--text-dim); font-size: 10.5px; }

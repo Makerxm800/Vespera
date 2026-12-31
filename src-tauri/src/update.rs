@@ -276,7 +276,7 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
         // installer-hooks.nsh relaunches Vespera after a silent update
         // when VESPERA_SILENT_UPDATE is set (see hooks). We quit shortly
         // after spawn so the installer can replace the running files.
-        let mut cmd = std::process::Command::new(&path);
+        let mut cmd = crate::proc::hidden_command(&path);
         cmd.arg("/S").env("VESPERA_SILENT_UPDATE", "1");
         match cmd.spawn() {
             Ok(_) => {
@@ -310,7 +310,7 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755));
                     if std::fs::rename(&staging, &current_path).is_ok() {
-                        match std::process::Command::new(&current_path).spawn() {
+                        match crate::proc::hidden_command(&current_path).spawn() {
                             Ok(_) => {
                                 let app = app.clone();
                                 std::thread::spawn(move || {
@@ -328,13 +328,13 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
         }
         let path = file_path.to_string_lossy().to_string();
         let mut cmd = if std::env::consts::OS == "macos" {
-            let mut c = std::process::Command::new("open");
+            let mut c = crate::proc::hidden_command("open");
             c.arg(&path);
             c
         } else if asset_name.to_lowercase().ends_with(".appimage") {
-            std::process::Command::new(&path)
+            crate::proc::hidden_command(&path)
         } else {
-            let mut c = std::process::Command::new("xdg-open");
+            let mut c = crate::proc::hidden_command("xdg-open");
             c.arg(&path);
             c
         };

@@ -17,6 +17,7 @@ function dismiss(key, entry) {
   entry.outTimer = setTimeout(() => {
     entry.el.remove();
     if (live.get(key) === entry) live.delete(key);
+    if (typeof window !== 'undefined') window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   }, 260);
 }
 
@@ -69,6 +70,7 @@ export function toast(message, kind = 'info', ms = 3200) {
     };
   }
   entry.timer = setTimeout(() => dismiss(key, entry), ms);
+  if (typeof window !== 'undefined') window.dispatchEvent(new window.CustomEvent('vespera:overlay-changed'));
   return el;
 }
 

@@ -50,7 +50,7 @@ export function refreshShieldsPanel(tab) {
   if (siteLabel) siteLabel.textContent = 'Shields for this site';
   const siteToggle = el.querySelector('#pop-site-toggle');
   if (siteToggle) {
-    siteToggle.checked = enabled;
+    if (siteToggle.checked !== enabled && document.activeElement !== siteToggle) siteToggle.checked = enabled;
     // Per-site only: with no website, or global Shields off in Settings,
     // this toggle cannot change anything — say so instead of silently
     // flipping the global setting from the panel.
@@ -83,7 +83,11 @@ export function refreshShieldsPanel(tab) {
   const cookies = el.querySelector('#pop-shield-cookies');
   if (cookies && document.activeElement !== cookies) cookies.value = settings.cookies || 'third-party';
   el.querySelectorAll('[data-shield-toggle]').forEach((input) => {
-    input.checked = Boolean(settings[input.dataset.shieldToggle]);
+    // Only write on a real change, and never under the user's pointer/
+    // keyboard: rewriting checked every 500ms tick restarted the thumb
+    // transition mid-slide (the Shields toggle glitch).
+    const next = Boolean(settings[input.dataset.shieldToggle]);
+    if (input.checked !== next && document.activeElement !== input) input.checked = next;
   });
   for (const [key, value] of [['httpsOnly', settings.httpsOnly], ['gpc', settings.gpc]]) {
     const node = el.querySelector(`[data-shield-state="${key}"]`);
@@ -145,10 +149,26 @@ export function toggleShields(anchor, tab, { onNavigate, onReload } = {}) {
   });
   if (!pop) return; // toggled closed; previous session's onClose already ran
   thisSession.pop = pop;
+  // Timer guard: a previous session whose onClose somehow did not run
+  // must not leave a second interval repainting (and re-setting every
+  // toggle) under the new panel.
+  if (session && session !== thisSession) {
+    clearInterval(session.refreshTimer);
+    session.refreshTimer = null;
+  }
   session = thisSession;
   refreshShieldsPanel(tab);
   // Live counts while open (shield events also refresh via the badge).
-  thisSession.refreshTimer = setInterval(() => refreshShieldsPanel(), 500);
+  // Guarded: the tick is a no-op once this session is replaced or its
+  // panel leaves the DOM, and it clears itself instead of spinning.
+  thisSession.refreshTimer = setInterval(() => {
+    if (session !== thisSession || !thisSession.pop?.el?.isConnected) {
+      clearInterval(thisSession.refreshTimer);
+      thisSession.refreshTimer = null;
+      return;
+    }
+    refreshShieldsPanel();
+  }, 500);
   platform.syncGuests(); // hide the guest behind the panel right away
 
   /** Save now, reflect in the panel now, reload only this tab on close. */
