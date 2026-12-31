@@ -1,4 +1,4 @@
-// Test: dependency-free zip extraction (src/shared/zip-extract.js)
+// Test: dependency-free zip extraction (server/shared/zip-extract.js)
 // The Tauri build carries a Rust port of these same safety checks; this suite
 // pins the reference implementation used by the tooling and preview server.
 const test = require('node:test');
@@ -51,7 +51,7 @@ function makeZip(entries) {
   return Buffer.concat([...chunks, cdBuf, eocd]);
 }
 
-const { extractZip, findManifestDir } = require('../src/shared/zip-extract');
+const { extractZip, findManifestDir } = require('../server/shared/zip-extract');
 
 test('extractZip unpacks a real zip (built in-test) and findManifestDir locates nested manifests', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vespera-ext-test-'));

@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { FilterEngine } = require('../src/shared/filter-engine');
-const { defaultRules } = require('../src/shared/blocklists');
+const { FilterEngine } = require('../server/shared/filter-engine');
+const { defaultRules } = require('../server/shared/blocklists');
 
 function engine() {
   return new FilterEngine(defaultRules());

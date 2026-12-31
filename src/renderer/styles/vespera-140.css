@@ -44,3 +44,16 @@ body{letter-spacing:.01em}
 [data-theme="light"] .tab.active{box-shadow:0 -4px 14px rgba(30,38,82,.10)}
 [data-theme="light"] .omnibox{background:#fff}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 1.4.1: Chrome-style downloads popover (top-right), badge, About page. */
+#btn-downloads{position:relative}
+#download-badge{position:absolute;top:1px;right:0;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:9.5px;font-weight:750;line-height:15px;text-align:center;pointer-events:none}
+#download-badge.is-done{background:#3d9970;color:#fff}
+.recent-downloads-menu{width:min(380px,calc(100vw - 16px))}
+.recent-download-row{cursor:default}
+.recent-download-copy{flex:1}
+.recent-download-copy progress{display:block;width:100%;height:4px;margin-top:6px;accent-color:var(--accent)}
+.recent-download-actions{display:flex;gap:2px;align-items:center;flex:none}
+.recent-download-actions .icon-btn{width:28px;height:28px}
+.about-pages{display:flex;flex-direction:column;gap:2px}
+.about-page-row{display:flex;gap:10px;align-items:center;text-align:left;padding:9px 7px;border:0;border-radius:9px;background:transparent;cursor:pointer;color:var(--text);width:100%}
+.about-page-row:hover{background:var(--surface-2)}

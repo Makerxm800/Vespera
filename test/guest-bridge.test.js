@@ -1,5 +1,5 @@
 // Test: the guest bridge script injected into every proxied page
-// (src/shared/guest-bridge.js). This is the single source of truth — the Rust
+// (server/shared/guest-bridge.js). This is the single source of truth — the Rust
 // proxy in src-tauri embeds this exact script — so the preview's link routing,
 // downloads, context menu and blocked-resource reporting stay covered.
 const test = require('node:test');
@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { bridgeScript } = require('../src/shared/guest-bridge');
+const { bridgeScript } = require('../server/shared/guest-bridge');
 
 /** Compile the injected <script> into a runnable guest with a DOM-ish stub. */
 function createGuest(pageUrl, { html2canvas = null, find = null, print = null } = {}) {

@@ -8,14 +8,14 @@
 use crate::accounts::Accounts;
 use crate::extensions::SharedRegistry;
 use crate::reader::ReaderEngine;
-use include_dir::{include_dir, Dir};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tiny_http::{Header, Response, Server, StatusCode};
 
-static RENDERER: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../src/renderer");
-static SHARED: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../src/shared");
+// The UI itself is embedded once, as Tauri frontend assets (frontendDist).
+// This server deliberately does not embed a second copy: it only serves
+// /api/* and extension pages. (1.4.1 trim: ~1.2 MB of duplicate UI.)
 
 /// Requests being served right now. Each request gets its own thread so one
 /// slow website can no longer freeze the browser UI (which this server also serves).
@@ -59,41 +59,8 @@ pub fn content_type(path: &str) -> &'static str {
     }
 }
 
-fn sanitize_path(raw: &str) -> Option<String> {
-    let mut path = raw.split('?').next().unwrap_or("").trim_matches('/').to_string();
-    if path.is_empty() {
-        path = "index.html".to_string();
-    }
-    if path.contains("..") || path.contains('\\') {
-        return None;
-    }
-    Some(path)
-}
-
-/// Serve a file out of an embedded directory tree. `root` selects which
-/// embedded tree (`RENDERER` for the UI, `SHARED` for the modules the UI
-/// imports as `/shared/*`), `raw` is the request path relative to that root.
-fn serve_from(root: &Dir<'_>, raw: &str) -> Response<std::io::Cursor<Vec<u8>>> {
-    let Some(rel) = sanitize_path(raw) else {
-        return Response::from_string("Not found.").with_status_code(StatusCode(404));
-    };
-    match root.get_file(&rel) {
-        Some(file) => Response::from_data(file.contents().to_vec())
-            .with_header(Header::from_bytes(&b"content-type"[..], content_type(&rel).as_bytes()).unwrap())
-            .with_header(Header::from_bytes(&b"cache-control"[..], b"no-cache").unwrap())
-            .with_status_code(StatusCode(200)),
-        None => Response::from_string("Not found.").with_status_code(StatusCode(404)),
-    }
-}
-
-fn serve_static(path: &str) -> Response<std::io::Cursor<Vec<u8>>> {
-    // The renderer imports `../../shared/*.mjs`, which resolves to `/shared/*`
-    // once the UI is served from `/`. Without this route every shared module
-    // 404s, the ES module graph fails to load, and no UI code runs at all.
-    if let Some(rest) = path.strip_prefix("/shared/") {
-        return serve_from(&SHARED, rest);
-    }
-    serve_from(&RENDERER, path)
+fn serve_static(_path: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    Response::from_string("Not found.").with_status_code(StatusCode(404))
 }
 
 fn percent_decode(raw: &str) -> String {

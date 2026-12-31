@@ -150,13 +150,11 @@ export function classifyInput(input) {
   const text = input.trim();
   if (!text) return { kind: 'search', value: '' };
 
-  // Internal vespera:// pages
-  if (/^vespera:\/\//i.test(text)) return { kind: 'internal', value: 'vespera://' + text.slice(10) };
-  if (/^(about|chrome|edge):/i.test(text)) {
-    const m = text.toLowerCase().match(/^(?:about|chrome|edge):([\w-]*)/);
-    const page = m ? m[1] : '';
-    return { kind: 'internal', value: 'vespera://' + (page || 'newtab') };
-  }
+  // Internal vespera:// pages. Chrome-style addresses people type from
+  // habit (chrome://settings, about:version, vespera://version, …) land on
+  // the matching Vespera page instead of a dead end.
+  const internal = internalAlias(text);
+  if (internal) return { kind: 'internal', value: internal };
 
   // Explicit schemes
   if (/^[a-z][a-z0-9+.\-]*:\/\//i.test(text)) {
@@ -189,6 +187,34 @@ export function classifyInput(input) {
   return { kind: 'search', value: text };
 }
 
+/** Map vespera://, about:, chrome:// and edge:// spellings to a real page. */
+const INTERNAL_ALIASES = {
+  '': 'newtab', newtab: 'newtab', 'new-tab': 'newtab', 'new-tab-page': 'newtab', home: 'newtab', blank: 'newtab',
+  about: 'about', version: 'about', vespera: 'about',
+  settings: 'settings', preferences: 'settings', options: 'settings',
+  privacy: 'privacy', shields: 'privacy', security: 'settings#privacy',
+  passwords: 'settings#passwords', autofill: 'settings#passwords',
+  history: 'history', downloads: 'downloads', bookmarks: 'bookmarks', favorites: 'bookmarks',
+  'reading-list': 'reading-list', extensions: 'extensions', apps: 'extensions',
+  account: 'account', community: 'community', welcome: 'welcome', help: 'welcome',
+  updates: 'updates', 'whats-new': 'updates', "what's-new": 'updates',
+  private: 'private', incognito: 'private', logs: 'logs', diagnostics: 'logs', system: 'logs', gpu: 'logs',
+  reader: 'reader',
+};
+export function internalAlias(input) {
+  const text = String(input || '').trim();
+  const m = text.match(/^(?:vespera:\/\/|about:|chrome:\/\/|edge:\/\/)([^?#]*)([?#].*)?$/i)
+    || text.match(/^about:([^?#]*)([?#].*)?$/i);
+  if (!m) return null;
+  const raw = decodeURIComponent(m[1] || '').replace(/^\/+|\/+$/g, '').toLowerCase();
+  const [head, ...rest] = raw.split('/');
+  const page = INTERNAL_ALIASES[head];
+  if (!page) return 'vespera://' + raw; // unknown: honest not-found page
+  if (page.includes('#')) return 'vespera://' + page;
+  const tail = rest.length ? '#' + rest.join('/') : (m[2] && m[2].startsWith('#') ? m[2] : '');
+  return 'vespera://' + page + tail;
+}
+
 /** Is this an internal Vespera page? */
 export function isInternal(url) {
   return /^vespera:\/\//i.test(url || '');
@@ -207,9 +233,10 @@ export const INTERNAL_PAGES = {
   'vespera://bookmarks': { title: 'Bookmarks', icon: 'bookmark' },
   'vespera://reading-list': { title: 'Reading List', icon: 'reader' },
   'vespera://downloads': { title: 'Downloads', icon: 'download' },
-  'vespera://shields': { title: 'Shields', icon: 'shield' },
-  'vespera://extensions': { title: 'Extensions', icon: 'split' },
-  'vespera://logs': { title: 'Logs', icon: 'flask' },
+  'vespera://shields': { title: 'Privacy Hub', icon: 'shield' },
+  'vespera://extensions': { title: 'Extensions', icon: 'puzzle' },
+  'vespera://about': { title: 'About Vespera', icon: 'info' },
+  'vespera://logs': { title: 'Logs', icon: 'logs' },
   'vespera://reader': { title: 'Reader View', icon: 'eye' },
   'vespera://updates': { title: 'What’s New', icon: 'sparkle' },
 };

@@ -39,7 +39,7 @@ export function initOmnibox({ onNavigate }) {
       items = historyIndex.slice(0, 5).map((h) => ({ kind: 'history', title: h.title || h.url, sub: h.url, url: h.url }));
       if (!items.length) items = Object.entries(INTERNAL_PAGES).filter(([url]) => ['vespera://welcome', 'vespera://settings', 'vespera://extensions'].includes(url)).map(([url, p]) => ({ kind: 'internal', title: p.title, sub: url, url }));
     } else {
-      const internals = Object.entries(INTERNAL_PAGES).filter(([url, p]) => (url + ' ' + p.title).toLowerCase().includes(lower)).slice(0, 3).map(([url, p]) => ({ kind: 'internal', title: p.title, sub: url, url }));
+      const internals = Object.entries(INTERNAL_PAGES).filter(([url, p]) => !['vespera://logs', 'vespera://reader', 'vespera://shields'].includes(url) && (url + ' ' + p.title).toLowerCase().includes(lower)).slice(0, 3).map(([url, p]) => ({ kind: 'internal', title: p.title, sub: url, url }));
       const bms = bookmarkIndex.filter((b) => b.searchKey.includes(lower)).slice(0, 3).map((b) => ({ kind: 'bookmark', title: b.title, sub: b.url, url: b.url }));
       const hist = historyIndex.filter((h) => h.searchKey.includes(lower)).slice(0, 4).map((h) => ({ kind: 'history', title: h.title || h.url, sub: h.url, url: h.url }));
       const classified = classifyInput(query);

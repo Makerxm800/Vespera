@@ -6,7 +6,9 @@ function load() { try { const a = JSON.parse(localStorage.getItem(KEY) || '[]');
 export const downloads = { items: state.private ? [] : load() };
 function persist() {
   if (!state.private) {
-    try { localStorage.setItem(KEY, JSON.stringify(downloads.items.slice(0, 100))); } catch { /* Metadata only; the file is independent. */ }
+    // Speed bookkeeping (_prev*) is session-only; never write it to disk.
+    const clean = downloads.items.slice(0, 100).map(({ _prevReceived, _prevAt, speed, ...rest }) => rest);
+    try { localStorage.setItem(KEY, JSON.stringify(clean)); } catch { /* Metadata only; the file is independent. */ }
   }
   bus.emit('downloads', downloads.items);
 }
@@ -19,7 +21,10 @@ export function upsertDownload(entry) {
     const prev = downloads.items[i];
     const dt = (now - (prev._prevAt || now)) / 1000;
     const delta = (entry.received ?? prev.received ?? 0) - (prev._prevReceived ?? prev.received ?? 0);
-    const speed = entry.status === 'progressing' && dt > 0.05 && delta >= 0 ? delta / dt : (entry.status === 'progressing' ? prev.speed || 0 : 0);
+    const instant = entry.status === 'progressing' && dt > 0.05 && delta >= 0 ? delta / dt : null;
+    // Smooth the rate so the popover does not flicker between ticks.
+    const speed = instant === null ? (entry.status === 'progressing' ? prev.speed || 0 : 0)
+      : (prev.speed ? prev.speed * 0.6 + instant * 0.4 : instant);
     downloads.items[i] = { ...prev, ...entry, speed, _prevReceived: entry.received ?? prev.received ?? 0, _prevAt: now };
   }
   persist();
@@ -32,15 +37,24 @@ export function formatSpeed(bytesPerSecond) {
   if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return '';
   return `${formatBytes(bytesPerSecond)}/s`;
 }
-export async function initDownloads() {
+export function activeDownloads() { return downloads.items.filter((d) => d.status === 'progressing'); }
+export function formatEta(d) {
+  const { received, size, speed } = downloadProgress(d);
+  if (!size || !speed || received >= size) return '';
+  const seconds = Math.round((size - received) / speed);
+  if (seconds < 60) return `${seconds}s left`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min left`;
+  return `${(seconds / 3600).toFixed(1)} hr left`;
+}
+export async function initDownloads(hooks = {}) {
   if (!window.vespera) return;
   const items = await window.vespera.app.downloads(state.private);
   if (Array.isArray(items)) { downloads.items = items; persist(); }
   for (const event of ['started', 'updated', 'done']) {
     window.vespera.on('download:' + event, (entry) => {
       upsertDownload(entry);
-      if (event === 'started') toast(`Downloading ${entry.name}`, 'info');
-      if (event === 'done' && entry.status === 'completed') toast(`${entry.name} is ready`, 'ok');
+      if (event === 'started') hooks.onStarted?.(entry);
+      if (event === 'done') hooks.onDone?.(entry);
     });
   }
 }
@@ -52,9 +66,9 @@ export async function downloadUrl(url, name = '') {
       askLocation: state.settings.askDownloadLocation !== false,
       folder: typeof state.settings.downloadPath === 'string' ? state.settings.downloadPath : '',
     });
-    if (result?.canceled) return;
+    if (result?.canceled) return result;
     if (!result?.ok) toast(result?.message || 'Download could not start.', 'error');
-    return;
+    return result;
   }
   toast('Downloads run in the Vespera desktop app.', 'info');
 }
@@ -72,9 +86,18 @@ export function downloadText(text, name, type = 'text/plain;charset=utf-8', opts
   return id;
 }
 export async function downloadAction(action, id) {
-  if (!window.vespera) return;
+  const entry = downloads.items.find((d) => d.id === id);
+  if (action === 'remove') {
+    // Remove from the list only; the file on disk is never deleted here.
+    if (window.vespera && entry && !String(id).startsWith('local-')) await window.vespera.app.downloadAction('remove', id).catch(() => {});
+    downloads.items = downloads.items.filter((d) => d.id !== id);
+    persist();
+    return { ok: true };
+  }
+  if (!window.vespera) return { ok: false };
   const result = await window.vespera.app.downloadAction(action, id);
   if (!result?.ok) toast(result?.message || 'This file is no longer available.', 'error');
+  return result;
 }
 export function clearDownloads() { window.vespera?.app.clearDownloads(); downloads.items = downloads.items.filter((d) => ['progressing', 'paused'].includes(d.status)); persist(); }
 const DOWNLOAD_STATUS_WORDS = { completed: 'downloaded complete', progressing: 'downloading in progress', paused: 'paused', cancelled: 'cancelled canceled', interrupted: 'failed interrupted', browser: 'sent to browser downloads' };

@@ -14,7 +14,7 @@ More: [hero](docs/screenshots/hero.png) · [a real site](docs/screenshots/site.p
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v1.4.0** — Vespera is on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
+**v1.4.1** — Vespera is on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
 
 ---
 
@@ -98,7 +98,7 @@ and the browser launches right away.
 Vespera keeps a full log of everything it does (startup steps, service
 status, errors with stack traces):
 
-- **Inside the app:** menu (⋮) → **View logs**, or type `vespera://logs`
+- **Inside the app:** type `vespera://logs` (or `vespera://about` → View logs)
   in the address bar.
 - **On disk:** `%APPDATA%\vespera-browser\logs\vespera.log` on Windows,
   `~/Library/Application Support/vespera-browser/logs/vespera.log` on macOS,
@@ -142,7 +142,7 @@ npm run dist
 **Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.4.0**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.4.1**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
@@ -166,7 +166,6 @@ The preview includes a manifest and app-shell cache, so supported browsers can o
 ### What's next (vote on these in `vespera://community`!)
 
 - [ ] End-to-end encrypted sync (passphrase-derived keys)
-- [ ] Split view (two pages, one tab)
 - [ ] Per-group tab suspension to save memory
 
 ---
@@ -178,8 +177,8 @@ Vespera/
 ├── src-tauri/          The Tauri v2 shell (Rust)
 │   ├── src/
 │   │   ├── main.rs / lib.rs       App setup, IPC commands, window creation
-│   │   ├── server.rs               Local UI + /proxy + /api server (127.0.0.1)
-│   │   ├── proxy.rs                Preview proxy: fetch, rewrite, block, guest bridge
+│   │   ├── server.rs               Local /api + extension-page server (127.0.0.1)
+│   │   ├── guest.rs                Native browser-view tabs + Shields injection
 │   │   ├── filters.rs              EasyList-subset filter engine (ported from JS)
 │   │   ├── update.rs               GitHub Releases updater
 │   │   ├── downloads.rs            Background download manager
@@ -189,19 +188,15 @@ Vespera/
 │   ├── assets/         Generated blocklists + extension catalog
 │   └── icons/          Generated app icons
 ├── src/
-│   ├── shared/         Privacy + tab logic shared by every layer
-│   │   ├── filter-engine.js    EasyList-subset matcher (optimized core)
-│   │   ├── blocklists.js       Bundled tracker/ad/annoyance lists
-│   │   ├── guest-bridge.js     Bridge script injected into proxied pages
-│   │   ├── permissions.js      Site permission policy (pure functions)
+│   ├── shared/         Privacy + tab logic used by the UI
 │   │   ├── extensions.mjs      Built-in extensions + store catalog
 │   │   ├── tab-order.mjs       Pure drag-and-drop ordering (unit tested)
 │   │   └── privacy-utils.mjs   Link cleaning, search engines, omnibox logic
 │   └── renderer/       The Vespera chrome UI (vanilla ESM, zero frameworks)
 │       ├── styles/     Twilight design system (tokens, chrome, pages)
 │       └── js/         Tabs, omnibox, shields, palette, state, tauri-bridge, Settings + all pages
-├── server/             Local service for the web preview (zero dependencies)
-│   ├── routes/         Accounts, sync, community voting API
+├── server/             Web preview service (zero dependencies)
+│   ├── shared/         Preview-only filter engine, blocklists, guest bridge
 │   └── lib/            Preview proxy (fetch/rewrite/Shields block)
 ├── scripts/            Icon generator, UI checks, friendly postinstall
 ├── .github/workflows/release.yml   Automated multi-OS Tauri build & release
