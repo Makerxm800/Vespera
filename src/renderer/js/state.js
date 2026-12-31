@@ -12,7 +12,7 @@ const STATS_KEY = 'vespera.stats';
 const READING_KEY = 'vespera.readingList';
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark',                 // dark | light | aurora | system
+  theme: 'dark',                 // dark | light | system
   accent: 'gold',                // gold | violet | teal | rose
   density: 'comfortable',        // comfortable | compact
   searchEngine: 'startpage',
@@ -78,7 +78,6 @@ export const DEFAULT_SETTINGS = {
   accessibility: { highContrast: false, focusHighlight: true },
   updateCheck: true,             // check for updates automatically
   onboarded: false,
-  customAccents: [],             // saved custom accent colors as #RRGGBB
 };
 
 function load(key, fallback) {
@@ -119,12 +118,9 @@ function normalizedExtras(settings) {
   // Appearance values are normalized here so a stale/corrupt persisted value
   // (e.g. theme "Dark", a wallpaper saved as a bare string) can never leave
   // applyAppearance with nothing valid to apply.
-  if (!['dark', 'light', 'aurora', 'system'].includes(out.theme)) out.theme = DEFAULT_SETTINGS.theme;
+  if (!['dark', 'light', 'system'].includes(out.theme)) out.theme = DEFAULT_SETTINGS.theme;
   if (!['gold', 'violet', 'teal', 'rose', 'custom'].includes(out.accent)) out.accent = DEFAULT_SETTINGS.accent;
   if (!/^#[0-9a-f]{6}$/i.test(out.customAccent || '')) out.customAccent = DEFAULT_SETTINGS.customAccent;
-  out.customAccents = [...new Set((Array.isArray(settings.customAccents) ? settings.customAccents : [])
-    .filter((color) => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))
-    .map((color) => color.toLowerCase()))].slice(0, 12);
   const wp = out.wallpaper;
   out.wallpaper = (wp && typeof wp === 'object' && ['builtin', 'custom'].includes(wp.type)
     && typeof wp.id === 'string' && wp.id && wp.id.length <= 128)
@@ -490,11 +486,10 @@ export function applyAppearance() {
   const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
   const theme = s.theme === 'system' ? (media?.matches ? 'light' : 'dark') : s.theme;
   const root = document.documentElement;
-  const resolvedTheme = ['light', 'dark', 'aurora'].includes(theme) ? theme : 'dark';
+  const resolvedTheme = ['light', 'dark'].includes(theme) ? theme : 'dark';
   setData(root, 'theme', resolvedTheme);
-  setData(root, 'themePreference', ['dark', 'light', 'aurora', 'system'].includes(s.theme) ? s.theme : 'dark');
-  const colorScheme = resolvedTheme === 'light' ? 'light' : 'dark';
-  if (root.style.colorScheme !== colorScheme) root.style.colorScheme = colorScheme;
+  setData(root, 'themePreference', ['dark', 'light', 'system'].includes(s.theme) ? s.theme : 'dark');
+  if (root.style.colorScheme !== resolvedTheme) root.style.colorScheme = resolvedTheme;
   setData(root, 'accent', ['gold', 'violet', 'teal', 'rose'].includes(s.accent) ? s.accent : 'custom');
   setData(root, 'density', s.density === 'compact' ? 'compact' : 'comfortable');
   if (s.accent === 'custom' && /^#[0-9a-f]{6}$/i.test(s.customAccent || '')) {

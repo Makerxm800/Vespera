@@ -1245,14 +1245,6 @@ dialog.vespera-tour::backdrop { background: rgba(5, 7, 18, .60); backdrop-filter
 .tour-dots span { width: 7px; height: 7px; border-radius: 7px; background: var(--border-strong); transition: width .2s var(--ease), background .2s var(--ease); }
 .tour-dots span.on { width: 18px; background: var(--accent); }
 .tour-actions { display: flex; gap: 8px; }
-@keyframes vespera-tour-enter {
-  from { opacity: 0; transform: translateY(12px) scale(.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  dialog.vespera-tour[open] { animation: vespera-tour-enter 260ms var(--ease) both; }
-}
-html[data-effects="lite"] dialog.vespera-tour[open] { animation: none; }
 @media (max-width: 480px) { dialog.vespera-tour { padding: 16px; } .tour-actions .btn { padding-inline: 14px; } }
 
 /* --- Vespera 1.1.0: Tauri guest, gear settings, passwords, menu toggles --- */
@@ -1261,6 +1253,30 @@ html[data-effects="lite"] dialog.vespera-tour[open] { animation: none; }
 .settings-gear-btn svg { width: 19px; height: 19px; transition: transform var(--med); }
 .settings-gear-btn:hover svg { transform: rotate(40deg); }
 .settings-gear-btn:active svg { transform: rotate(40deg) scale(.92); }
+dialog.settings-popup {
+  /* Fixed + inset/margin auto: UA dialog positioning with display:flex
+     clipped the top under the titlebar on shorter windows. */
+  position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+  width: min(980px, calc(100vw - 32px));
+  height: min(820px, calc(100dvh - 32px));
+  max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px);
+  padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-xl);
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+}
+dialog.settings-popup:not([open]) { display: none; }
+dialog.settings-popup::backdrop { background: rgba(5, 7, 18, .62); backdrop-filter: blur(5px); }
+.settings-popup-head {
+  position: relative; z-index: 2; flex: none;
+  display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+  border-bottom: 1px solid var(--border); background: var(--bg-2);
+}
+.settings-popup-head [data-settings-close] { position: relative; z-index: 3; flex: none; }
+.settings-popup-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.settings-popup-title svg { width: 18px; height: 18px; color: var(--accent); }
+.settings-popup-body { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; width: 100%; height: auto; overflow-y: auto; container-type: inline-size; }
+.settings-popup-body .settings-page { padding-top: 22px; }
 
 /* Menu toggle rows: aligned icon, label, real switch with clear state. */
 .menu-item { align-items: center; gap: 10px; border-radius: var(--r-md); transition: background var(--fast), transform var(--fast); }

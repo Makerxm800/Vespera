@@ -8,7 +8,7 @@ const popover = read('src/renderer/js/popover.js');
 const app = read('src/renderer/js/app.js');
 
 test('all popovers hide guest while open (lock, shields, menu, palette)', () => {
-  for (const sel of ['.popover', '.menu', 'dialog[open]', '.palette-overlay']) {
+  for (const sel of ['.popover', '.menu', 'dialog[open]', '.palette-overlay', '.settings-popup']) {
     assert.ok(platform.includes(sel), sel);
   }
   assert.match(app, /className: 'popover site-info-popover'/);
@@ -27,11 +27,9 @@ test('popover announces open and close', () => {
   assert.match(popover, /el\.remove\(\);[\s\S]{0,200}vespera:overlay-changed/);
 });
 
-test('Settings is a full internal page, not a duplicate popup', () => {
-  const html = read('src/renderer/index.html');
+test('settings popup bounds fit viewport, not clipped at top', () => {
   const chrome = read('src/renderer/styles/chrome.css');
-  assert.match(app, /btn-settings'\)\.onclick = \(\) => openSettingsPage\(\)/);
-  assert.match(app, /key === ',' \|\| e\.code === 'Comma'\)\) \{ e\.preventDefault\(\); openSettingsPage\(\); \}/);
-  assert.match(html, /id="btn-settings"[^>]*aria-label="Settings"/);
-  assert.doesNotMatch(app + chrome + html, /settings-popup|openSettingsPopup/);
+  assert.match(chrome, /dialog\.settings-popup \{[^}]*position: fixed; inset: 0; margin: auto;/);
+  assert.match(chrome, /max-height: calc\(100dvh - 32px\)/);
+  assert.match(app, /vespera:overlay-changed/);
 });

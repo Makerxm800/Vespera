@@ -55,13 +55,20 @@ const STRIP_HEADERS = new Set([
   'set-cookie', 'cookie', 'authorization', 'proxy-authorization', 'location',
 ]);
 
-function publicAddress(address) {
+function publicAddress(address, resolvedViaDns = false) {
   if (net.isIPv4(address)) {
     const [a, b] = address.split('.').map(Number);
+    // 198.18.0.0/15 is the benchmarking range, but fake-IP DNS/NAT setups
+    // (VPNs, sandboxed VMs, some corporate resolvers) map every public
+    // hostname into it and route those addresses to the real site. A literal
+    // 198.18.x target stays blocked; a hostname the system resolver itself
+    // mapped there is the public site, not a LAN service — blocking it made
+    // the preview reject every website on such networks.
+    const fakeIp = a === 198 && (b === 18 || b === 19);
     return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
       (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0)) ||
-      (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51) ||
+      (fakeIp && !resolvedViaDns) || (a === 198 && b === 51) ||
       (a === 203 && b === 0) || (a === 192 && b === 88));
   }
   if (net.isIPv6(address)) {
@@ -83,15 +90,16 @@ async function validateTarget(target) {
     err.code = 'PREVIEW_HOST_LIMIT'; throw err;
   }
   if (process.env.VESPERA_PROXY_ALLOW_PRIVATE !== '1') {
-    const addresses = net.isIP(host) ? [{ address: host }] : await dns.promises.lookup(host, { all: true });
-    if (!addresses.length || addresses.some((a) => !publicAddress(a.address))) throw new Error('Private and local network addresses are blocked by the preview proxy.');
+    const literal = net.isIP(host);
+    const addresses = literal ? [{ address: host }] : await dns.promises.lookup(host, { all: true });
+    if (!addresses.length || addresses.some((a) => !publicAddress(a.address, !literal))) throw new Error('Private and local network addresses are blocked by the preview proxy.');
   }
   return u;
 }
 function safeLookup(hostname, options, callback) {
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err);
-    if (process.env.VESPERA_PROXY_ALLOW_PRIVATE !== '1' && addresses.some((a) => !publicAddress(a.address))) {
+    if (process.env.VESPERA_PROXY_ALLOW_PRIVATE !== '1' && addresses.some((a) => !publicAddress(a.address, true))) {
       return callback(new Error('Private network address blocked.'));
     }
     if (options.all) callback(null, addresses);

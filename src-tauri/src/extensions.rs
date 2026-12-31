@@ -7,10 +7,16 @@
 //! `content_scripts[].matches`, together with a small `chrome.*` shim
 //! (`runtime`, `storage`, `i18n`, `extension`).
 //!
-//! What works: content scripts, injected stylesheets, extension-hosted assets
-//! (`chrome.runtime.getURL`) and local `chrome.storage`.
-//! What does not: background pages / service workers, popups, `webRequest`.
-//! Extensions that depend only on those are installed but flagged honestly.
+//! What works: content scripts + stylesheets injected into native browser
+//! views (match-pattern checked in-page on every navigation), popup and
+//! options pages and background contexts served as sandboxed extension
+//! pages (`/ext-page/<id>/...`) with a `chrome.*` shim bridged to the UI
+//! (tabs, action badge, notifications, scripting, context menus, storage),
+//! extension-hosted assets (`chrome.runtime.getURL`).
+//! What does not: `webRequest`/`declarativeNetRequest` blocking,
+//! nativeMessaging, debugger, proxy, management and privacy APIs — Tauri's
+//! system browser view exposes no such hooks. Extensions that declare them
+//! are installed but flagged honestly on their card (`unsupported`).
 //!
 //! Extensions live on disk in `<data>/extensions/<id>/`. The folder is the
 //! source of truth: the registry is rebuilt by scanning it at startup.
@@ -46,6 +52,11 @@ pub struct Extension {
     pub host_permissions: Vec<String>,
     pub icon: Option<String>,
     pub scripts: Vec<ContentScript>,
+    pub popup: Option<String>,
+    pub options: Option<String>,
+    pub action_title: Option<String>,
+    pub background_page: Option<String>,
+    pub background_scripts: Vec<String>,
 }
 
 /// What the browser view needs to inject for an enabled extension.
@@ -62,6 +73,13 @@ pub struct ExtensionRegistry {
 }
 
 pub type SharedRegistry = std::sync::Arc<Mutex<ExtensionRegistry>>;
+
+/// Permissions whose APIs Tauri's system browser view cannot provide.
+pub const UNSUPPORTED_PERMISSIONS: &[&str] = &[
+    "webRequest", "webRequestBlocking", "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess", "nativeMessaging", "debugger",
+    "proxy", "management", "privacy", "browsingData", "cookies",
+];
 
 const MAX_ICON_BYTES: u64 = 300 * 1024;
 const MAX_SCRIPT_BYTES: u64 = 8 * 1024 * 1024;
@@ -103,6 +121,8 @@ impl ExtensionRegistry {
             .iter()
             .map(|ext| {
                 let has_scripts = !ext.scripts.is_empty();
+                let unsupported: Vec<&str> = ext.permissions.iter().map(|p| p.as_str())
+                    .filter(|p| UNSUPPORTED_PERMISSIONS.contains(p)).collect();
                 json!({
                     "id": ext.id,
                     "name": ext.name,
@@ -114,7 +134,11 @@ impl ExtensionRegistry {
                     "icon": ext.icon,
                     "enabled": Self::is_enabled(&ext.id, disabled_ids),
                     "runsOnPages": has_scripts,
-                    "actionTitle": if has_scripts { Value::Null } else { json!("No page scripts: it only uses features Vespera cannot run yet") },
+                    "popup": ext.popup,
+                    "options": ext.options,
+                    "hasBackground": ext.background_page.is_some() || !ext.background_scripts.is_empty(),
+                    "unsupported": unsupported,
+                    "actionTitle": ext.action_title.clone().unwrap_or_else(|| ext.name.clone()),
                 })
             })
             .collect()
@@ -162,6 +186,10 @@ impl ExtensionRegistry {
         } else {
             None
         }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Extension> {
+        self.items.iter().find(|e| e.id == id)
     }
 
     pub fn remove(&mut self, id: &str) -> Result<(), String> {
@@ -222,9 +250,16 @@ impl ExtensionRegistry {
             .iter()
             .find(|e| e.id == id)
             .ok_or_else(|| "The extension was copied but could not be read back.".to_string())?;
-        let note = if ext.scripts.is_empty() {
+        let unsupported: Vec<&str> = ext.permissions.iter().map(|p| p.as_str())
+            .filter(|p| UNSUPPORTED_PERMISSIONS.contains(p)).collect();
+        let note = if !unsupported.is_empty() {
             Some(format!(
-                "{} installed, but it has no page scripts. Vespera runs content scripts; background pages, popups and request blocking are not supported yet, so it may do nothing visible.",
+                "{} installed. It declares {} — Vespera's browser view cannot provide those APIs, so parts of it may not work. Page scripts, popup/options and background contexts still run.",
+                ext.name, unsupported.join(", ")
+            ))
+        } else if ext.scripts.is_empty() && ext.popup.is_none() && ext.background_page.is_none() && ext.background_scripts.is_empty() {
+            Some(format!(
+                "{} installed, but it declares no page scripts, popup or background context Vespera can run, so it may do nothing visible.",
                 ext.name
             ))
         } else {
@@ -359,7 +394,30 @@ fn read_extension(id: &str, dir: &Path) -> Result<Extension, String> {
         }
     }
 
+    let action = manifest.get("action")
+        .or_else(|| manifest.get("browser_action"))
+        .or_else(|| manifest.get("page_action"));
+    let page_path = |v: Option<&Value>| v.and_then(Value::as_str)
+        .map(|p| p.trim_start_matches('/').to_string())
+        .filter(|p| !p.is_empty() && !p.contains(".."));
+    let popup = page_path(action.and_then(|a| a.get("default_popup")));
+    let action_title = action.and_then(|a| a.get("default_title")).and_then(Value::as_str)
+        .map(|t| localize(dir, &manifest, t));
+    let options = page_path(manifest.get("options_page"))
+        .or_else(|| page_path(manifest.pointer("/options_ui/page")));
+    let background_page = page_path(manifest.pointer("/background/page"));
+    let mut background_scripts = str_list(manifest.pointer("/background/scripts"));
+    if let Some(sw) = manifest.pointer("/background/service_worker").and_then(Value::as_str) {
+        background_scripts.push(sw.trim_start_matches('/').to_string());
+    }
+    background_scripts.retain(|p| !p.is_empty() && !p.contains(".."));
+
     Ok(Extension {
+        popup,
+        options,
+        action_title,
+        background_page,
+        background_scripts,
         id: id.to_string(),
         dir: dir.to_path_buf(),
         icon: read_icon(dir, &manifest),
@@ -732,6 +790,195 @@ pub fn bundled_catalog() -> Value {
         .unwrap_or_else(|_| json!({ "builtins": [], "catalog": [] }))
 }
 
+
+// ---------------------------------------------------------------------------
+// Native-guest injection + extension pages (popup / options / background)
+// ---------------------------------------------------------------------------
+
+/// JS match-pattern check mirroring `url_matches`, for in-page gating.
+const MATCH_JS: &str = r#"
+var __vxMatch=function(pat,href){try{
+ if(pat==='<all_urls>')return /^https?:/.test(href);
+ var m=pat.match(/^(\*|https?|file|ftp):\/\/([^/]*)(\/.*)?$/);if(!m)return false;
+ var u=new URL(href);if(!/^https?:$/.test(u.protocol))return false;
+ if(m[1]!=='*'&&m[1]+':'!==u.protocol)return false;
+ var ph=m[2].toLowerCase(),host=u.hostname.toLowerCase();
+ if(ph!=='*'){if(ph.indexOf('*.')===0){var b=ph.slice(2);if(host!==b&&!host.endsWith('.'+b))return false;}else if(host!==ph)return false;}
+ var pp=m[3]||'/*',target=u.pathname+u.search;
+ var re='^'+pp.replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*')+'$';
+ return new RegExp(re).test(target);}catch(e){return false}};
+"#;
+
+/// One content-script injection as a standalone initialization script for a
+/// native browser view. Match patterns are re-checked in-page on every
+/// navigation (initialization scripts run per document), CSS is inserted as
+/// a style element, and a per-document guard stops double-runs when the
+/// same script is also pushed into already-open guests on install/enable.
+pub fn render_injection_js(inj: &Injection, origin: &str, index: usize) -> String {
+    let shim = SHIM
+        .replace("__EXT_ID__", &js_string(&inj.ext_id))
+        .replace("__ORIGIN__", &js_string(origin))
+        .replace("__MANIFEST__", &inj.manifest_json.replace('<', "\\u003c"));
+    let matches = serde_json::to_string(&inj.script.matches).unwrap_or_else(|_| "[]".into());
+    let excludes = serde_json::to_string(&inj.script.exclude_matches).unwrap_or_else(|_| "[]".into());
+    format!(
+        "(()=>{{try{{\n{match_js}\nvar __href=location.href;\nif(!{matches}.some(function(p){{return __vxMatch(p,__href)}}))return;\nif({excludes}.some(function(p){{return __vxMatch(p,__href)}}))return;\nvar __guard='__vxExt_{id}_{index}';if(window[__guard])return;window[__guard]=true;\n{shim}\nvar __css={css};\nif(__css){{var __st=document.createElement('style');__st.dataset.vesperaExt={id_json};__st.textContent=__css;(document.head||document.documentElement).appendChild(__st);}}\ntry{{\n{body}\n}}catch(e){{console.error('[Vespera extension {id}]',e)}}\n}}catch(e){{}}}})();",
+        match_js = MATCH_JS,
+        matches = matches,
+        excludes = excludes,
+        id = inj.ext_id.replace(|c: char| !c.is_alphanumeric(), "_"),
+        index = index,
+        shim = shim,
+        css = js_string(&inj.script.css),
+        id_json = js_string(&inj.ext_id),
+        body = inj.script.js,
+    )
+}
+
+/// `chrome.*` shim for extension pages (popup/options/background). These run
+/// in sandboxed iframes in the UI; privileged calls go through the
+/// `__vxBridge` postMessage bridge the renderer answers (tabs, badge,
+/// notifications, scripting, storage, runtime messaging relay).
+const PAGE_SHIM: &str = r#"
+(function(){
+var __id=__EXT_ID__,__origin=__ORIGIN__,__manifest=__MANIFEST__;
+var __seq=0,__pending={};
+window.addEventListener('message',function(e){var d=e.data;if(!d)return;
+ if(d.__vxBridgeResp&&__pending[d.cid]){var p=__pending[d.cid];delete __pending[d.cid];p(d.value);}
+ if(d.__vxRuntimeMsg){var done=false;var respond=function(v){if(done)return;done=true;
+   try{parent.postMessage({__vxRuntimeResp:true,cid:d.cid,value:v},'*')}catch(_){}};
+  var keep=false;__msgListeners.slice().forEach(function(f){try{if(f(d.msg,{id:__id},respond)===true)keep=true;}catch(_){}});
+  if(!keep)setTimeout(function(){respond(undefined)},0);}});
+var __call=function(action,data){return new Promise(function(resolve){
+ var cid='vx'+(++__seq)+'-'+Date.now();__pending[cid]=resolve;
+ try{parent.postMessage({__vxBridge:true,cid:cid,extId:__id,action:action,data:data},'*');}
+ catch(_){resolve(undefined);}
+ setTimeout(function(){if(__pending[cid]){delete __pending[cid];resolve(undefined);}},8000);});};
+var __done=function(cb,val){if(typeof cb==='function'){setTimeout(function(){cb(val)},0);return undefined;}return Promise.resolve(val);};
+var __ev=function(){var l=[];return{addListener:function(f){l.push(f)},removeListener:function(f){l=l.filter(function(x){return x!==f})},hasListener:function(f){return l.indexOf(f)>-1},dispatch:function(){var a=arguments;l.forEach(function(f){try{f.apply(null,a)}catch(e){}})}}};};
+var __msgListeners=[];
+var __area=function(area){return{
+ get:function(keys,cb){if(typeof keys==='function'){cb=keys;keys=null;}
+  var p=__call('storageGet',{area:area,keys:keys==null?null:keys}).then(function(v){return v||{};});
+  if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+ set:function(items,cb){var p=__call('storageSet',{area:area,items:items||{}});
+  if(typeof cb==='function'){p.then(function(){cb()});return undefined;}return p;},
+ remove:function(keys,cb){var p=__call('storageRemove',{area:area,keys:[].concat(keys)});
+  if(typeof cb==='function'){p.then(function(){cb()});return undefined;}return p;},
+ clear:function(cb){var p=__call('storageClear',{area:area});
+  if(typeof cb==='function'){p.then(function(){cb()});return undefined;}return p;},
+ getBytesInUse:function(k,cb){return __done(typeof k==='function'?k:cb,0);}};};
+var __action={setBadgeText:function(o,cb){__call('badge',{text:o&&o.text});return __done(cb);},
+ setBadgeBackgroundColor:function(o,cb){__call('badgeColor',{color:o&&o.color});return __done(cb);},
+ setTitle:function(o,cb){return __done(cb);},setIcon:function(o,cb){return __done(cb);},
+ openPopup:function(cb){__call('openPopup',{});return __done(cb);},onClicked:__ev()};
+var chrome={
+ runtime:{id:__id,lastError:undefined,
+  getURL:function(p){return __origin+'/ext/'+__id+'/'+String(p||'').replace(/^\/+/,'');},
+  getManifest:function(){return __manifest;},
+  sendMessage:function(){var a=[].slice.call(arguments);var cb=typeof a[a.length-1]==='function'?a.pop():null;
+   var msg=a.length>1?a[1]:a[0];var p=__call('runtimeMessage',{msg:msg});
+   if(cb){p.then(function(v){cb(v)});return undefined;}return p;},
+  connect:function(){return{name:'',postMessage:function(){},disconnect:function(){},onMessage:__ev(),onDisconnect:__ev()};},
+  openOptionsPage:function(cb){__call('openOptions',{});return __done(cb);},
+  onMessage:{addListener:function(f){__msgListeners.push(f);},
+   removeListener:function(f){__msgListeners=__msgListeners.filter(function(x){return x!==f;});},
+   hasListener:function(f){return __msgListeners.indexOf(f)>-1;}},
+  onConnect:__ev(),onInstalled:__ev(),onStartup:__ev()},
+ storage:{local:__area('local'),sync:__area('sync'),session:__area('session'),managed:__area('managed'),onChanged:__ev()},
+ i18n:{getMessage:function(){return '';},getUILanguage:function(){return navigator.language||'en';}},
+ extension:{getURL:function(p){return chrome.runtime.getURL(p);},inIncognitoContext:false},
+ action:__action,browserAction:__action,pageAction:__action,
+ tabs:{query:function(q,cb){var p=__call('tabsQuery',q||{}).then(function(v){return v||[];});
+    if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+  get:function(id,cb){var p=__call('tabsGet',{id:id});
+    if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+  getCurrent:function(cb){var p=__call('tabsCurrent',{});
+    if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+  create:function(props,cb){var p=__call('tabsCreate',props||{});
+    if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+  update:function(id,props,cb){if(typeof props==='function'){cb=props;props=id;id=null;}
+    var p=__call('tabsUpdate',{id:id,props:props||{}});
+    if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+  remove:function(ids,cb){var p=__call('tabsRemove',{ids:[].concat(ids)});
+    if(typeof cb==='function'){p.then(function(){cb()});return undefined;}return p;},
+  reload:function(id,cb){if(typeof id==='function'){cb=id;id=null;}
+    var p=__call('tabsReload',{id:id});
+    if(typeof cb==='function'){p.then(function(){cb()});return undefined;}return p;},
+  sendMessage:function(){var a=[].slice.call(arguments);var cb=typeof a[a.length-1]==='function'?a.pop():null;
+    return __done(cb,undefined);},
+  onUpdated:__ev(),onActivated:__ev(),onRemoved:__ev(),onCreated:__ev()},
+ scripting:{executeScript:function(opts,cb){var p=__call('scriptingExec',{files:(opts&&opts.files)||[],
+     func:opts&&opts.func?String(opts.func):null,args:(opts&&opts.args)||[]});
+    if(typeof cb==='function'){p.then(function(v){cb(v)});return undefined;}return p;},
+  insertCSS:function(opts,cb){var p=__call('scriptingCSS',{css:(opts&&opts.css)||'',files:(opts&&opts.files)||[]});
+    if(typeof cb==='function'){p.then(function(){cb()});return undefined;}return p;},
+  removeCSS:function(opts,cb){return __done(cb);}},
+ notifications:{create:function(id,opts,cb){if(typeof opts==='function'){cb=opts;opts=id;id='';}
+    __call('notify',{title:opts&&opts.title,message:opts&&opts.message});
+    return __done(cb,String(id||'vespera'));},
+  clear:function(id,cb){return __done(cb,true);},onClicked:__ev()},
+ contextMenus:{create:function(opts,cb){__call('contextMenu',opts||{});return __done(cb,opts&&opts.id);},
+  remove:function(id,cb){return __done(cb);},removeAll:function(cb){return __done(cb);},onClicked:__ev()},
+ alarms:{create:function(){},clear:function(n,cb){return __done(typeof n==='function'?n:cb,true);},
+  get:function(n,cb){return __done(cb,undefined);},getAll:function(cb){return __done(cb,[]);},onAlarm:__ev()},
+ webRequest:{onBeforeRequest:__ev(),onCompleted:__ev(),onErrorOccurred:__ev()},
+ declarativeNetRequest:{updateDynamicRules:function(o,cb){return __done(cb);},
+  getDynamicRules:function(cb){return __done(cb,[]);}}
+};
+window.chrome=chrome;window.browser=chrome;
+})();
+"#;
+
+fn page_shim(ext: &Extension, origin: &str) -> String {
+    let manifest_json = json!({
+        "name": ext.name, "version": ext.version,
+        "manifest_version": ext.manifest_version, "description": ext.description,
+    }).to_string();
+    PAGE_SHIM
+        .replace("__EXT_ID__", &js_string(&ext.id))
+        .replace("__ORIGIN__", &js_string(origin))
+        .replace("__MANIFEST__", &manifest_json.replace('<', "\\u003c"))
+}
+
+/// Inject the page shim as the first script of an extension HTML page.
+pub fn render_extension_page(ext: &Extension, origin: &str, html: &str) -> String {
+    let shim = format!("<script data-vespera-ext-shim>{}</script>", page_shim(ext, origin));
+    let lower = html.to_lowercase();
+    if let Some(pos) = lower.find("<head") {
+        if let Some(end) = html[pos..].find('>') {
+            let at = pos + end + 1;
+            return format!("{}{}{}", &html[..at], shim, &html[at..]);
+        }
+    }
+    format!("{shim}{html}")
+}
+
+/// Generated background context page: the declared background page if any,
+/// else a host page loading the background/service-worker scripts. Service
+/// workers run as plain scripts here (no SW lifecycle) — honest subset.
+pub fn background_html(ext: &Extension, origin: &str) -> Option<String> {
+    if let Some(page) = &ext.background_page {
+        return Some(format!(
+            "<!doctype html><meta charset=utf-8><title>{} background</title><script>location.replace({});</script>",
+            escape_attr(&ext.name),
+            js_string(page),
+        ));
+    }
+    if ext.background_scripts.is_empty() {
+        return None;
+    }
+    let scripts: String = ext.background_scripts.iter()
+        .map(|src| format!("<script src=\"{}\"></script>", escape_attr(src)))
+        .collect();
+    Some(format!(
+        "<!doctype html><meta charset=utf-8><title>{} background</title><script data-vespera-ext-shim>{}</script>{}",
+        escape_attr(&ext.name),
+        page_shim(ext, origin),
+        scripts,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -776,6 +1023,26 @@ mod tests {
         let id = "cjpalhdlnbpafiamejdnhcphjbkeiagm";
         assert_eq!(store_extension_id(&format!("https://chromewebstore.google.com/detail/ublock-origin/{id}")), Some(id.to_string()));
         assert_eq!(store_extension_id("https://example.com"), None);
+    }
+
+    #[test]
+    fn injection_js_is_match_gated_and_guarded() {
+        let inj = Injection {
+            ext_id: "abc".into(),
+            manifest_json: "{}".into(),
+            script: ContentScript {
+                matches: vec!["https://*.example.com/*".into()],
+                exclude_matches: vec![],
+                js: "window.__ran=1;".into(),
+                css: "body{color:red}".into(),
+                run_at: "document_idle".into(),
+            },
+        };
+        let js = render_injection_js(&inj, "http://127.0.0.1:4600", 0);
+        assert!(js.contains("__vxMatch"));
+        assert!(js.contains("https://*.example.com/*"));
+        assert!(js.contains("__vxExt_abc_0"));
+        assert!(js.contains("window.__ran=1;"));
     }
 
     #[test]

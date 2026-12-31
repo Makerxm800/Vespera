@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { createPreviewServer } = require('../server/preview');
-const { validateTarget } = require('../server/lib/proxy');
+const { validateTarget, publicAddress } = require('../server/lib/proxy');
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -88,6 +88,23 @@ test('preview proxy still rejects private-network targets without the test-only 
     else process.env.VESPERA_PROXY_ALLOW_PRIVATE = previousPrivate;
     if (previousAllowed === undefined) delete process.env.VESPERA_PROXY_ALLOWED_HOSTS;
     else process.env.VESPERA_PROXY_ALLOWED_HOSTS = previousAllowed;
+  }
+});
+
+test('fake-IP DNS (198.18.0.0/15) hostnames load, literal targets stay blocked', async () => {
+  // VPN / sandboxed-VM resolvers map public hostnames into 198.18.0.0/15 and
+  // route them to the real site; treating that as private broke every site.
+  assert.equal(publicAddress('198.18.13.195', true), true, 'DNS-resolved fake-IP is the public site');
+  assert.equal(publicAddress('198.18.13.195'), false, 'literal benchmarking-range target stays blocked');
+  assert.equal(publicAddress('10.0.0.5', true), false, 'DNS rebinding to a LAN address stays blocked');
+  assert.equal(publicAddress('192.168.1.1', true), false);
+  const previousPrivate = process.env.VESPERA_PROXY_ALLOW_PRIVATE;
+  delete process.env.VESPERA_PROXY_ALLOW_PRIVATE;
+  try {
+    await assert.rejects(validateTarget('http://198.18.13.195/'), /Private and local network addresses are blocked/);
+  } finally {
+    if (previousPrivate === undefined) delete process.env.VESPERA_PROXY_ALLOW_PRIVATE;
+    else process.env.VESPERA_PROXY_ALLOW_PRIVATE = previousPrivate;
   }
 });
 

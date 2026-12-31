@@ -39,17 +39,12 @@ test('interaction motion is calm: buttons lift, menu rows and icons do not doubl
   assert.match(chrome, /html\[data-effects="lite"\] canvas \{ display: none !important; \}/, 'lite effects hide decorative canvas elements');
 });
 
-test('first-run tour motion respects reduced motion and lite effects', () => {
+test('settings popup body flows below the head so the close button is clickable', () => {
   const chrome = read('src/renderer/styles/chrome.css');
-  assert.match(chrome, /@media \(prefers-reduced-motion: no-preference\)[\s\S]*?dialog\.vespera-tour\[open\]/);
-  assert.match(chrome, /html\[data-effects="lite"\] dialog\.vespera-tour\[open\] \{ animation: none; \}/);
-});
-
-test('tab preview uses a readable aspect ratio and explains native snapshot limits', () => {
-  const hover = read('src/renderer/js/tab-hover.js');
-  const css = read('src/renderer/styles/tab-settings.css');
-  assert.match(hover, /sitePreviewPlaceholder/);
-  assert.match(hover, /Live snapshots are not available for native website tabs/);
-  assert.match(css, /\.tab-hovercard\.has-preview \{ width: min\(360px, calc\(100vw - 20px\)\); \}/);
-  assert.match(css, /\.tab-hovercard-preview > img \{ object-fit: contain; object-position: center; \}/);
+  // .page-scroll is absolute inset:0 for tab pages; the popup body reuses
+  // that class, so it must explicitly opt back into normal flow or it
+  // covers the popup head (including the X) and intercepts its clicks.
+  assert.match(chrome, /dialog\.settings-popup \{[^}]*display: flex; flex-direction: column;/);
+  assert.match(chrome, /\.settings-popup-body \{ position: relative; inset: auto; flex: 1 1 auto; min-height: 0;/);
+  assert.match(chrome, /\.settings-popup-head \{[^}]*position: relative; z-index: 2; flex: none;/);
 });

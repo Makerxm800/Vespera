@@ -84,53 +84,15 @@ pub fn decide(
 }
 
 pub fn set_decision(store: &mut Value, origin: &str, permission: &str, verdict: &str) -> bool {
-    let Some(origin) = origin_of(origin) else {
-        return false;
-    };
-    if !is_askable(permission) || !(verdict == "allow" || verdict == "deny") {
+    if origin_of(origin).is_none() || !is_askable(permission) || !(verdict == "allow" || verdict == "deny") {
         return false;
     }
     if let Some(obj) = store.as_object_mut() {
-        let entry = obj
-            .entry(origin)
-            .or_insert_with(|| Value::Object(Map::new()));
+        let entry = obj.entry(origin.to_string()).or_insert_with(|| Value::Object(Map::new()));
         if let Some(perms) = entry.as_object_mut() {
             perms.insert(permission.to_string(), Value::String(verdict.to_string()));
             return true;
         }
-    }
-    false
-}
-
-pub fn reset_decision(store: &mut Value, origin: &str, permission: &str) -> bool {
-    let Some(origin) = origin_of(origin) else {
-        return false;
-    };
-    if !is_askable(permission) {
-        return false;
-    }
-    let Some(obj) = store.as_object_mut() else {
-        return false;
-    };
-    let remove_origin = if let Some(perms) = obj.get_mut(&origin).and_then(Value::as_object_mut) {
-        perms.remove(permission);
-        perms.is_empty()
-    } else {
-        false
-    };
-    if remove_origin {
-        obj.remove(&origin);
-    }
-    true
-}
-
-pub fn reset_origin(store: &mut Value, origin: &str) -> bool {
-    let Some(origin) = origin_of(origin) else {
-        return false;
-    };
-    if let Some(obj) = store.as_object_mut() {
-        obj.remove(&origin);
-        return true;
     }
     false
 }
@@ -192,37 +154,5 @@ mod tests {
         assert_eq!(cleaned.get("https://a.com").unwrap().get("media").unwrap(), "allow");
         assert!(cleaned.get("not-a-url").is_none());
         assert!(cleaned.get("https://b.com").is_none());
-    }
-
-    #[test]
-    fn site_choices_can_be_updated_and_reset_to_ask() {
-        let mut store = json!({});
-        assert!(set_decision(
-            &mut store,
-            "https://a.com/page",
-            "media",
-            "allow"
-        ));
-        assert_eq!(store["https://a.com"]["media"], "allow");
-        assert!(set_decision(&mut store, "https://a.com", "media", "deny"));
-        assert_eq!(store["https://a.com"]["media"], "deny");
-        assert!(reset_decision(&mut store, "https://a.com", "media"));
-        assert_eq!(store, json!({}));
-        assert!(!reset_decision(&mut store, "not a URL", "media"));
-        assert!(!reset_decision(&mut store, "https://a.com", "midi"));
-    }
-
-    #[test]
-    fn a_site_can_reset_its_saved_choices() {
-        let mut store = json!({
-            "https://a.com": { "media": "allow" },
-            "https://b.com": { "notifications": "deny" }
-        });
-        assert!(reset_origin(&mut store, "https://a.com/path"));
-        assert_eq!(
-            store,
-            json!({ "https://b.com": { "notifications": "deny" } })
-        );
-        assert!(!reset_origin(&mut store, "not a URL"));
     }
 }

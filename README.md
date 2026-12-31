@@ -2,13 +2,19 @@
 
 ![Vespera home](docs/screenshots/home.png)
 
+![Shields down: ads and cookie banner on the page](docs/screenshots/shields-before.png)
+
+![Shields up: ads blocked, article clean](docs/screenshots/shields-after.png)
+
+More: [hero](docs/screenshots/hero.png) · [a real site](docs/screenshots/site.png) · [ad-heavy site](docs/screenshots/ad-site.png) · [ad-heavy site Shields](docs/screenshots/ad-site-shields.png) · [settings](docs/screenshots/settings.png) · [extensions](docs/screenshots/extensions.png) · [Shields](docs/screenshots/shields.png) · [privacy hub](docs/screenshots/privacy.png) · [tabs](docs/screenshots/tabs.png) · [showcase video](docs/images/vespera-showcase.mp4)
+
 > **A community-first privacy browser built for speed and a calm interface.**
 > Tauri v2 (native webview — no Electron) · Twilight UI · zero telemetry · local-first accounts + sync · community-voted roadmap.
 
 Im very sorry, i don't like using AI on my serious projects — i built Vespera by hand to see where the whole vibe-code experiment is actually going. It turned into a browser i use every day, so here it is. :P
 IM SO OFF AI DID OK FOR ME BUT I DONT LIKE THIS THAT A TIME IT BROKE ALREADY SO I WAIT TO USE ISUAL STUDIO AI I HATE THIS ARENA ETC AI BROKES MY UPDATE FREAK
 
-**v1.3.6** — Vespera adds an Aurora theme, a modern custom accent picker, and a more capable full-page Settings experience while keeping the native Tauri browser. Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
+**v1.4.0** — Vespera is on **Tauri**: smaller download, faster startup, less memory, and the real native icon, instead of bundling a whole Chromium like the 1.0.0 Electron build. Sign-ins stay saved, there's a built-in password manager, and extensions run as an honest subset (not full Chrome — see below). Visit the [GitHub Releases page](https://github.com/Makerxm800/Vespera/releases) for desktop installers.
 
 ---
 
@@ -133,10 +139,10 @@ npm run test:ui
 npm run dist
 ```
 
-**Requirements:** Node.js 20.19+ (GitHub checks use Node 24), npm, and the Rust toolchain (`rustup`).
+**Requirements:** Node.js 20.19+ (GitHub checks use Node 22), npm, and the Rust toolchain (`rustup`).
 On Linux you also need the webview development packages (see the release
 workflow: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.3.6**
+`librsvg2-dev`, `libjavascriptcoregtk-4.1-dev`). **Current release source: v1.4.0**
 — see [RELEASING.md](RELEASING.md) for the tagged and manual publishing paths.
 
 ### Live web preview / installable app
@@ -150,11 +156,12 @@ The preview includes a manifest and app-shell cache, so supported browsers can o
 ## 🗺️ Roadmap — shipped in this build
 
 - [x] **Core privacy engine** — EasyList-subset filter engine with precompiled regexes and domain-bucketed matching (50k matches in milliseconds), tracking-parameter stripping, HTTPS upgrades, strict referrer policy, GPC/DNT headers.
-- [x] **Twilight design system** — dark, light, and Aurora themes; preset or custom saved accent colors; glass panels, animated starfield, horizontal **or** vertical tabs, collapsible sidebar, unified omnibox with smart suggestions, command palette (`Ctrl+K`), full keyboard control.
+- [x] **Twilight design system** — dark/light themes, four accent colors, glass panels, animated starfield, horizontal **or** vertical tabs, collapsible sidebar, unified omnibox with smart suggestions, command palette (`Ctrl+K`), full keyboard control.
 - [x] **Built-in tracker and ad blocking** — bundled tracker/ad/annoyance blocklists enforced at the network layer, live per-site shield counters, one-click site allowlist, Privacy Hub with real statistics.
 - [x] **Community feature voting** — in-app board: post ideas, upvote/downvote, comment, track statuses (open → planned → in-progress → shipped).
 - [x] **Tab groups with colors** — drag-to-group, group rename, tinted tabs, context-menu join/leave.
-- [x] **Extensions and built-in tools** — the desktop app supports a subset of extension page scripts and styles, with permission review, pinning and per-site access. The hosted preview focuses on Vespera's built-in tools because it has no extension runtime.
+- [x] **Extensions and built-in tools** — Chrome Web Store pages say **Add to Vespera** and install directly (hidden, no download entry). Page scripts/styles run in real tabs; popup, options and background pages run with a `chrome.*` bridge (tabs, storage, badge, notifications, scripting). Permission review, enable/disable/remove, pinning and site access are in the manager. Request-blocking (`webRequest`/`declarativeNetRequest`), native messaging and debugger APIs are not supported by Tauri's browser view and are flagged on the card. The hosted preview focuses on built-in tools (no extension runtime).
+- [x] **Silent updates** — download with progress, size-verified, silent install + relaunch on Windows, AppImage self-replace on Linux; macOS opens the disk image honestly.
 
 ### What's next (vote on these in `vespera://community`!)
 

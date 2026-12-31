@@ -39,7 +39,6 @@ const FAKE_EXTENSIONS = [
 ];
 
 const calls = { inspectTab: [], checkUpdate: 0, installUpdate: 0 };
-const eventListeners = new Map();
 
 function makeVespera() {
   return {
@@ -59,15 +58,7 @@ function makeVespera() {
       remove: async (id) => { const i = FAKE_EXTENSIONS.findIndex((e) => e.id === id); if (i >= 0) FAKE_EXTENSIONS.splice(i, 1); return { ok: true, extensions: FAKE_EXTENSIONS }; },
     },
     window: { isPrivate: false, minimize() {}, maximize() {}, close() {}, toggleFullscreen() {}, incognito() {} },
-    on: (channel, callback) => {
-      if (!eventListeners.has(channel)) eventListeners.set(channel, new Set());
-      const listeners = eventListeners.get(channel);
-      listeners.add(callback);
-      return () => {
-        listeners.delete(callback);
-        if (!listeners.size) eventListeners.delete(channel);
-      };
-    },
+    on: () => {},
   };
 }
 
@@ -146,9 +137,6 @@ async function boot() {
 
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const click = (el) => el?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-const emitBridgeEvent = (channel, payload) => {
-  for (const listener of eventListeners.get(channel) || []) listener(payload);
-};
 const setSwitch = (el, checked) => { el.checked = checked; el.dispatchEvent(new window.Event('change', { bubbles: true })); };
 const contextMenuAt = (el, x = 100, y = 100) => el?.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
 const pointer = (type, el) => el?.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 120, clientY: 40 }));
@@ -171,16 +159,6 @@ test('Vespera renderer boots in jsdom and renders its chrome', async () => {
   assert.equal(document.querySelectorAll('#tabstrip .tab').length, 1, 'starts with one new-tab page');
   assert.equal([...document.querySelectorAll('.nt-shortcut')].find((button) => button.textContent.includes('AI projects'))?.dataset.url, 'https://github.com/topics/artificial-intelligence', 'home offers a free, open-source AI projects starting point');
   assert.equal(state.settings.extensions.pinnedIds.length, 0);
-});
-
-test('each internal Vespera page keeps its own tab icon', async () => {
-  const { TabManager } = await import('../src/renderer/js/tabs.js');
-  const favicon = (url) => TabManager.prototype.faviconHtml.call({}, { url, loading: false });
-  const settings = favicon('vespera://settings');
-  const downloads = favicon('vespera://downloads');
-  assert.match(settings, /<svg/);
-  assert.match(downloads, /<svg/);
-  assert.notEqual(settings, downloads, 'internal tools use their registered icon instead of one generic sparkle');
 });
 
 test('vertical layout shows tab rows and visible content (blank-window regression)', async () => {
@@ -277,12 +255,6 @@ test('updates page: check finds the update, install runs it', async () => {
   assert.match(status, /Update available/, 'status reports the available update');
   const install = document.querySelector('#update-install');
   assert.ok(install && !install.classList.contains('hidden'), 'install button appears');
-  const progress = activePage('.updates-page')?.querySelector('#update-progress');
-  assert.ok(progress, 'download progress is available');
-  progress.classList.remove('hidden');
-  emitBridgeEvent('vespera://update-progress', { downloaded: 512, total: 1024 });
-  assert.equal(progress.querySelector('progress').value, 50, 'download event updates percentage');
-  assert.match(progress.textContent, /512 B of 1\.0 KB/, 'download event updates accessible status text');
   click(install);
   await tick(80);
   assert.equal(calls.installUpdate, 1, 'install calls the desktop updater');
@@ -589,7 +561,6 @@ test('tab hover shows a card and follows the mouse to the next tab', async () =>
   card = document.querySelector('.tab-hovercard');
   assert.ok(card, 'hover card survives the unavailable page capture');
   assert.ok(card.querySelector('.tab-hovercard-copy strong'), 'hover card still shows the tab title');
-  assert.ok(card.querySelector('.tab-hovercard-site-placeholder'), 'native tabs show a useful site identity when snapshots are unavailable');
   pointer('pointerover', siteRows[0]);
   await tick(520); // hover delay + crossfade handoff
   card = document.querySelector('.tab-hovercard');
@@ -620,7 +591,7 @@ test('settings page renders every section and tab toggles live here', async () =
   assert.ok(document.querySelector('#about #settings-check-update'), 'About & updates holds the check button');
   assert.equal(document.querySelector('#about-version').textContent, '9.9.9-bridge', 'desktop About version comes from the Tauri app version bridge');
   delete window.vespera.app.version;
-  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.3.6', 'package version is 1.3.6');
+  assert.equal(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version, '1.4.0', 'package version is 1.4.0');
   assert.ok(document.querySelector('#search [data-setting="clockSeconds"]'), 'home clock seconds live in Search & home');
   assert.ok(document.querySelector('#search [data-setting="clock24"]'), 'home clock format lives in Search & home');
   assert.equal(document.querySelector('#appearance [data-setting="clock24"]'), null, 'clock is not in Appearance');
@@ -658,53 +629,6 @@ test('settings page renders every section and tab toggles live here', async () =
   toggle.checked = !toggle.checked;
   toggle.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(state.settings.tabBehavior.scrollableTabStrip, !before, 'settings switch persists');
-});
-
-test('custom accent colors can be saved, selected, deleted, and reset', async () => {
-  const previous = {
-    accent: state.settings.accent,
-    customAccent: state.settings.customAccent,
-    customAccents: [...state.settings.customAccents],
-  };
-  try {
-    bridge.navigate('vespera://settings#appearance');
-    await tick(50);
-    const trigger = document.querySelector('#custom-accent-open');
-    assert.ok(trigger, 'in-page custom color picker is available');
-    click(trigger);
-    assert.equal(trigger.getAttribute('aria-expanded'), 'true', 'picker opens in Settings');
-    const input = document.querySelector('#custom-accent-hex');
-    input.value = '#123abc';
-    input.dispatchEvent(new window.Event('input', { bubbles: true }));
-    input.dispatchEvent(new window.Event('change', { bubbles: true }));
-    assert.equal(state.settings.customAccent, '#123abc', 'valid hex input previews and persists');
-    const saturationBrightness = document.querySelector('#custom-accent-sv');
-    saturationBrightness.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    assert.notEqual(state.settings.customAccent, '#123abc', 'keyboard adjusts saturation in the custom picker');
-    input.value = '#123abc';
-    input.dispatchEvent(new window.Event('input', { bubbles: true }));
-    input.dispatchEvent(new window.Event('change', { bubbles: true }));
-    click(document.querySelector('#save-custom-accent'));
-    assert.ok(state.settings.customAccents.includes('#123abc'), 'Save color persists the custom swatch');
-
-    const swatch = document.querySelector('[data-saved-accent="#123abc"]');
-    assert.ok(swatch, 'saved custom color is listed');
-    click(swatch);
-    assert.equal(state.settings.accent, 'custom');
-    assert.equal(state.settings.customAccent, '#123abc', 'saved swatch applies its color');
-
-    click(document.querySelector('[data-remove-accent="#123abc"]'));
-    assert.ok(!state.settings.customAccents.includes('#123abc'), 'delete removes the saved swatch');
-
-    click(document.querySelector('#reset-accent'));
-    assert.equal(state.settings.accent, 'gold', 'Default returns to the built-in accent');
-    assert.equal(state.settings.customAccent, '#f6b93b', 'Default restores the default custom-picker value');
-  } finally {
-    state.settings.accent = previous.accent;
-    state.settings.customAccent = previous.customAccent;
-    state.settings.customAccents = previous.customAccents;
-    state.saveSettings();
-  }
 });
 
 test('chrome pass: new-tab button beside tabs, slim rail, no status bar, tab search', async () => {

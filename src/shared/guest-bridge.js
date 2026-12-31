@@ -4,9 +4,31 @@
  *  browser preview. It reports page state, routes link gestures to the host,
  *  counts blocked resources and manages tab audio muting. */
 'use strict';
+const { BASE_TRACKERS, AD_RULES } = require('./blocklists');
+
+/** Host suffixes from `||domain^` rules, for blocking resources a page
+ * injects at runtime (ad-heavy sites load most ads via JS after the HTML
+ * rewrite, so static rewriting alone never sees them). */
+function ruleHosts(rules) {
+  const hosts = new Set();
+  for (const rule of rules) {
+    const m = /^\|\|([a-z0-9.-]+)\^/.exec(rule);
+    if (m) hosts.add(m[1]);
+  }
+  return [...hosts];
+}
+const TRACKER_HOSTS = ruleHosts(BASE_TRACKERS);
+const AD_HOSTS = ruleHosts(AD_RULES);
 
 function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
-  const config = JSON.stringify({ url: pageUrl, error, extra, parentOrigin }).replace(/</g, '\\u003c');
+  const vp = /(?:^|&)vp=(\d+)/.exec(extra || '');
+  const mask = vp ? Number(vp[1]) & 63 : 31;
+  const shieldsOn = Boolean(mask & 1) && !(mask & 32);
+  const config = JSON.stringify({
+    url: pageUrl, error, extra, parentOrigin,
+    trackers: shieldsOn && (mask & 2) ? TRACKER_HOSTS : [],
+    ads: shieldsOn && (mask & 4) ? AD_HOSTS : [],
+  }).replace(/</g, '\\u003c');
   return `<script data-vespera-bridge>(()=>{
     const cfg=${config};
     const report=()=>parent.postMessage({type:'vespera:page',title:document.title||new URL(cfg.url).hostname,url:cfg.url,error:cfg.error},'*');
@@ -119,7 +141,45 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
     document.addEventListener('keydown',routeShortcut,true);
     report();document.addEventListener('DOMContentLoaded',report);
     const original=(v)=>{try{const parsed=new URL(v,cfg.url);if(parsed.origin===location.origin&&parsed.pathname==='/proxy'){const target=parsed.searchParams.get('url');return target&&/^https?:/.test(target)?target:null}const u=parsed;return /^https?:$/.test(u.protocol)?u.href:null}catch{return null}};
-    const proxify=(v)=>{const u=original(v);return u?location.origin+'/proxy?url='+encodeURIComponent(u)+cfg.extra+'&vt=xmlhttprequest&doc='+encodeURIComponent(cfg.url):v};
+    const proxify=(v,type)=>{const u=original(v);return u?location.origin+'/proxy?url='+encodeURIComponent(u)+cfg.extra+'&vt='+(type||'xmlhttprequest')+'&doc='+encodeURIComponent(cfg.url):v};
+    // Shields for runtime-injected resources: ad-heavy pages insert most
+    // ad/tracker scripts, pixels and frames from JS long after the static
+    // HTML rewrite. Intercept the setters (and setAttribute) so those
+    // requests are stubbed when their host is a known tracker/ad host, and
+    // routed through the guarded proxy otherwise instead of loading direct.
+    const docHost=(()=>{try{return new URL(cfg.url).hostname}catch{return ''}})();
+    const hostKind=(u)=>{try{const h=new URL(u).hostname.toLowerCase();if(!h||h===docHost)return '';const hit=(list)=>list.some(d=>h===d||h.endsWith('.'+d));if(hit(cfg.trackers||[]))return 'tracker';if(hit(cfg.ads||[]))return 'ad';return ''}catch{return ''}};
+    const reportBlock=(kind)=>{if(kind)parent.postMessage({type:'vespera:shield',kind,count:1},'*')};
+    const STUBS={script:'data:text/javascript,',image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yW5BAEAAAAALAAAAAABAAEAAAIBRAA7',subdocument:'about:blank',stylesheet:'data:text/css,',media:'data:,',other:'data:,'};
+    const guardResource=(value,type)=>{
+      const u=original(value);if(!u)return value;
+      let parsed;try{parsed=new URL(u)}catch{return value}
+      if(parsed.origin===location.origin)return value;
+      const kind=hostKind(u);
+      if(kind){reportBlock(kind);return STUBS[type]||STUBS.other}
+      if(type==='media')return value; // streaming stays direct; blocked hosts above still stubbed
+      return proxify(u,type);
+    };
+    const guardSetter=(ctor,prop,type)=>{
+      if(typeof ctor==='undefined'||!ctor.prototype)return;
+      const desc=Object.getOwnPropertyDescriptor(ctor.prototype,prop);
+      if(!desc||typeof desc.set!=='function'||typeof desc.get!=='function')return;
+      Object.defineProperty(ctor.prototype,prop,{configurable:true,enumerable:desc.enumerable,get:desc.get,set:function(v){desc.set.call(this,guardResource(v,type))}});
+    };
+    if(typeof HTMLScriptElement!=='undefined')guardSetter(HTMLScriptElement,'src','script');
+    if(typeof HTMLImageElement!=='undefined')guardSetter(HTMLImageElement,'src','image');
+    if(typeof HTMLIFrameElement!=='undefined')guardSetter(HTMLIFrameElement,'src','subdocument');
+    if(typeof HTMLLinkElement!=='undefined')guardSetter(HTMLLinkElement,'href','stylesheet');
+    if(typeof HTMLSourceElement!=='undefined')guardSetter(HTMLSourceElement,'src','media');
+    if(typeof Element!=='undefined'&&Element.prototype&&typeof Element.prototype.setAttribute==='function'){
+      const setAttrOriginal=Element.prototype.setAttribute;
+      const TAG_TYPES={SCRIPT:'script',IMG:'image',IFRAME:'subdocument',LINK:'stylesheet',SOURCE:'media'};
+      Element.prototype.setAttribute=function(name,value){
+        const type=TAG_TYPES[this.tagName||''];
+        if(type&&((type==='stylesheet'&&String(name).toLowerCase()==='href')||(type!=='stylesheet'&&String(name).toLowerCase()==='src')))value=guardResource(value,type);
+        return setAttrOriginal.call(this,name,value);
+      };
+    }
     document.addEventListener('click',e=>{
       const a=e.target.closest?.('a[href]');if(!a)return;
       const url=original(a.getAttribute('href'));if(!url)return;
@@ -155,16 +215,34 @@ function bridgeScript(pageUrl, error = '', extra = '', parentOrigin = '') {
       for(const [k,v] of new FormData(f))if(typeof v==='string')url.searchParams.append(k,v);
       parent.postMessage({type:'vespera:navigate',url:url.href,newTab:false},'*');
     },true);
-    let reported=0;
-    const countBlocks=()=>{for(const entry of performance.getEntriesByType('resource').slice(reported)){reported++;let u;try{u=new URL(entry.name)}catch{continue}const kind=u.searchParams.get('vespera_blocked');if(kind)parent.postMessage({type:'vespera:shield',kind,count:1},'*')}};
+    const reportedEntries=new Set();
+    try{performance.setResourceTimingBufferSize?.(1000)}catch{}
+    const countBlocks=()=>{for(const entry of performance.getEntriesByType('resource')){const key=entry.name+'|'+entry.startTime;if(reportedEntries.has(key))continue;reportedEntries.add(key);let u;try{u=new URL(entry.name)}catch{continue}const kind=u.searchParams.get('vespera_blocked');if(kind)parent.postMessage({type:'vespera:shield',kind,count:1},'*')}};
     document.addEventListener('DOMContentLoaded',()=>setTimeout(countBlocks,100));setTimeout(countBlocks,1500);setTimeout(countBlocks,4000);
+    if(typeof setInterval==='function')setInterval(countBlocks,1000); // ads keep arriving; keep counting
     const fetchOriginal=window.fetch;
     window.fetch=function(input,init){
-      try{if(typeof input==='string'||input instanceof URL)input=proxify(String(input));}catch{}
+      try{
+        if(typeof input==='string'||input instanceof URL){
+          const u=original(String(input));const kind=u?hostKind(u):'';
+          if(kind){reportBlock(kind);if(typeof Response!=='undefined')return Promise.resolve(new Response('',{status:200}));}
+          input=proxify(String(input));
+        }
+      }catch{}
       return fetchOriginal.call(window,input,{...init,credentials:'omit'});
     };
     const openOriginal=XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open=function(method,url,...rest){return openOriginal.call(this,method,proxify(String(url)),...rest)};
+    XMLHttpRequest.prototype.open=function(method,url,...rest){
+      try{const u=original(String(url));const kind=u?hostKind(u):'';if(kind){reportBlock(kind);return openOriginal.call(this,'GET','data:text/plain,',...rest)}}catch{}
+      return openOriginal.call(this,method,proxify(String(url)),...rest);
+    };
+    if(typeof navigator!=='undefined'&&typeof navigator.sendBeacon==='function'){
+      const beaconOriginal=navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon=function(url,data){
+        try{const u=original(String(url));const kind=u?hostKind(u):'';if(kind){reportBlock(kind);return true}}catch{}
+        return beaconOriginal(url,data);
+      };
+    }
     window.open=(url)=>{const u=original(url);if(u)parent.postMessage({type:'vespera:navigate',url:u,newTab:true,foreground:true},'*');return null};
     let tabMuted=false,audioQueued=false;
     const originalMuted=new WeakMap(),watchedMedia=new WeakSet();

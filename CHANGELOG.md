@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 — 2026-12-31
+
+- New: extensions actually run in the Tauri build. Content scripts/styles inject into native browser views (match-pattern checked on every navigation, pushed into open tabs on install/enable; private windows get none). Popup, options and background contexts open as sandboxed extension pages with a working `chrome.*` bridge — tabs, storage (persistent, per extension), action badge, notifications, scripting, context menus, runtime messaging to the background. Enable/disable/remove/pin/site-access all work from the manager.
+- New: Chrome Web Store says **Add to Vespera** (store page button rewritten, Vespera banner, confirm dialog) and installs directly/hidden — no download entry, no "download to Vespera" step. Unsupported APIs (`webRequest`/`declarativeNetRequest` blocking, nativeMessaging, debugger, proxy, management, privacy) are flagged on the extension card instead of silently failing; Tauri's system browser view cannot provide them.
+- New: silent updates. Check GitHub latest → download the correct setup for this platform/architecture with live progress → verify downloaded size against the release asset (incomplete downloads are discarded) → Windows installs silently (`/S`) and relaunches Vespera; Linux AppImage self-replaces and restarts; macOS opens the disk image and says so (no silent path faked); `.deb` opens for the system installer. Honest errors throughout.
+- New: restore a local backup in Settings → You & sync (validated merge of bookmarks/history/reading list/saved groups + settings; secrets never included or restored). Backups now also include reading list and saved groups.
+- Removed: "Download for desktop" placeholder and download-style extension install buttons. Normal file downloads manager unchanged.
+- UI: Twilight refresh — coherent modern dark + light, theme-following borders, clear X buttons (red hover, simple fade), pill omnibox, glass popovers/toasts, readable password inputs in both themes. Every feature kept: tabs/groups/saved groups, sidebar, bookmarks, history/downloads, reader/find/print, passwords, Shields (per-site, counts, custom filters, element picker), privacy hub, accounts/sync/community/logs, settings search, tour, private windows, split/PiP/translate/force-dark/screenshot, context menus, command palette, session restore, default browser, web preview.
+- Honest limits: extension background service workers run as plain scripts (no SW lifecycle); disabling an extension stops it on next page load (code already in a page cannot be un-run); native-view page screenshot remains internal/preview only; Windows/macOS silent-install paths are compile/source-verified here, real-machine proof still owed.
+
 ## 1.3.6 — 2026-12-27
 
 - Added: Aurora navy-and-teal browser theme and an in-page custom accent picker with hue, saturation/brightness, and hex controls; saved swatches can be selected, deleted, or reset to Default.

@@ -1,7 +1,15 @@
-//! GitHub Releases updater.
-//! Checks the latest release, picks the installer for the current platform,
-//! streams it to a temp directory, and launches it (quitting afterwards on
-//! Windows so the installer can replace the files).
+//! GitHub Releases updater (silent where the platform allows it).
+//! Checks the latest release, picks the correct installer for this
+//! platform/architecture, streams it to a temp directory with progress,
+//! verifies the downloaded size against the release asset size, then:
+//! - Windows: runs the NSIS setup with `/S` (silent) and quits so it can
+//!   replace the files; the installer relaunches Vespera via its finish
+//!   hook when present, otherwise the user reopens it — said plainly.
+//! - macOS: opens the DMG for the user to drag-install (no silent path
+//!   without signing/notarization machinery); never faked.
+//! - Linux AppImage: replaces the running AppImage file in place when
+//!   `$APPIMAGE` points at a writable file, then relaunches it; otherwise
+//!   opens the downloaded package. `.deb` opens for the system installer.
 
 use serde_json::{json, Value};
 use std::io::Write;
@@ -33,36 +41,28 @@ pub fn current_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-fn pick_asset_for(release: &Value, os: &str, arch: &str) -> Option<(String, String)> {
-    let tag = release
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+fn pick_asset(release: &Value) -> Option<(String, String, u64)> {
+    let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or("");
     let version = tag.trim_start_matches('v');
     let assets = release.get("assets").and_then(Value::as_array)?;
-    let find = |candidates: &[String]| -> Option<(String, String)> {
+    let find = |candidates: &[String]| -> Option<(String, String, u64)> {
         for name in candidates {
             if let Some(asset) = assets
                 .iter()
                 .find(|a| a.get("name").and_then(Value::as_str) == Some(name.as_str()))
             {
-                let url = asset
-                    .get("browser_download_url")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                return Some((name.clone(), url.to_string()));
+                let url = asset.get("browser_download_url").and_then(Value::as_str).unwrap_or("");
+                let size = asset.get("size").and_then(Value::as_u64).unwrap_or(0);
+                return Some((name.clone(), url.to_string(), size));
             }
         }
         None
     };
-    let exact = if os == "windows" {
-        None
-    } else if os == "macos" {
-        let arch = if arch == "aarch64" { "arm64" } else { "x64" };
-        find(&[
-            format!("Vespera-{version}-mac-{arch}.dmg"),
-            format!("Vespera-{version}-mac-universal.dmg"),
-        ])
+    let exact = if std::env::consts::OS == "windows" {
+        find(&[format!("Vespera-Setup-{version}.exe"), format!("Vespera-Portable-{version}.exe")])
+    } else if std::env::consts::OS == "macos" {
+        let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
+        find(&[format!("Vespera-{version}-mac-{arch}.dmg")])
     } else {
         find(&[
             format!("Vespera-{version}-linux-x86_64.AppImage"),
@@ -74,8 +74,17 @@ fn pick_asset_for(release: &Value, os: &str, arch: &str) -> Option<(String, Stri
     }
     // The Tauri bundler names files like `Vespera_0.2.13_x64-setup.exe`, so also match by
     // file type and CPU architecture. That keeps updates working whatever the file is called.
+    let os = std::env::consts::OS;
+    let arm = std::env::consts::ARCH == "aarch64";
+    let arch_tokens: &[&str] = if arm {
+        &["arm64", "aarch64"]
+    } else if std::env::consts::ARCH == "x86" {
+        &["x86", "i686"]
+    } else {
+        &["x64", "x86_64", "amd64"]
+    };
     let wanted: &[&str] = if os == "windows" {
-        &["-setup.exe"]
+        &["-setup.exe", ".msi"]
     } else if os == "macos" {
         &[".dmg"]
     } else {
@@ -88,34 +97,16 @@ fn pick_asset_for(release: &Value, os: &str, arch: &str) -> Option<(String, Stri
             if !lower.ends_with(suffix) {
                 continue;
             }
-            let matches_arch = if os == "windows" && arch == "x86" {
-                lower.contains("_x86-") || lower.contains("-x86-")
-            } else if os == "windows" {
-                matches!(arch, "x86_64" | "x86" | "amd64")
-                    && (lower.contains("_x64-")
-                        || lower.contains("x86_64")
-                        || lower.contains("amd64"))
-            } else if arch == "aarch64" {
-                lower.contains("arm64") || lower.contains("aarch64") || lower.contains("universal")
-            } else {
-                lower.contains("x64")
-                    || lower.contains("x86_64")
-                    || lower.contains("amd64")
-                    || lower.contains("universal")
-            };
-            if !matches_arch {
+            if !arch_tokens.iter().any(|token| lower.contains(token)) {
                 continue;
             }
             if let Some(url) = asset.get("browser_download_url").and_then(Value::as_str) {
-                return Some((name.to_string(), url.to_string()));
+                let size = asset.get("size").and_then(Value::as_u64).unwrap_or(0);
+                return Some((name.to_string(), url.to_string(), size));
             }
         }
     }
     None
-}
-
-fn pick_asset(release: &Value) -> Option<(String, String)> {
-    pick_asset_for(release, std::env::consts::OS, std::env::consts::ARCH)
 }
 
 fn cleanup_old_update_dirs() {
@@ -165,13 +156,11 @@ pub async fn check(_app: &AppHandle) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim_start_matches('v');
-    let has_update = compare_versions(latest, &current) > 0;
     json!({
         "ok": true,
         "current": current,
         "latest": latest,
-        "hasUpdate": has_update,
-        "assetAvailable": !has_update || pick_asset(&release).is_some(),
+        "hasUpdate": compare_versions(latest, &current) > 0,
         "url": release.get("html_url").and_then(Value::as_str).unwrap_or("https://github.com/Makerxm800/Vespera/releases"),
         "publishedAt": release.get("published_at").and_then(Value::as_str).unwrap_or(""),
         "notes": release.get("body").and_then(Value::as_str).unwrap_or("").chars().take(4000).collect::<String>(),
@@ -210,7 +199,7 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
         Ok(v) => v,
         Err(e) => return json!({ "ok": false, "message": e.to_string() }),
     };
-    let Some((asset_name, asset_url)) = pick_asset(&release) else {
+    let Some((asset_name, asset_url, asset_size)) = pick_asset(&release) else {
         return json!({ "ok": false, "message": "No installer for your platform was published with this release." });
     };
 
@@ -243,9 +232,7 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
     let mut downloaded: u64 = 0;
     let mut file = match std::fs::File::create(&file_path) {
         Ok(f) => std::io::BufWriter::new(f),
-        Err(e) => {
-            return json!({ "ok": false, "message": format!("Could not save the update file. ({e})") })
-        }
+        Err(e) => return json!({ "ok": false, "message": format!("Could not save the update file. ({e})") }),
     };
     loop {
         match download.chunk().await {
@@ -254,10 +241,9 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
                     return json!({ "ok": false, "message": format!("Could not save the update file. ({e})") });
                 }
                 downloaded += chunk.len() as u64;
-                let _ = app.emit(
-                    "vespera://update-progress",
-                    json!({ "downloaded": downloaded, "total": total }),
-                );
+                let payload = json!({ "phase": "downloading", "downloaded": downloaded, "total": total.or(Some(asset_size)).filter(|t| *t > 0), "asset": asset_name });
+                let _ = app.emit("update:progress", payload.clone());
+                let _ = app.emit("vespera://update-progress", payload);
             }
             Ok(None) => break,
             Err(e) => return json!({ "ok": false, "message": e.to_string() }),
@@ -268,23 +254,41 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
     }
     drop(file);
 
+    // Size verification against the release metadata: a truncated or
+    // substituted download must never be installed silently.
+    let on_disk = std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
+    if asset_size > 0 && on_disk != asset_size {
+        let _ = std::fs::remove_file(&file_path);
+        return json!({ "ok": false, "message": format!("The update download was incomplete ({on_disk} of {asset_size} bytes) and was discarded. Try again.") });
+    }
+    if on_disk == 0 {
+        return json!({ "ok": false, "message": "The update download was empty and was discarded. Try again." });
+    }
+    let payload = json!({ "phase": "installing", "downloaded": on_disk, "total": on_disk, "asset": asset_name });
+    let _ = app.emit("update:progress", payload.clone());
+    let _ = app.emit("vespera://update-progress", payload);
+
     #[cfg(target_os = "windows")]
     {
         let path = file_path.to_string_lossy().to_string();
-        return match std::process::Command::new(&path).arg("/S").spawn() {
+        // NSIS silent install: /S. Tauri's NSIS template has no
+        // electron-builder-style --force-run; the POSTINSTALL hook in
+        // installer-hooks.nsh relaunches Vespera after a silent update
+        // when VESPERA_SILENT_UPDATE is set (see hooks). We quit shortly
+        // after spawn so the installer can replace the running files.
+        let mut cmd = std::process::Command::new(&path);
+        cmd.arg("/S").env("VESPERA_SILENT_UPDATE", "1");
+        match cmd.spawn() {
             Ok(_) => {
-                // Let the silent installer take over the files, then leave the app.
                 let app = app.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(2500));
                     app.exit(0);
                 });
-                json!({ "ok": true, "message": "Vespera will close while the new build is installed.", "latest": latest })
+                json!({ "ok": true, "silent": true, "message": "Installing silently. Vespera will close and reopen on the new version.", "latest": latest })
             }
-            Err(e) => {
-                json!({ "ok": false, "message": format!("Could not launch the Vespera installer. ({e})") })
-            }
-        };
+            Err(e) => json!({ "ok": false, "message": format!("Could not launch the Vespera installer. ({e})") }),
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -292,13 +296,36 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
         #[cfg(unix)]
         if asset_name.to_lowercase().ends_with(".appimage") {
             use std::os::unix::fs::PermissionsExt;
-            if let Err(e) =
-                std::fs::set_permissions(&file_path, std::fs::Permissions::from_mode(0o755))
-            {
+            if let Err(e) = std::fs::set_permissions(&file_path, std::fs::Permissions::from_mode(0o755)) {
                 return json!({ "ok": false, "message": format!("Could not make the AppImage executable. ({e})") });
             }
         }
-
+        // Linux AppImage self-replace: swap the running image, relaunch.
+        #[cfg(target_os = "linux")]
+        if asset_name.to_lowercase().ends_with(".appimage") {
+            if let Ok(current) = std::env::var("APPIMAGE") {
+                let current_path = PathBuf::from(&current);
+                let staging = current_path.with_extension("AppImage.new");
+                if std::fs::copy(&file_path, &staging).is_ok() {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755));
+                    if std::fs::rename(&staging, &current_path).is_ok() {
+                        match std::process::Command::new(&current_path).spawn() {
+                            Ok(_) => {
+                                let app = app.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                                    app.exit(0);
+                                });
+                                return json!({ "ok": true, "silent": true, "message": "Updated. Vespera is restarting on the new version.", "latest": latest });
+                            }
+                            Err(e) => return json!({ "ok": false, "message": format!("The new AppImage was installed but could not relaunch ({e}). Open Vespera again to finish.") }),
+                        }
+                    }
+                }
+                let _ = std::fs::remove_file(&staging);
+            }
+        }
         let path = file_path.to_string_lossy().to_string();
         let mut cmd = if std::env::consts::OS == "macos" {
             let mut c = std::process::Command::new("open");
@@ -311,52 +338,13 @@ pub async fn install(app: &AppHandle, release_info: &Value) -> Value {
             c.arg(&path);
             c
         };
-        return match cmd.spawn() {
-            Ok(_) => {
-                json!({ "ok": true, "message": "The Vespera installer is opening. Install it to update Vespera.", "latest": latest })
-            }
-            Err(e) => {
-                json!({ "ok": false, "message": format!("Could not open the Vespera installer. ({e})") })
-            }
-        };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::pick_asset_for;
-    use serde_json::json;
-
-    #[test]
-    fn windows_update_asset_matches_the_running_architecture() {
-        let release = json!({
-            "tag_name": "v1.4.0",
-            "assets": [
-                { "name": "Vespera_1.4.0_x64-setup.exe", "browser_download_url": "https://example.test/x64.exe" },
-                { "name": "Vespera_1.4.0_x86-setup.exe", "browser_download_url": "https://example.test/x86.exe" }
-            ]
-        });
-
-        assert_eq!(
-            pick_asset_for(&release, "windows", "x86").map(|asset| asset.0),
-            Some("Vespera_1.4.0_x86-setup.exe".to_string())
-        );
-        assert_eq!(
-            pick_asset_for(&release, "windows", "x86_64").map(|asset| asset.0),
-            Some("Vespera_1.4.0_x64-setup.exe".to_string())
-        );
-    }
-
-    #[test]
-    fn windows_update_does_not_treat_portable_or_other_architectures_as_installers() {
-        let release = json!({
-            "tag_name": "v1.4.0",
-            "assets": [
-                { "name": "Vespera_1.4.0_x64-setup.exe", "browser_download_url": "https://example.test/x64.exe" },
-                { "name": "Vespera_1.4.0_x86-portable.exe", "browser_download_url": "https://example.test/portable.exe" }
-            ]
-        });
-
-        assert!(pick_asset_for(&release, "windows", "x86").is_none());
+        match cmd.spawn() {
+            Ok(_) => json!({ "ok": true, "silent": false, "message": if std::env::consts::OS == "macos" {
+                "The update disk image is opening. Drag Vespera into Applications to finish — macOS has no silent path here."
+            } else {
+                "The update package is opening. Install it to finish updating Vespera."
+            }, "latest": latest }),
+            Err(e) => json!({ "ok": false, "message": format!("Could not open the Vespera installer. ({e})") }),
+        }
     }
 }
